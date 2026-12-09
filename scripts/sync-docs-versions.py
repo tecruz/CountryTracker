@@ -63,7 +63,7 @@ def prerequisites(versions: dict[str, str]) -> str:
         (
             "- Android Studio Ladybug or newer",
             f"- JDK {versions['java']}",
-            f"- Android SDK {versions['compileSdk']} (compileSdk)",
+            f"- Android SDK {versions['compileSdk']}.{versions['compileSdkMinor']} (compileSdk)",
             f"- Minimum device: Android 7.0 (API {versions['minSdk']})",
         )
     )

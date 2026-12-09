@@ -10,7 +10,7 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 | Technology | Version |
 |------------|---------|
 | Kotlin | 2.4.21 |
-| Jetpack Compose BOM | 2026.09.00 |
+| Jetpack Compose BOM | 2026.11.01 |
 | Material 3 Expressive | 1.5.0-rc01 |
 | Material 3 Adaptive | 1.3.0 |
 | Room | 2.8.5 |
@@ -25,7 +25,7 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 
 ## Toolchain compatibility
 
-The version table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. The only catalog edit is Material 3 Adaptive, raised from 1.2.0 to 1.3.0 so the declaration matches Compose BOM `2026.09.00`. Gradle was already selecting 1.3.0. Newer releases were not applied only because they exist.
+The version table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. The only catalog edit is Material 3 Adaptive, raised from 1.2.0 to 1.3.0 so the declaration matches Compose BOM `2026.09.00` (`2026.11.01` also selects 1.3.0). Gradle was already selecting 1.3.0. Newer releases were not applied only because they exist.
 
 | Requirement | Declared | Compatibility |
 |-------------|----------|----------------|
@@ -33,13 +33,13 @@ The version table above is generated from `gradle/libs.versions.toml`, the Gradl
 | Gradle wrapper | 9.8.2 | Newer than the AGP 9.5 minimum. CI and local builds use the wrapper |
 | JDK | 17 | Bytecode target is Java 17. CI uses Temurin 17. AGP 9.5 runs on JDK 17 or newer |
 | Kotlin / KSP | 2.4.21 / 2.3.12 | KSP 2.3.x is the plugin line that supports Kotlin 2.4. Room's compiler runs on this KSP version |
-| Compose BOM | 2026.09.00 | Stable BOM. It would select Material 3 1.4.0; this app overrides that artifact |
-| compileSdk / targetSdk | 37 | Final Android 17 base platform, API 37.0. AGP 9.5 supports API 37 |
+| Compose BOM | 2026.11.01 | Stable BOM. It selects Material 3 1.5.0 and Material 3 Adaptive 1.3.0, so the `1.5.0-rc01` Material 3 pin resolves to 1.5.0. The sections below that discuss the beta describe BOM 2026.09.00 |
+| compileSdk / targetSdk | 37.1 / 37 | `compileSdk` is API 37.1, the Android 17 platform minor release required by Compose foundation 1.13.0 from BOM 2026.11.01. `targetSdk` stays on API 37 (37.0 behavior). AGP 9.5 supports API 37 |
 | minSdk | 24 | Unchanged |
 
 ### SDK 37 and Google Play
 
-API 37.0 is the stable Android 17 base SDK, released 16 June 2026. The installed platform reports `AndroidVersion.ApiLevel=37.0`, an empty codename, and `PreviewSdkInt=0`. Google Play's target API policy, in force since 31 August 2026, requires new apps and updates to target API 36 or higher, so target 37 is accepted. Play has not published a rule that rejects API 37. `minSdk` stays at 24; the API 37 behavior set does not require raising it.
+API 37.0 is the stable Android 17 base SDK, released 16 June 2026. API 37.1 is the Android 17 platform minor release; `compileSdk` uses it because Compose foundation 1.13.0 from BOM 2026.11.01 requires it. The 37.0 platform reports `AndroidVersion.ApiLevel=37.0`, an empty codename, and `PreviewSdkInt=0`. Google Play's target API policy, in force since 31 August 2026, requires new apps and updates to target API 36 or higher, so target 37 is accepted. Play has not published a rule that rejects API 37. `targetSdk` stays at 37 (37.0 behavior) and `minSdk` stays at 24; the API 37 behavior set does not require raising it.
 
 Behavior changes that apply when an app targets API 37 were reviewed against this codebase:
 
@@ -47,7 +47,7 @@ Behavior changes that apply when an app targets API 37 were reviewed against thi
 - `AndroidManifest.xml` does not set `screenOrientation`, `resizeableActivity`, or aspect-ratio constraints. Android 17 ignores those opt-outs on large screens (smallest width above 600dp) for apps targeting API 37. Layouts already follow `WindowSizeClass`, and instrumented tests cover compact, medium, tablet, foldable, and orientation changes.
 - The only permission is `INTERNET`. Country data is pre-populated; the app does not open its own network connections.
 
-CI runs instrumented tests on an API 34 emulator (`.github/workflows/ci.yml`). An API 37 system image was not booted for this check. With OpenJDK 17.0.20 and Android SDK Platform 37.0, `assembleDebug`, `testDebugUnitTest` (214 tests), `lintDebug`, `detekt`, `spotlessCheck`, and `bundleRelease` succeeded. `bundleRelease` wrote an unsigned `app-release.aab`; the project has no signing config.
+CI runs instrumented tests on an API 34 emulator (`.github/workflows/ci.yml`). An API 37 system image was not booted for this check. With OpenJDK 17.0.20 and Android SDK Platform 37.0, `assembleDebug`, `testDebugUnitTest` (214 tests), `lintDebug`, `detekt`, `spotlessCheck`, and `bundleRelease` succeeded before the bump to Platform 37.1; CI verifies the build against 37.1. `bundleRelease` wrote an unsigned `app-release.aab`; the project has no signing config.
 
 ### Material 3 Expressive beta
 
@@ -55,12 +55,14 @@ CI runs instrumented tests on an API 34 emulator (`.github/workflows/ci.yml`). A
 
 Compose BOM `2026.09.00` manages stable Material 3 **1.4.0**. In 1.4.0, `MaterialExpressiveTheme` is not public, and `LoadingIndicator` / `ContainedLoadingIndicator` do not exist. `CountryTrackerTheme`, `CountryListScreen`, and `CountryDetailScreen` call those APIs. Stable 1.5.0 is not published. The newest pre-release on 4 November 2026 is `1.5.0-rc01`. It was not adopted: the beta already resolves, and the release candidate's fixes are slider and toggle-button bugs this app does not use.
 
+Update for Compose BOM `2026.11.01`: the BOM now manages stable Material 3 **1.5.0**, so the `1.5.0-rc01` catalog pin resolves to 1.5.0 and the paragraphs in this section describe BOM `2026.09.00`. Removing the pin is a follow-up.
+
 Shipping the beta has these limits:
 
 - `LoadingIndicator` and `ContainedLoadingIndicator` still need `@OptIn(ExperimentalMaterial3ExpressiveApi)`. Those APIs can change before 1.5.0 stable.
 - `MaterialExpressiveTheme` is public in 1.5.0-beta02, but the artifact is a pre-release. Dependabot updates dependencies that are already pre-release, so it can propose `1.5.0-rc01` or stable `1.5.0` later.
 - The `androidx.compose.material3` atomic group moves `material3-window-size-class` to the same `1.5.0-beta02`. The catalog pins that artifact explicitly so the request matches resolution. Compose UI stays on the stable BOM (`ui` 1.12.1).
-- Material 3 Adaptive is the stable `1.3.0` from BOM `2026.09.00`. An older catalog pin of `1.2.0` did not stick: Gradle conflict resolution selected `1.3.0`.
+- Material 3 Adaptive is the stable `1.3.0` from BOM `2026.09.00` and `2026.11.01`. An older catalog pin of `1.2.0` did not stick: Gradle conflict resolution selected `1.3.0`.
 
 `CountryListScreenComposableTest` and `CountryDetailScreenDialogsTest.countryDetailScreen_showsLoadingIndicator_whenUnvisitedAndSaving` cover the loading indicators. Screen tests run under `CountryTrackerTheme`.
 
@@ -559,7 +561,7 @@ Instrumented tests use `androidx.test.runner.AndroidJUnitRunner`.
 | Coroutines Test 1.11.0 | Coroutine testing |
 | Arch Core Testing 2.2.0 | Architecture component testing |
 | Robolectric 4.17 | JVM-based Android framework simulation |
-| Compose UI Test (BOM 2026.09.00) | Compose UI testing |
+| Compose UI Test (BOM 2026.11.01) | Compose UI testing |
 | Room Testing 2.8.5 | Room in-memory database testing |
 <!-- versions:testing-libraries:end -->
 
@@ -637,7 +639,7 @@ The **Build Release APK** job runs only on pushes to `main`/`master` after build
 | Technology | Version | Purpose |
 |------------|---------|---------|
 | Kotlin | 2.4.21 | Primary language |
-| Jetpack Compose (BOM) | 2026.09.00 | Declarative UI framework |
+| Jetpack Compose (BOM) | 2026.11.01 | Declarative UI framework |
 | Material 3 Expressive | 1.5.0-rc01 | Design system |
 | Material 3 Adaptive | 1.3.0 | Responsive layouts for all screen sizes |
 | Room | 2.8.5 | Local SQLite database |
