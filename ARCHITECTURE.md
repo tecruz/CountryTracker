@@ -25,7 +25,7 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 
 ## Toolchain compatibility
 
-The version table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. The only catalog edit is Material 3 Adaptive, raised from 1.2.0 to 1.3.0 so the declaration matches Compose BOM `2026.09.00`. Gradle was already selecting 1.3.0. Newer releases were not applied only because they exist.
+The version table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. The only catalog edit is Material 3 Adaptive, raised from 1.2.0 to 1.3.0 so the declaration matches Compose BOM `2026.09.00` (`2026.11.01` also selects 1.3.0). Gradle was already selecting 1.3.0. Newer releases were not applied only because they exist.
 
 | Requirement | Declared | Compatibility |
 |-------------|----------|----------------|
@@ -55,12 +55,14 @@ CI runs instrumented tests on an API 34 emulator (`.github/workflows/ci.yml`). A
 
 Compose BOM `2026.09.00` manages stable Material 3 **1.4.0**. In 1.4.0, `MaterialExpressiveTheme` is not public, and `LoadingIndicator` / `ContainedLoadingIndicator` do not exist. `CountryTrackerTheme`, `CountryListScreen`, and `CountryDetailScreen` call those APIs. Stable 1.5.0 is not published. The newest pre-release on 4 November 2026 is `1.5.0-rc01`. It was not adopted: the beta already resolves, and the release candidate's fixes are slider and toggle-button bugs this app does not use.
 
+Update for Compose BOM `2026.11.01`: the BOM now manages stable Material 3 **1.5.0**, so the `1.5.0-rc01` catalog pin resolves to 1.5.0 and the paragraphs in this section describe BOM `2026.09.00`. Removing the pin is a follow-up.
+
 Shipping the beta has these limits:
 
 - `LoadingIndicator` and `ContainedLoadingIndicator` still need `@OptIn(ExperimentalMaterial3ExpressiveApi)`. Those APIs can change before 1.5.0 stable.
 - `MaterialExpressiveTheme` is public in 1.5.0-beta02, but the artifact is a pre-release. Dependabot updates dependencies that are already pre-release, so it can propose `1.5.0-rc01` or stable `1.5.0` later.
 - The `androidx.compose.material3` atomic group moves `material3-window-size-class` to the same `1.5.0-beta02`. The catalog pins that artifact explicitly so the request matches resolution. Compose UI stays on the stable BOM (`ui` 1.12.1).
-- Material 3 Adaptive is the stable `1.3.0` from BOM `2026.09.00`. An older catalog pin of `1.2.0` did not stick: Gradle conflict resolution selected `1.3.0`.
+- Material 3 Adaptive is the stable `1.3.0` from BOM `2026.09.00` and `2026.11.01`. An older catalog pin of `1.2.0` did not stick: Gradle conflict resolution selected `1.3.0`.
 
 `CountryListScreenComposableTest` and `CountryDetailScreenDialogsTest.countryDetailScreen_showsLoadingIndicator_whenUnvisitedAndSaving` cover the loading indicators. Screen tests run under `CountryTrackerTheme`.
 
