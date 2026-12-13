@@ -69,9 +69,8 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   # Slow checks: the full instrumented suite on the minimum and target APIs.
-  # The app targets API 37, but no API 37 system image is published in the SDK
-  # repository yet, so the highest stable image below it (API 36) is pinned.
-  # Revisit this pin when an API 37 x86_64 image becomes available.
+  # The target entry pins system-images;android-37.0;google_apis;x86_64, which
+  # the stable SDK channel publishes (revision 8), matching the API 37 target.
   instrumented:
     name: Instrumented Tests (API ${{ matrix.api-level }})
     runs-on: ubuntu-latest
@@ -82,15 +81,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - api-level: 24
+          - api-level: '24'
             target: default
             arch: x86_64
             coverage: false
+            gradle_task: connectedDebugAndroidTest
 
-          - api-level: 36
+          - api-level: '37.0'
             target: google_apis
             arch: x86_64
             coverage: true
+            gradle_task: jacocoAndroidTestReport
 
     steps:
       - name: Checkout code
@@ -146,17 +147,29 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            if [ "${{ matrix.coverage }}" = "true" ]; then
-              ./gradlew jacocoAndroidTestReport --no-daemon
-            else
-              ./gradlew connectedDebugAndroidTest --no-daemon
-            fi
+          script: ./gradlew ${{ matrix.gradle_task }} --no-daemon
 
       - name: Verify instrumented test results
         run: |
           test -d app/build/reports/androidTests/connected
-          find app/build/outputs/androidTest-results/connected -name '*.xml' -size +0c | grep -q .
+          python3 - <<'PY'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          executed = 0
+          skipped = 0
+          for path in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              root = ET.parse(path).getroot()
+              for case in root.iter("testcase"):
+                  if case.find("skipped") is not None:
+                      skipped += 1
+                  else:
+                      executed += 1
+          if executed == 0:
+              sys.exit(f"no executed instrumented tests found (skipped={skipped})")
+          print(f"{executed} instrumented tests executed, {skipped} skipped")
+          PY
 
       - name: Upload instrumented test results
         uses: actions/upload-artifact@v7
@@ -348,22 +361,27 @@ jobs:
       - name: Validate unsigned release bundle
         run: |
           AAB=app/build/outputs/bundle/release/app-release.aab
-          mkdir -p app/build/reports/release-validation
-          java -jar "$BUNDLETOOL_JAR" validate --bundle="$AAB" \
-            | tee app/build/reports/release-validation/bundletool-validate.txt
+          REPORT_DIR=app/build/reports/release-validation
+          mkdir -p "$REPORT_DIR"
+
+          if ! java -jar "$BUNDLETOOL_JAR" validate --bundle="$AAB" > "$REPORT_DIR/bundletool-validate.txt"; then
+            echo "bundletool validation failed:"
+            cat "$REPORT_DIR/bundletool-validate.txt"
+            exit 1
+          fi
 
           unzip -t "$AAB" > /dev/null
-          unzip -Z1 "$AAB" | grep -qx 'base/manifest/AndroidManifest.xml'
-          unzip -Z1 "$AAB" | grep -q '^base/dex/.*\.dex$'
+          unzip -Z1 "$AAB" > "$REPORT_DIR/aab-entries.txt"
+          grep -qx 'base/manifest/AndroidManifest.xml' "$REPORT_DIR/aab-entries.txt"
+          grep -q '^base/dex/.*\.dex$' "$REPORT_DIR/aab-entries.txt"
 
-          if unzip -Z1 "$AAB" | grep -qE '^META-INF/.*\.(RSA|SF|DSA|EC)$'; then
+          if grep -qE '^META-INF/.*\.(RSA|SF|DSA|EC)$' "$REPORT_DIR/aab-entries.txt"; then
             echo "Release bundle must stay unsigned."
             exit 1
           fi
 
-          java -jar "$BUNDLETOOL_JAR" dump manifest --bundle="$AAB" --module=base \
-            | tee app/build/reports/release-validation/manifest.xml \
-            | grep -q 'package="com.tecruz.countrytracker"'
+          java -jar "$BUNDLETOOL_JAR" dump manifest --bundle="$AAB" --module=base > "$REPORT_DIR/manifest.xml"
+          grep -q 'package="com.tecruz.countrytracker"' "$REPORT_DIR/manifest.xml"
 
       - name: Enable KVM
         run: |
@@ -376,13 +394,13 @@ jobs:
         id: avd-cache
         with:
           path: ~/.android/avd/*
-          key: avd-v2-36-google_apis-x86_64-pixel
+          key: avd-v2-37.0-google_apis-x86_64-pixel
 
       - name: Create AVD and generate snapshot for caching
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 36
+          api-level: '37.0'
           target: google_apis
           arch: x86_64
           profile: pixel
@@ -394,32 +412,14 @@ jobs:
       - name: R8 release runtime smoke test
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 36
+          api-level: '37.0'
           target: google_apis
           arch: x86_64
           profile: pixel
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            # bundletool signs the disposable smoke APKs with the standard debug
-            # keystore. Create it if this clean runner does not have one yet.
-            if [ ! -f "$HOME/.android/debug.keystore" ]; then
-              mkdir -p "$HOME/.android"
-              keytool -genkeypair \
-                -keystore "$HOME/.android/debug.keystore" \
-                -storepass android -keypass android \
-                -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
-            java -jar "$BUNDLETOOL_JAR" build-apks \
-              --bundle=app/build/outputs/bundle/release/app-release.aab \
-              --output="$RUNNER_TEMP/countrytracker-smoke.apks" \
-              --mode=universal \
-              --overwrite
-            java -jar "$BUNDLETOOL_JAR" install-apks \
-              --apks="$RUNNER_TEMP/countrytracker-smoke.apks"
-            python3 scripts/ci/release-smoke.py
+          script: bash scripts/ci/install-smoke-apks.sh
 
       - name: Upload release validation results
         uses: actions/upload-artifact@v7

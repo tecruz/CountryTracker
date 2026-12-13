@@ -47,7 +47,7 @@ Behavior changes that apply when an app targets API 37 were reviewed against thi
 - `AndroidManifest.xml` does not set `screenOrientation`, `resizeableActivity`, or aspect-ratio constraints. Android 17 ignores those opt-outs on large screens (smallest width above 600dp) for apps targeting API 37. Layouts already follow `WindowSizeClass`, and instrumented tests cover compact, medium, tablet, foldable, and orientation changes.
 - The only permission is `INTERNET`. Country data is pre-populated; the app does not open its own network connections.
 
-CI runs the instrumented suite on API 24 (minimum) and API 36 emulators (`.github/workflows/ci.yml`). API 24 uses the `default` x86_64 system image and API 36 uses `google_apis` x86_64 with a Pixel hardware profile. The app targets API 37, but the SDK repository publishes no API 37 system image yet, so the highest stable x86_64 image below it (API 36) is pinned rather than silently downgrading a single run. Revisit the pin when an API 37 image is available. An API 36 system image was not booted for this check. With OpenJDK 17.0.20 and Android SDK Platform 37.0, `assembleDebug`, `testDebugUnitTest` (214 tests), `lintDebug`, `detekt`, `spotlessCheck`, and `bundleRelease` succeeded before the bump to Platform 37.1; CI verifies the build against 37.1. `bundleRelease` wrote an unsigned `app-release.aab`; the project has no signing config.
+CI runs the instrumented suite on API 24 (minimum) and API 37.0 emulators (`.github/workflows/ci.yml`). API 24 uses the `default` x86_64 system image and API 37.0 uses `system-images;android-37.0;google_apis;x86_64` with a Pixel hardware profile. `sdkmanager --list` on the stable channel reports that image at revision 8, so the target entry matches the app's API 37 target instead of falling back to API 36. An API 37.0 system image was not booted for this check. With OpenJDK 17.0.20 and Android SDK Platform 37.0, `assembleDebug`, `testDebugUnitTest` (214 tests), `lintDebug`, `detekt`, `spotlessCheck`, and `bundleRelease` succeeded before the bump to Platform 37.1; CI verifies the build against 37.1. `bundleRelease` wrote an unsigned `app-release.aab`; the project has no signing config.
 
 ### Material 3 Expressive beta
 
@@ -610,7 +610,7 @@ When coverage legitimately rises, raise the threshold in a separate, reviewed ch
 
 #### Coverage exclusions and reports
 
-Exclusions are limited to generated or infrastructure code: Android resource and `BuildConfig` classes, Room-generated implementations (`*_Impl`), and preview-only infrastructure (`*.preview`, `@DevicePreviews`, `@DeviceThemePreviews`). Handwritten production packages (`model`, `navigation`, `dao`, `entity`, `theme`, `di`) are measured. The Hilt/Dagger exclusions were removed because the project uses Koin.
+Exclusions are limited to generated, test-only, or infrastructure code: Android resource and `BuildConfig` classes, Room-generated implementations (`*_Impl`), the `@Database`-annotated Room database class, test classes (`*Test*`), and preview-only infrastructure (`*.preview`, `@DevicePreviews`, `@DeviceThemePreviews`). JaCoCo applies the same generated, test and preview exclusions. Handwritten production packages (`model`, `navigation`, `dao`, `entity`, `theme`, `di`) are measured. The Hilt/Dagger exclusions were removed because the project uses Koin.
 
 Report locations:
 
@@ -633,13 +633,15 @@ The GitHub Actions workflow (`.github/workflows/ci.yml`) separates fast JVM chec
 | Job | Description |
 |-----|-------------|
 | **Build & Unit Tests** | Compiles debug APK, runs JVM/Robolectric tests, generates Kover reports, runs `koverVerify`, and uploads unit coverage to Codecov |
-| **Instrumented Tests** | Matrix of API 24 (`default`, no coverage) and API 36 (`google_apis`, JaCoCo coverage; highest published image below the API 37 target). Both run the complete instrumented suite; the target entry uploads coverage to Codecov |
+| **Instrumented Tests** | Matrix of API 24 (`default`, no coverage) and API 37.0 (`google_apis`, JaCoCo coverage). Both run the complete instrumented suite; the target entry uploads coverage to Codecov |
 | **Android Lint** | Static analysis via blocking `lintDebug` against `app/lint-baseline.xml` |
 | **Detekt Analysis** | Kotlin static analysis with `maxIssues: 0` |
 | **Code Formatting** | Checks formatting via Spotless |
 | **Documentation Versions** | On non-Dependabot pull requests, checks that README and this file match the version catalog |
 
-The **Release Validation** job runs on pull requests targeting `main`/`master` and on pushes to `main`/`master`, after build, lint, detekt, spotless and the whole instrumented matrix pass. It runs `lintRelease assembleRelease bundleRelease`, checks the APK/AAB/mapping outputs, validates the unsigned AAB with pinned bundletool (including manifest package, base DEX and unsigned status), installs a debug-signed universal APK derived from the AAB on an API 36 emulator, and runs `scripts/ci/release-smoke.py`. The smoke script checks startup, Koin/Room initialization, the country list and detail navigation, back navigation and the map statistics. Unsigned APK and AAB artifacts are retained only for successful pushes to `main`/`master`; pull requests get diagnostic reports only. Production signing remains issue #141.
+The **Release Validation** job runs on pull requests targeting `main`/`master` and on pushes to `main`/`master`, after build, lint, detekt, spotless and the whole instrumented matrix pass. It runs `lintRelease assembleRelease bundleRelease`, checks the APK/AAB/mapping outputs, validates the unsigned AAB with pinned bundletool (including manifest package, base DEX and unsigned status), installs a debug-signed universal APK derived from the AAB on an API 37.0 emulator, and runs `scripts/ci/release-smoke.py`. The smoke script checks startup, Koin/Room initialization, the country list and detail navigation, back navigation and the map statistics. Unsigned APK and AAB artifacts are retained only for successful pushes to `main`/`master`; pull requests get diagnostic reports only. Production signing remains issue #141.
+
+`app/lint-baseline.xml` records reviewed pre-existing lint findings. CI never regenerates it. Maintainers refresh it with `./gradlew :app:updateLintBaseline` only for confirmed pre-existing findings, review the resulting diff, and remove entries as the underlying issues are fixed. New code must not be added to the baseline.
 
 ## Naming Conventions
 

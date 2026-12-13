@@ -56,6 +56,7 @@ REGION_TEXTS = {
     "South America",
 }
 IGNORED_TEXTS = CHROME_TEXTS | REGION_TEXTS
+MAP_ERROR_TEXTS = ("Could not load the world map", "Could not read the world map shapes")
 
 BOUNDS_PATTERN = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
@@ -86,7 +87,44 @@ def parse_bounds(value: str | None) -> Bounds | None:
 
 class Adb:
     def __init__(self, serial: str | None = None) -> None:
+        self._serial = serial
         self._prefix = ["adb"] + (["-s", serial] if serial else [])
+
+    def bind_emulator(self) -> str:
+        """Resolve the connected emulator and bind all later commands to it.
+
+        Clearing application data is destructive, so a physical device is
+        rejected before any command that can delete state is issued.
+        """
+        result = self.run("devices", timeout=15)
+        connected = []
+        # Device lines are "<serial>\t<state>"; skip the header and the
+        # "* daemon ..." notices that a freshly started adb server prints.
+        device_states = {"device", "offline", "unauthorized", "bootloader", "recovery", "sideload"}
+        for line in result.stdout.splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[1] in device_states:
+                connected.append(fields[0])
+
+        if self._serial is not None:
+            if self._serial not in connected:
+                raise SmokeFailure(f"requested device '{self._serial}' is not connected")
+            serial = self._serial
+        else:
+            if len(connected) != 1:
+                raise SmokeFailure(f"expected exactly one connected device, found {connected or 'none'}")
+            serial = connected[0]
+
+        if not serial.startswith("emulator-"):
+            raise SmokeFailure(f"refusing to run against non-emulator device '{serial}'")
+
+        self._serial = serial
+        self._prefix = ["adb", "-s", serial]
+
+        qemu = self.run("shell", "getprop", "ro.kernel.qemu", timeout=15)
+        if qemu.stdout.strip() != "1":
+            raise SmokeFailure(f"device '{serial}' did not identify as an Android emulator")
+        return serial
 
     def run(self, *args: str, timeout: int = 30, check: bool = True) -> subprocess.CompletedProcess[str]:
         command = self._prefix + list(args)
@@ -183,6 +221,11 @@ def first_country(root: ET.Element) -> tuple[ET.Element, str] | None:
             continue
         if text in IGNORED_TEXTS or text.endswith("%") or text.isdigit():
             continue
+        # A list row starts with its flag emoji, which is a text node made only
+        # of regional-indicator symbols. Require a real letter so the country
+        # name (not the flag) is selected.
+        if not any(character.isalpha() for character in text):
+            continue
         if len(text) < 2:
             continue
         return node, text
@@ -247,9 +290,10 @@ class SmokeRunner:
         self._step("application process alive", self._require_process_alive)
 
     def _require_device(self) -> None:
+        serial = self.adb.bind_emulator()
         result = self.adb.run("get-state", timeout=15)
         if result.stdout.strip() != "device":
-            raise SmokeFailure(f"expected one connected emulator, got state '{result.stdout.strip()}'")
+            raise SmokeFailure(f"expected emulator '{serial}' to be ready, got state '{result.stdout.strip()}'")
 
     def _require_installed(self) -> None:
         result = self.adb.shell("pm", "path", self.package, check=False)
@@ -299,14 +343,15 @@ class SmokeRunner:
         def predicate(root: ET.Element):
             if find_description(root, "Navigate back") is None:
                 return None
-            if find_matching_text(root, country) is None:
+            # The top bar title is exactly the country name; do not accept a
+            # partial match that could be satisfied by another row.
+            if find_text(root, country) is None:
                 return None
-            has_visit_action = (
-                find_text(root, "Mark as Visited", exact=False) is not None
-                or find_text(root, "Mark as not visited", exact=False) is not None
-                or find_text(root, "Visited", exact=False) is not None
-            )
-            return True if has_visit_action else None
+            # Application data was cleared, so this country is unvisited and
+            # the detail screen must offer the exact visit action.
+            if find_text(root, "Mark as Visited") is None:
+                return None
+            return True
 
         wait_for(self.adb, predicate, f"the detail screen for {country}", self.timeout)
 
@@ -322,7 +367,11 @@ class SmokeRunner:
 
     def _open_map_tab(self) -> None:
         root = self.adb.dump_ui()
-        node = find_text(root, "Map") or find_description(root, "Map")
+        # ElementTree elements are falsy when they have no children, so an
+        # `or` fallback would discard a valid leaf node.
+        node = find_text(root, "Map")
+        if node is None:
+            node = find_description(root, "Map")
         if node is None:
             raise SmokeFailure("Map tab was not visible")
         bounds = parse_bounds(node.get("bounds"))
@@ -331,11 +380,18 @@ class SmokeRunner:
         self.adb.tap(bounds)
 
         def predicate(hierarchy: ET.Element):
+            # The statistics can render even when the map itself failed, so an
+            # error state is rejected before accepting the statistics.
+            for error in MAP_ERROR_TEXTS:
+                if find_text(hierarchy, error, exact=False) is not None:
+                    return error
             has_visited = find_text(hierarchy, "VISITED", exact=False) is not None
             has_total = find_text(hierarchy, "TOTAL", exact=False) is not None
             return True if has_visited and has_total else None
 
-        wait_for(self.adb, predicate, "the map statistics", self.timeout)
+        result = wait_for(self.adb, predicate, "the map statistics", self.timeout)
+        if result in MAP_ERROR_TEXTS:
+            raise SmokeFailure(f"map failed to load: {result}")
 
     def _require_process_alive(self) -> None:
         result = self.adb.shell("pidof", self.package, check=False)
