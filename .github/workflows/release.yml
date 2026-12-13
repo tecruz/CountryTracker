@@ -25,6 +25,8 @@ concurrency:
 jobs:
   build-signed-aab:
     name: Build signed AAB
+    # Deleting a 'v*' tag also emits a push event; never run signing for it.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.deleted }}
     runs-on: ubuntu-latest
     environment: release
     env:
@@ -208,5 +210,13 @@ jobs:
           path: |
             app/build/outputs/bundle/release/app-release.aab
             app/build/outputs/bundle/release/app-release.aab.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload matching R8 mapping
+        uses: actions/upload-artifact@v7
+        with:
+          name: country-tracker-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
           retention-days: 30

@@ -14,8 +14,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# Do not inherit release credentials or versions from the caller.
+# Do not inherit release credentials or versions from the caller. Gradle also
+# maps ORG_GRADLE_PROJECT_* environment variables to project properties, so
+# those must be cleared as well or they could override the disposable values.
 unset RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD VERSION_CODE VERSION_NAME
+unset ORG_GRADLE_PROJECT_RELEASE_STORE_FILE ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD \
+    ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD \
+    ORG_GRADLE_PROJECT_VERSION_CODE ORG_GRADLE_PROJECT_VERSION_NAME
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/country-tracker-release-test.XXXXXX")"
 TMP_GRADLE_HOME="$TMP/gradle-home"
@@ -80,7 +85,7 @@ generate_test_keystore() {
         -alias "$ALIAS" \
         -keyalg RSA \
         -keysize 2048 \
-        -validity 2 \
+        -validity 10000 \
         -storepass "$STORE_PASS" \
         -keypass "$KEY_PASS" \
         -dname "CN=Country Tracker Release Test, OU=Tests, O=Country Tracker, C=PT" \
@@ -90,6 +95,7 @@ generate_test_keystore() {
 keystore_fingerprint() {
     keytool -list -v \
         -keystore "$KEYSTORE" \
+        -storetype JKS \
         -storepass "$STORE_PASS" \
         -alias "$ALIAS" 2>/dev/null |
         awk -F': ' '/SHA256:/{print $2; exit}' |
@@ -109,19 +115,29 @@ assert_aab_exists() {
 }
 
 assert_aab_unsigned() {
-    local output
-    output="$(jarsigner -verify -strict "$BUNDLE" 2>&1 || true)"
+    local output status
+    set +e
+    output="$(jarsigner -verify -strict "$BUNDLE" 2>&1)"
+    status=$?
+    set -e
     if grep -q "jar verified" <<< "$output"; then
         fail "expected an unsigned AAB"
+    fi
+    if ! grep -q "jar is unsigned" <<< "$output"; then
+        printf '%s\n' "$output" >&2
+        fail "could not confirm that the AAB is unsigned (jarsigner exit $status)"
     fi
 }
 
 assert_aab_signed_by_test_key() {
-    local output expected actual
-    output="$(jarsigner -verify -strict -keystore "$KEYSTORE" -storepass "$STORE_PASS" "$BUNDLE" 2>&1 || true)"
-    if ! grep -q "jar verified" <<< "$output"; then
+    local output status expected actual
+    set +e
+    output="$(jarsigner -verify -strict -keystore "$KEYSTORE" -storetype JKS -storepass "$STORE_PASS" "$BUNDLE" 2>&1)"
+    status=$?
+    set -e
+    if [ "$status" -ne 0 ] || ! grep -q "jar verified" <<< "$output"; then
         printf '%s\n' "$output" >&2
-        fail "expected a signed AAB"
+        fail "expected a signed AAB (jarsigner exit $status)"
     fi
     expected="$(keystore_fingerprint)"
     actual="$(aab_fingerprint)"
@@ -159,10 +175,14 @@ expect_version_failure() {
 }
 
 expect_build_failure() {
-    local description="$1"
-    shift
+    local description="$1" expected_diagnostic="$2"
+    shift 2
     if "$@" >"$TMP/gradle.log" 2>&1; then
         fail "expected the build to fail for $description"
+    fi
+    if ! grep -qiE "$expected_diagnostic" "$TMP/gradle.log"; then
+        cat "$TMP/gradle.log" >&2
+        fail "expected a signing-related error for $description"
     fi
 }
 
@@ -235,6 +255,7 @@ rm -f "$TMP_GRADLE_HOME/gradle.properties"
 log "Incorrect signing credentials fail the build"
 clear_release_outputs
 expect_build_failure "an incorrect store password" \
+    "Keystore was tampered with, or password was incorrect|Cannot recover key|Failed to read key" \
     env RELEASE_STORE_FILE="$KEYSTORE" \
     RELEASE_STORE_PASSWORD="wrong-$STORE_PASS" \
     RELEASE_KEY_ALIAS="$ALIAS" \
@@ -244,6 +265,7 @@ expect_build_failure "an incorrect store password" \
 log "Missing keystore fails the build"
 clear_release_outputs
 expect_build_failure "a missing keystore" \
+    "Keystore file .* not found|not found for signing config|No such file" \
     env RELEASE_STORE_FILE="$TMP/does-not-exist.jks" \
     RELEASE_STORE_PASSWORD="$STORE_PASS" \
     RELEASE_KEY_ALIAS="$ALIAS" \
