@@ -15,7 +15,7 @@ Country Tracker is an Android application for keeping a personal record of the c
 Country Tracker stores the following information on your device:
 
 - **Visited countries** — the countries you mark as visited.
-- **Visit dates** — the date you choose for a visit. A visit date is optional until you save one.
+- **Visit dates** — the date saved when you mark a country as visited. Marking or editing a visit requires a selected date; the picker initially defaults to today for a new visit, or to the saved date when editing.
 - **Personal notes** — free-form text you write for a country, up to 500 characters.
 - **Country ratings** — a rating from zero to five stars.
 - **Search and filter state** — the search text, selected region, and "visited only" filter used to restore the screen during the current session.
