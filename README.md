@@ -29,7 +29,9 @@ A modern Android application for tracking countries you've visited around the wo
 - **Visit Tracking** - Mark countries as visited with date picker
 - **5-Star Rating System** - Rate your travel experiences
 - **Travel Notes** - Add personal notes up to 500 characters per country
-- **75+ Countries** - Pre-populated database across 6 continents
+- **245 country and territory entries** across six regions.
+  See [data protection and catalog coverage](docs/data-protection.md)
+  for coverage limitations and backup behavior.
 - **Dark/Light Theme** - Material 3 dynamic theming support
 - **Splash Screen** - Native splash screen with background data loading
 - **Edge-to-Edge Display** - Modern immersive UI with themed status bar

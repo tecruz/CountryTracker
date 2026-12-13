@@ -92,7 +92,7 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 │   │   │   ├── CountryDatabase.kt     # Room Database configuration
 │   │   │   └── CountryEntity.kt       # Database entity
 │   │   ├── datasource/
-│   │   │   ├── CountryDataLoader.kt   # Pre-populates database
+│   │   │   ├── CountryDataLoader.kt   # Loads and validates country metadata
 │   │   │   └── WorldMapPathData.kt    # Loads SVG path data from assets
 │   │   ├── mapper/
 │   │   │   └── CountryMapper.kt       # Entity-to-domain mapping
@@ -230,7 +230,10 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 **Key Features**:
 - Converts between Entity (data) and Model (domain)
 - Handles data persistence with Room
-- Pre-populates database with 75+ countries
+- Bundles 245 country and territory entries and idempotently synchronizes catalog metadata on
+  database open
+- Preserves visits, visit dates, notes and ratings during catalog updates; see
+  [data protection and catalog coverage](docs/data-protection.md)
 
 ### 3. Presentation Layer
 **Purpose**: UI and user interaction

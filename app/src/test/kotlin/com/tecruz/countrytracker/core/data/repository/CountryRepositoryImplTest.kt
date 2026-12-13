@@ -12,6 +12,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -141,15 +142,23 @@ class CountryRepositoryImplTest {
     @Test
     fun `markAsUnvisited should reset visited fields`() = runTest {
         val country = Country("FR", "France", "Europe", true, 12345L, "Notes", 5, "🇫🇷")
+        val captured = mutableListOf<CountryEntity>()
+        coEvery { dao.updateCountry(capture(captured)) } returns Unit
 
         repository.markAsUnvisited(country)
 
-        coVerify {
-            dao.updateCountry(
-                match {
-                    it.code == "FR" && !it.visited && it.visitedDate == null && it.notes == "" && it.rating == 0
-                },
-            )
-        }
+        assertEquals(1, captured.size)
+        val updated = captured.single()
+        assertFalse(updated.visited)
+        assertNull(updated.visitedDate)
+        assertEquals("", updated.notes)
+        assertEquals(0, updated.rating)
+        assertEquals("FR", updated.code)
+        assertEquals("France", updated.name)
+        assertEquals("Europe", updated.region)
+        assertEquals("🇫🇷", updated.flagEmoji)
+        coVerify(exactly = 1) { dao.updateCountry(any()) }
+        coVerify(exactly = 0) { dao.deleteCountry(any()) }
+        coVerify(exactly = 0) { dao.deleteAllCountries() }
     }
 }
