@@ -15,7 +15,7 @@ env:
   JAVA_DISTRIBUTION: 'temurin'
 
 jobs:
-  # Build and run unit tests
+  # Fast checks: build, JVM unit tests and Kover verification.
   build:
     name: Build & Unit Tests
     runs-on: ubuntu-latest
@@ -38,25 +38,24 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Run unit tests with Kover coverage report
-        run: ./gradlew koverXmlReport koverHtmlReport --no-daemon
+      - name: Build debug APK, run JVM tests and verify coverage
+        run: ./gradlew assembleDebug testDebugUnitTest koverXmlReport koverHtmlReport koverVerify --no-daemon
 
       - name: Upload unit test results
         uses: actions/upload-artifact@v7
         if: always()
         with:
           name: unit-test-results
-          path: app/build/reports/tests/testDebugUnitTest/
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
           retention-days: 7
 
       - name: Upload unit test coverage report (Kover)
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: unit-test-coverage-report
+          name: unit-coverage-kover
           path: app/build/reports/kover/
           retention-days: 7
 
@@ -66,15 +65,32 @@ jobs:
           files: app/build/reports/kover/report.xml
           flags: unittests
           fail_ci_if_error: false
-          verbose: true
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
-  # Code coverage (instrumented + combined)
-  coverage:
-    name: Code Coverage
+  # Slow checks: the full instrumented suite on the minimum and target APIs.
+  # The app targets API 37, but no API 37 system image is published in the SDK
+  # repository yet, so the highest stable image below it (API 36) is pinned.
+  # Revisit this pin when an API 37 x86_64 image becomes available.
+  instrumented:
+    name: Instrumented Tests (API ${{ matrix.api-level }})
     runs-on: ubuntu-latest
     needs: build
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api-level: 24
+            target: default
+            arch: x86_64
+            coverage: false
+
+          - api-level: 36
+            target: google_apis
+            arch: x86_64
+            coverage: true
 
     steps:
       - name: Checkout code
@@ -98,49 +114,79 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Cache only clean AVD files. Never cache ~/.android/adb*: it can contain
+      # ADB private keys.
       - name: AVD cache
         uses: actions/cache@v6
         id: avd-cache
         with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-34
+          path: ~/.android/avd/*
+          key: avd-v2-${{ matrix.api-level }}-${{ matrix.target }}-${{ matrix.arch }}-pixel
 
       - name: Create AVD and generate snapshot for caching
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          arch: x86_64
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: pixel
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: echo "Generated AVD snapshot for caching."
 
-      - name: Generate coverage report
+      - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          arch: x86_64
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: pixel
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew jacocoCombinedReport --no-daemon
+          script: |
+            if [ "${{ matrix.coverage }}" = "true" ]; then
+              ./gradlew jacocoAndroidTestReport --no-daemon
+            else
+              ./gradlew connectedDebugAndroidTest --no-daemon
+            fi
 
-      - name: Upload combined coverage report
+      - name: Verify instrumented test results
+        run: |
+          test -d app/build/reports/androidTests/connected
+          find app/build/outputs/androidTest-results/connected -name '*.xml' -size +0c | grep -q .
+
+      - name: Upload instrumented test results
         uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: coverage-report
-          path: app/build/reports/jacoco/jacocoCombinedReport/
+          name: instrumented-results-api-${{ matrix.api-level }}
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/**/*.xml
           retention-days: 7
 
-      - name: Upload coverage to Codecov
+      - name: Verify instrumented coverage report
+        if: matrix.coverage
+        run: test -s app/build/reports/jacoco/jacocoAndroidTestReport/jacocoAndroidTestReport.xml
+
+      - name: Upload instrumented coverage report
+        uses: actions/upload-artifact@v7
+        if: always() && matrix.coverage
+        with:
+          name: instrumented-coverage-api-${{ matrix.api-level }}
+          path: app/build/reports/jacoco/jacocoAndroidTestReport/
+          retention-days: 7
+
+      - name: Upload instrumented coverage to Codecov
+        if: matrix.coverage
         uses: codecov/codecov-action@v7
         with:
-          files: app/build/reports/jacoco/jacocoCombinedReport/jacocoCombinedReport.xml
+          files: app/build/reports/jacoco/jacocoAndroidTestReport/jacocoAndroidTestReport.xml
+          flags: instrumentation
           fail_ci_if_error: false
-          verbose: true
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -247,12 +293,20 @@ jobs:
       - name: Verify documentation versions
         run: python3 scripts/sync-docs-versions.py --check
 
-  # Build release APK
+  # Release validation: runs after every required quality gate, including the
+  # whole instrumented matrix. Pull requests targeting main/master also run it
+  # so R8 and bundle problems are caught before merge, but only successful pushes
+  # to main/master retain the unsigned binaries.
   build-release:
-    name: Build Release APK
+    name: Release Validation
     runs-on: ubuntu-latest
-    needs: [build, lint, detekt, spotless]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    needs: [ build, lint, detekt, spotless, instrumented ]
+    timeout-minutes: 90
+    if: >-
+      (github.event_name == 'pull_request' &&
+       (github.base_ref == 'main' || github.base_ref == 'master')) ||
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
 
     steps:
       - name: Checkout code
@@ -270,12 +324,128 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon
+      - name: Download and verify bundletool
+        run: |
+          BUNDLETOOL_VERSION=1.18.3
+          BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+          curl -fsSL -o "$BUNDLETOOL_JAR" \
+            "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $BUNDLETOOL_JAR" | sha256sum -c -
+          echo "BUNDLETOOL_JAR=$BUNDLETOOL_JAR" >> "$GITHUB_ENV"
 
-      - name: Upload release APK
+      - name: Build and lint the release variant
+        run: ./gradlew lintRelease assembleRelease bundleRelease --no-daemon
+
+      - name: Verify release artifacts exist
+        run: |
+          for artifact in \
+            app/build/outputs/apk/release/app-release-unsigned.apk \
+            app/build/outputs/bundle/release/app-release.aab \
+            app/build/outputs/mapping/release/mapping.txt; do
+            test -s "$artifact" || { echo "Missing or empty release artifact: $artifact"; exit 1; }
+          done
+
+      - name: Validate unsigned release bundle
+        run: |
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          mkdir -p app/build/reports/release-validation
+          java -jar "$BUNDLETOOL_JAR" validate --bundle="$AAB" \
+            | tee app/build/reports/release-validation/bundletool-validate.txt
+
+          unzip -t "$AAB" > /dev/null
+          unzip -Z1 "$AAB" | grep -qx 'base/manifest/AndroidManifest.xml'
+          unzip -Z1 "$AAB" | grep -q '^base/dex/.*\.dex$'
+
+          if unzip -Z1 "$AAB" | grep -qE '^META-INF/.*\.(RSA|SF|DSA|EC)$'; then
+            echo "Release bundle must stay unsigned."
+            exit 1
+          fi
+
+          java -jar "$BUNDLETOOL_JAR" dump manifest --bundle="$AAB" --module=base \
+            | tee app/build/reports/release-validation/manifest.xml \
+            | grep -q 'package="com.tecruz.countrytracker"'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: AVD cache
+        uses: actions/cache@v6
+        id: avd-cache
+        with:
+          path: ~/.android/avd/*
+          key: avd-v2-36-google_apis-x86_64-pixel
+
+      - name: Create AVD and generate snapshot for caching
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: echo "Generated AVD snapshot for caching."
+
+      - name: R8 release runtime smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            # bundletool signs the disposable smoke APKs with the standard debug
+            # keystore. Create it if this clean runner does not have one yet.
+            if [ ! -f "$HOME/.android/debug.keystore" ]; then
+              mkdir -p "$HOME/.android"
+              keytool -genkeypair \
+                -keystore "$HOME/.android/debug.keystore" \
+                -storepass android -keypass android \
+                -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            java -jar "$BUNDLETOOL_JAR" build-apks \
+              --bundle=app/build/outputs/bundle/release/app-release.aab \
+              --output="$RUNNER_TEMP/countrytracker-smoke.apks" \
+              --mode=universal \
+              --overwrite
+            java -jar "$BUNDLETOOL_JAR" install-apks \
+              --apks="$RUNNER_TEMP/countrytracker-smoke.apks"
+            python3 scripts/ci/release-smoke.py
+
+      - name: Upload release validation results
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-validation-results
+          path: |
+            app/build/reports/lint/
+            app/build/reports/release-validation/
+            app/build/reports/release-smoke/
+          retention-days: 7
+
+      - name: Upload unsigned release APK
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: actions/upload-artifact@v7
         with:
-          name: release-apk
-          path: app/build/outputs/apk/release/
+          name: release-apk-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unsigned release AAB
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-aab-unsigned
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
           retention-days: 30

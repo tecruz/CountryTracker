@@ -47,7 +47,7 @@ Behavior changes that apply when an app targets API 37 were reviewed against thi
 - `AndroidManifest.xml` does not set `screenOrientation`, `resizeableActivity`, or aspect-ratio constraints. Android 17 ignores those opt-outs on large screens (smallest width above 600dp) for apps targeting API 37. Layouts already follow `WindowSizeClass`, and instrumented tests cover compact, medium, tablet, foldable, and orientation changes.
 - The only permission is `INTERNET`. Country data is pre-populated; the app does not open its own network connections.
 
-CI runs instrumented tests on an API 34 emulator (`.github/workflows/ci.yml`). An API 37 system image was not booted for this check. With OpenJDK 17.0.20 and Android SDK Platform 37.0, `assembleDebug`, `testDebugUnitTest` (214 tests), `lintDebug`, `detekt`, `spotlessCheck`, and `bundleRelease` succeeded before the bump to Platform 37.1; CI verifies the build against 37.1. `bundleRelease` wrote an unsigned `app-release.aab`; the project has no signing config.
+CI runs the instrumented suite on API 24 (minimum) and API 36 emulators (`.github/workflows/ci.yml`). API 24 uses the `default` x86_64 system image and API 36 uses `google_apis` x86_64 with a Pixel hardware profile. The app targets API 37, but the SDK repository publishes no API 37 system image yet, so the highest stable x86_64 image below it (API 36) is pinned rather than silently downgrading a single run. Revisit the pin when an API 37 image is available. An API 36 system image was not booted for this check. With OpenJDK 17.0.20 and Android SDK Platform 37.0, `assembleDebug`, `testDebugUnitTest` (214 tests), `lintDebug`, `detekt`, `spotlessCheck`, and `bundleRelease` succeeded before the bump to Platform 37.1; CI verifies the build against 37.1. `bundleRelease` wrote an unsigned `app-release.aab`; the project has no signing config.
 
 ### Material 3 Expressive beta
 
@@ -596,25 +596,50 @@ The project uses a hybrid coverage setup:
 | Task | Engine | Scope |
 |------|--------|-------|
 | `koverHtmlReport` / `koverXmlReport` | Kover | Unit tests (Compose-aware) |
+| `koverVerify` | Kover | Enforces the minimum line-coverage threshold |
 | `jacocoAndroidTestReport` | JaCoCo | Instrumented tests only |
 | `jacocoCombinedReport` | JaCoCo | Unit + instrumented (merged `.exec` + `.ec`) |
 
-Both Kover and JaCoCo reports are uploaded to Codecov. Codecov merges them and picks the highest coverage per line, giving accurate numbers for Compose code (from Kover) alongside instrumented test coverage (from JaCoCo).
+Both Kover and JaCoCo reports are uploaded to Codecov. Codecov merges them and picks the highest coverage per line, giving accurate numbers for Compose code (from Kover) alongside instrumented test coverage (from JaCoCo). Codecov is an additional signal; the local Gradle coverage gate is the mandatory one.
+
+#### Coverage threshold
+
+`koverVerify` enforces aggregate line coverage (`CoverageUnit.LINE`, `AggregationType.COVERED_PERCENTAGE`) with a fixed minimum of **65%**. The measured baseline after the exclusion cleanup was **67.59%** (1491 covered of 2206 lines), so the initial policy is the floor of the measurement minus two percentage points. The threshold is a fixed integer in `app/build.gradle.kts`; it is never recalculated from a CI run, because a dynamic value would let a regression lower the gate.
+
+When coverage legitimately rises, raise the threshold in a separate, reviewed change. Passing coverage never compensates for a failing functional test.
+
+#### Coverage exclusions and reports
+
+Exclusions are limited to generated or infrastructure code: Android resource and `BuildConfig` classes, Room-generated implementations (`*_Impl`), and preview-only infrastructure (`*.preview`, `@DevicePreviews`, `@DeviceThemePreviews`). Handwritten production packages (`model`, `navigation`, `dao`, `entity`, `theme`, `di`) are measured. The Hilt/Dagger exclusions were removed because the project uses Koin.
+
+Report locations:
+
+| Report | Path |
+|--------|------|
+| Kover XML / HTML | `app/build/reports/kover/report.xml` / `app/build/reports/kover/html/` |
+| Instrumented JaCoCo XML / HTML | `app/build/reports/jacoco/jacocoAndroidTestReport/` |
+| Combined JaCoCo | `app/build/reports/jacoco/jacocoCombinedReport/` |
+
+#### Visual regression follow-up
+
+Screenshot testing is not implemented in #137: no screens are changed, no approved reference images exist, and adding a screenshot engine introduces a separate compatibility and review burden. Roborazzi is the recommended follow-up because the project already uses Robolectric 4.17, Compose UI testing, JUnit 4 and shared preview/adaptive-window infrastructure.
+
+A follow-up should verify compatibility with AGP 9.5.2, Kotlin 2.4.21 and the current Compose BOM; add the plugin and test dependencies through the version catalog; capture deterministic states from the existing test data; commit reviewed golden images; compare screenshots on pull requests; and upload expected, actual and difference images on failure. Suggested initial cases are the country list at 360dp and 1100dp, country detail (unvisited at 360dp, visited at 1100dp) and the world map at 360dp with a known visited-country selection. Pin locale, density, font scale, theme, SDK, animation behavior and test data. The intended future commands are `./gradlew recordRoborazziDebug` and `./gradlew verifyRoborazziDebug`; they are not expected to work yet. Existing semantic Compose assertions remain in place but are not visual regression tests.
 
 ### CI Pipeline
 
-The GitHub Actions workflow (`.github/workflows/ci.yml`) runs parallel jobs after the initial build:
+The GitHub Actions workflow (`.github/workflows/ci.yml`) separates fast JVM checks from the emulator jobs:
 
 | Job | Description |
 |-----|-------------|
-| **Build & Unit Tests** | Compiles debug APK, runs unit tests, generates Kover coverage report, uploads to Codecov |
-| **Code Coverage** | Boots an API 34 emulator, runs `jacocoCombinedReport` (unit + instrumented via JaCoCo), uploads to Codecov |
-| **Android Lint** | Static analysis via `lintDebug` |
-| **Detekt Analysis** | Kotlin static analysis |
+| **Build & Unit Tests** | Compiles debug APK, runs JVM/Robolectric tests, generates Kover reports, runs `koverVerify`, and uploads unit coverage to Codecov |
+| **Instrumented Tests** | Matrix of API 24 (`default`, no coverage) and API 36 (`google_apis`, JaCoCo coverage; highest published image below the API 37 target). Both run the complete instrumented suite; the target entry uploads coverage to Codecov |
+| **Android Lint** | Static analysis via blocking `lintDebug` against `app/lint-baseline.xml` |
+| **Detekt Analysis** | Kotlin static analysis with `maxIssues: 0` |
 | **Code Formatting** | Checks formatting via Spotless |
 | **Documentation Versions** | On non-Dependabot pull requests, checks that README and this file match the version catalog |
 
-The **Build Release APK** job runs only on pushes to `main`/`master` after build, lint, detekt, and spotless pass.
+The **Release Validation** job runs on pull requests targeting `main`/`master` and on pushes to `main`/`master`, after build, lint, detekt, spotless and the whole instrumented matrix pass. It runs `lintRelease assembleRelease bundleRelease`, checks the APK/AAB/mapping outputs, validates the unsigned AAB with pinned bundletool (including manifest package, base DEX and unsigned status), installs a debug-signed universal APK derived from the AAB on an API 36 emulator, and runs `scripts/ci/release-smoke.py`. The smoke script checks startup, Koin/Room initialization, the country list and detail navigation, back navigation and the map statistics. Unsigned APK and AAB artifacts are retained only for successful pushes to `main`/`master`; pull requests get diagnostic reports only. Production signing remains issue #141.
 
 ## Naming Conventions
 

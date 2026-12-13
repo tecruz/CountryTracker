@@ -145,11 +145,17 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.
 # Unit test coverage (Kover - Compose-aware)
 ./gradlew koverHtmlReport
 
-# Instrumented test coverage (JaCoCo)
+# Enforce the minimum unit-test coverage threshold
+./gradlew koverVerify
+
+# Instrumented test coverage (JaCoCo, requires a device or emulator)
 ./gradlew jacocoAndroidTestReport
 
-# Combined coverage (JaCoCo - unit + instrumented)
+# Combined coverage (JaCoCo - unit + instrumented, requires a device)
 ./gradlew jacocoCombinedReport
+
+# Build the unsigned release bundle and APK
+./gradlew bundleRelease assembleRelease
 ```
 
 ### Test Coverage
@@ -169,17 +175,19 @@ Testing libraries: JUnit 4, MockK, Turbine, Coroutines Test, Compose UI Test, Ro
 
 ### CI Pipeline
 
-The CI pipeline runs on every push and pull request:
+The CI pipeline runs on every push and pull request. Fast JVM checks run separately from the slower emulator tests:
 
 | Job | Description |
 |-----|-------------|
-| **Build & Unit Tests** | Compiles debug APK, runs unit tests, generates Kover coverage report |
+| **Build & Unit Tests** | Compiles the debug APK, runs JVM/Robolectric tests, generates Kover reports and enforces the coverage threshold |
 | **Code Formatting** | Verifies code style with Spotless + ktlint |
-| **Android Lint** | Runs Android lint checks |
-| **Detekt Analysis** | Static code analysis |
-| **Code Coverage** | Boots an API 34 emulator, runs combined JaCoCo report (unit + instrumented), uploads to Codecov |
+| **Android Lint** | Runs blocking Android lint checks against a reviewed baseline |
+| **Detekt Analysis** | Static code analysis with `maxIssues: 0` |
+| **Instrumented Tests** | Runs the full instrumented suite on API 24 and API 36 emulators (API 36 is the highest published image below the API 37 target); the API 36 entry also produces JaCoCo coverage and uploads it to Codecov |
 | **Documentation Versions** | Checks README and ARCHITECTURE against the version catalog (skipped for Dependabot) |
-| **Build Release APK** | Builds release APK (main/master only) |
+| **Release Validation** | On PRs to main/master and pushes to main/master: runs release lint, R8 release build, validates the unsigned AAB with bundletool, and runs the minified-release runtime smoke test. Unsigned APK/AAB artifacts are retained only for successful main/master pushes |
+
+Unit tests, instrumented tests and coverage reports are uploaded as separate artifacts so a failure can be diagnosed without rerunning the job.
 
 ## Build Variants
 
