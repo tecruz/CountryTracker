@@ -24,6 +24,17 @@ class CountryTrackerE2ETest {
     fun setup() {
     }
 
+    /**
+     * Asserts a statistics label is visible, scrolling the map tab first.
+     * On smaller/older emulator screens the stats card can start below the
+     * fold, so checking only for node existence is not enough.
+     */
+    private fun assertStatLabelDisplayed(label: String) {
+        composeTestRule.onNodeWithText(label, substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
     @Test
     fun completeUserJourney_browseCountries_markAsVisited_verifyChanges() {
         // Wait for the app to load
@@ -50,8 +61,8 @@ class CountryTrackerE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeTestRule.onNodeWithText("VISITED", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("TOTAL", substring = true).assertIsDisplayed()
+        assertStatLabelDisplayed("VISITED")
+        assertStatLabelDisplayed("TOTAL")
 
         // Step 4: Switch to Countries tab
         composeTestRule.onNodeWithText("Countries").performClick()
@@ -151,8 +162,8 @@ class CountryTrackerE2ETest {
         }
 
         // Step 14: Verify statistics are displayed
-        composeTestRule.onNodeWithText("VISITED", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("TOTAL", substring = true).assertIsDisplayed()
+        assertStatLabelDisplayed("VISITED")
+        assertStatLabelDisplayed("TOTAL")
     }
 
     @Test
@@ -339,8 +350,8 @@ class CountryTrackerE2ETest {
         }
 
         // Step 14: Verify statistics are displayed
-        composeTestRule.onNodeWithText("VISITED", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("TOTAL", substring = true).assertIsDisplayed()
+        assertStatLabelDisplayed("VISITED")
+        assertStatLabelDisplayed("TOTAL")
     }
 
     @Test
@@ -420,8 +431,8 @@ class CountryTrackerE2ETest {
         }
 
         // Step 8: Verify statistics are displayed
-        composeTestRule.onNodeWithText("VISITED", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("TOTAL", substring = true).assertIsDisplayed()
+        assertStatLabelDisplayed("VISITED")
+        assertStatLabelDisplayed("TOTAL")
     }
 
     /**
