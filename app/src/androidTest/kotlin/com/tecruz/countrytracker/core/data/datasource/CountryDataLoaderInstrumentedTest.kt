@@ -1,16 +1,16 @@
 package com.tecruz.countrytracker.core.data.datasource
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.mockk.every
-import io.mockk.mockk
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.IOException
-import java.io.InputStream
 
 /**
  * Instrumented coverage for [CountryDataLoader].
@@ -34,10 +34,11 @@ class CountryDataLoaderInstrumentedTest {
 
     @Test
     fun unreadableAssetReturnsEmptyList() {
-        val context = mockk<Context>(relaxed = true) {
-            every { assets } returns mockk(relaxed = true) {
-                every { open(any<String>()) } throws IOException("missing asset")
-            }
+        // AssetManager is final, so it cannot be mocked on API < 28. A small
+        // ContextWrapper fake that fails while opening assets exercises the
+        // same IOException fallback without mocking a final class.
+        val context = object : ContextWrapper(ApplicationProvider.getApplicationContext<Context>()) {
+            override fun getAssets(): AssetManager = throw IOException("missing asset")
         }
 
         assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
@@ -45,12 +46,8 @@ class CountryDataLoaderInstrumentedTest {
 
     @Test
     fun malformedJsonReturnsEmptyList() {
-        val stream: InputStream = "this is not json".byteInputStream()
-        val context = mockk<Context>(relaxed = true) {
-            every { assets } returns mockk(relaxed = true) {
-                every { open(any<String>()) } returns stream
-            }
-        }
+        // The test APK ships a malformed countries_metadata.json in its assets.
+        val context = InstrumentationRegistry.getInstrumentation().context
 
         assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
     }

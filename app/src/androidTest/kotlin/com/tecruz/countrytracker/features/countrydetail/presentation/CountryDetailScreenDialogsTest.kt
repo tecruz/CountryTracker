@@ -15,11 +15,9 @@ import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.slot
-import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,11 +55,25 @@ class CountryDetailScreenDialogsTest {
         flagEmoji = "\uD83C\uDDE7\uD83C\uDDF7",
     )
 
-    private fun createMockViewModel(
+    /**
+     * Records the actions the screen sends, standing in for the real ViewModel.
+     *
+     * [CountryDetailViewModel] is a final class, and MockK cannot mock final
+     * classes on Android API < 28, so a tiny fake is used instead.
+     */
+    private class ActionRecorder {
+        val actions = mutableListOf<CountryDetailAction>()
+
+        fun onAction(action: CountryDetailAction) {
+            actions += action
+        }
+    }
+
+    private fun createState(
         country: CountryDetailUi,
         isSaving: Boolean = false,
         error: String? = null,
-    ): Pair<CountryDetailViewModel, MutableStateFlow<CountryDetailState>> {
+    ): Pair<ActionRecorder, MutableStateFlow<CountryDetailState>> {
         val stateFlow = MutableStateFlow(
             CountryDetailState(
                 country = country,
@@ -70,15 +82,12 @@ class CountryDetailScreenDialogsTest {
                 isSaving = isSaving,
             ),
         )
-        val viewModel = mockk<CountryDetailViewModel>(relaxed = true) {
-            every { state } returns stateFlow
-        }
-        return viewModel to stateFlow
+        return ActionRecorder() to stateFlow
     }
 
     @Test
     fun countryDetailScreen_showsUnvisitedConfirmationDialog_whenMarkAsUnvisitedClicked() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -109,7 +118,7 @@ class CountryDetailScreenDialogsTest {
 
     @Test
     fun countryDetailScreen_unvisitedConfirmationDialog_confirmCallsViewModel() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -134,14 +143,12 @@ class CountryDetailScreenDialogsTest {
         // Tap "Remove" to confirm
         composeTestRule.onAllNodesWithText("Remove", useUnmergedTree = true)[0].performClick()
 
-        val actionSlot = slot<CountryDetailAction>()
-        verify { viewModel.onAction(capture(actionSlot)) }
-        assert(actionSlot.captured is CountryDetailAction.OnMarkAsUnvisited)
+        assertTrue(viewModel.actions.single() is CountryDetailAction.OnMarkAsUnvisited)
     }
 
     @Test
     fun countryDetailScreen_showsNotesDialog_whenEditNotesClicked() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -172,7 +179,7 @@ class CountryDetailScreenDialogsTest {
 
     @Test
     fun countryDetailScreen_notesDialog_saveCallsViewModel() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -197,10 +204,8 @@ class CountryDetailScreenDialogsTest {
         // Tap "Save" to save notes
         composeTestRule.onAllNodesWithText("Save", useUnmergedTree = true)[0].performClick()
 
-        val actionSlot = slot<CountryDetailAction>()
-        verify { viewModel.onAction(capture(actionSlot)) }
-        val action = actionSlot.captured as CountryDetailAction.OnUpdateNotes
-        assert(action.notes == "Amazing trip!")
+        val action = viewModel.actions.single() as CountryDetailAction.OnUpdateNotes
+        assertEquals("Amazing trip!", action.notes)
     }
 
     /**
@@ -210,7 +215,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_datePickerConfirm_callsMarkAsVisitedWithExistingNotesAndRating() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -239,12 +244,10 @@ class CountryDetailScreenDialogsTest {
         composeTestRule.onNodeWithText("OK", useUnmergedTree = true).performClick()
 
         // Verify markAsVisited was called with the existing notes and rating
-        val actionSlot = slot<CountryDetailAction>()
-        verify { viewModel.onAction(capture(actionSlot)) }
-        val action = actionSlot.captured as CountryDetailAction.OnMarkAsVisited
-        assert(action.notes == "Amazing trip!")
-        assert(action.rating == 4)
-        assert(action.date > 0L)
+        val action = viewModel.actions.single() as CountryDetailAction.OnMarkAsVisited
+        assertEquals("Amazing trip!", action.notes)
+        assertEquals(4, action.rating)
+        assertTrue(action.date > 0L)
     }
 
     /**
@@ -253,7 +256,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_showsLoadingIndicator_whenUnvisitedAndSaving() {
-        val (viewModel, stateFlow) = createMockViewModel(unvisitedCountry, isSaving = true)
+        val (viewModel, stateFlow) = createState(unvisitedCountry, isSaving = true)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -278,7 +281,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_showsErrorSnackbar_whenErrorPresent() {
-        val (viewModel, stateFlow) = createMockViewModel(
+        val (viewModel, stateFlow) = createState(
             visitedCountry,
             error = "Failed to update notes",
         )
@@ -314,9 +317,7 @@ class CountryDetailScreenDialogsTest {
         composeTestRule.waitForIdle()
 
         // Verify clearError was called after the snackbar was dismissed
-        val actionSlot = slot<CountryDetailAction>()
-        verify { viewModel.onAction(capture(actionSlot)) }
-        assert(actionSlot.captured is CountryDetailAction.OnClearError)
+        assertTrue(viewModel.actions.contains(CountryDetailAction.OnClearError))
     }
 
     /**
@@ -326,7 +327,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_datePickerDialog_dismissesAfterConfirm() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -362,7 +363,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_datePickerDialog_dismissesAfterCancel() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -392,7 +393,7 @@ class CountryDetailScreenDialogsTest {
         composeTestRule.onNodeWithText("OK", useUnmergedTree = true).assertDoesNotExist()
 
         // Verify markAsVisited was NOT called
-        verify(exactly = 0) { viewModel.onAction(any()) }
+        assertTrue(viewModel.actions.isEmpty())
     }
 
     /**
@@ -401,7 +402,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_unvisitedConfirmationDialog_dismissesAfterConfirm() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -437,7 +438,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_unvisitedConfirmationDialog_dismissesAfterCancel() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -467,7 +468,7 @@ class CountryDetailScreenDialogsTest {
         composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertDoesNotExist()
 
         // Verify markAsUnvisited was NOT called
-        verify(exactly = 0) { viewModel.onAction(any()) }
+        assertTrue(viewModel.actions.isEmpty())
     }
 
     /**
@@ -477,7 +478,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_notesDialog_dismissesAfterSave() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -513,7 +514,7 @@ class CountryDetailScreenDialogsTest {
      */
     @Test
     fun countryDetailScreen_notesDialog_dismissesAfterCancel() {
-        val (viewModel, stateFlow) = createMockViewModel(visitedCountry)
+        val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
@@ -543,6 +544,6 @@ class CountryDetailScreenDialogsTest {
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
 
         // Verify updateNotes was NOT called
-        verify(exactly = 0) { viewModel.onAction(any()) }
+        assertTrue(viewModel.actions.isEmpty())
     }
 }

@@ -1,11 +1,13 @@
 package com.tecruz.countrytracker.features.countrylist.data
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.AssetManager
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.tecruz.countrytracker.core.data.datasource.WorldMapPathData
 import com.tecruz.countrytracker.core.data.repository.MapRepositoryImpl
 import com.tecruz.countrytracker.core.domain.DataError
@@ -17,7 +19,6 @@ import com.tecruz.countrytracker.core.util.MapPathParser
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapFailure
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapGeometryLoader
 import io.mockk.coEvery
-import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -26,7 +27,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayInputStream
 import java.io.FileNotFoundException
 
 /**
@@ -48,7 +48,13 @@ class MapLoadFailureInstrumentedTest {
 
     @Test
     fun missingAsset_isNotCached() = runBlocking {
-        val repository = repositoryThatOpens { throw FileNotFoundException("missing") }
+        // AssetManager is final, so it cannot be mocked on API < 28. A small
+        // ContextWrapper fake that fails while opening assets exercises the
+        // same IOException fallback without mocking a final class.
+        val context = object : ContextWrapper(ApplicationProvider.getApplicationContext<Context>()) {
+            override fun getAssets(): AssetManager = throw FileNotFoundException("missing")
+        }
+        val repository = repositoryWith(context)
 
         val result = repository.loadCountryOutlines()
 
@@ -59,7 +65,8 @@ class MapLoadFailureInstrumentedTest {
 
     @Test
     fun invalidJson_isNotCached() = runBlocking {
-        val repository = repositoryThatOpens { ByteArrayInputStream("{".toByteArray()) }
+        // The test APK ships an invalid world_map_paths.json in its assets.
+        val repository = repositoryWith(InstrumentationRegistry.getInstrumentation().context)
 
         val result = repository.loadCountryOutlines()
 
@@ -94,12 +101,8 @@ class MapLoadFailureInstrumentedTest {
         assertTrue(recovered is Result.Success)
     }
 
-    private fun repositoryThatOpens(open: () -> java.io.InputStream): MapRepositoryImpl {
+    private fun repositoryWith(context: Context): MapRepositoryImpl {
         WorldMapPathData.reset()
-        val context = mockk<Context>()
-        val assets = mockk<AssetManager>()
-        every { context.assets } returns assets
-        every { assets.open("world_map_paths.json") } answers { open() }
         return MapRepositoryImpl(context, DispatcherProvider())
     }
 }
