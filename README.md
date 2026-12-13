@@ -131,7 +131,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.
 
 ```bash
 ./gradlew detekt
+./gradlew lintDebug
+./gradlew lintRelease
 ```
+
+Lint runs with `abortOnError = true` against the reviewed baseline in `app/lint-baseline.xml`. The baseline is never regenerated in CI. Refresh it with `./gradlew :app:updateLintBaseline` only for confirmed pre-existing findings, review the diff, and remove entries as they are fixed; new code must not be added to it.
 
 ### Testing
 
@@ -173,9 +177,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.
 
 Testing libraries: JUnit 4, MockK, Turbine, Coroutines Test, Compose UI Test, Robolectric
 
+Coverage excludes generated code (Android resources, `BuildConfig`, Room `*_Impl` implementations), the `@Database`-annotated Room database, test classes, and preview-only infrastructure. Handwritten production packages remain measured.
+
 ### CI Pipeline
 
-The CI pipeline runs on every push and pull request. Fast JVM checks run separately from the slower emulator tests:
+The CI pipeline runs on pushes and pull requests targeting `main`, `master`, or `develop`. Fast JVM checks run separately from the slower emulator tests:
 
 | Job | Description |
 |-----|-------------|
@@ -183,7 +189,7 @@ The CI pipeline runs on every push and pull request. Fast JVM checks run separat
 | **Code Formatting** | Verifies code style with Spotless + ktlint |
 | **Android Lint** | Runs blocking Android lint checks against a reviewed baseline |
 | **Detekt Analysis** | Static code analysis with `maxIssues: 0` |
-| **Instrumented Tests** | Runs the full instrumented suite on API 24 and API 36 emulators (API 36 is the highest published image below the API 37 target); the API 36 entry also produces JaCoCo coverage and uploads it to Codecov |
+| **Instrumented Tests** | Runs the full instrumented suite on API 24 and API 37.0 emulators (`google_apis`); the API 37.0 entry also produces JaCoCo coverage and uploads it to Codecov |
 | **Documentation Versions** | Checks README and ARCHITECTURE against the version catalog (skipped for Dependabot) |
 | **Release Validation** | On PRs to main/master and pushes to main/master: runs release lint, R8 release build, validates the unsigned AAB with bundletool, and runs the minified-release runtime smoke test. Unsigned APK/AAB artifacts are retained only for successful main/master pushes |
 

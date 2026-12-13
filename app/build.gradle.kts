@@ -155,6 +155,7 @@ kover {
                     "*.R$*",
                     "*.BuildConfig",
                     "*.Manifest*",
+                    // Test classes and test-only helpers
                     "*.*Test*",
                     // Room generated
                     "*.*_Impl*",
@@ -164,6 +165,7 @@ kover {
                     "*.preview",
                 )
                 annotatedBy(
+                    // Room's generated database implementation
                     "androidx.room.Database",
                     "com.tecruz.countrytracker.core.designsystem.preview.DevicePreviews",
                     "com.tecruz.countrytracker.core.designsystem.preview.DeviceThemePreviews",

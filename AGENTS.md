@@ -54,7 +54,7 @@ Uses `WindowSizeClass` (Compact/Medium/Expanded) for responsive design across ph
 
 Runs on every push/PR to `main`/`master`/`develop`:
 1. Build + JVM Unit Tests + Kover coverage verification
-2. Instrumented tests on an API 24 and API 36 emulator matrix (API 36 is the highest published image below the API 37 target; JaCoCo coverage on API 36)
+2. Instrumented tests on an API 24 and API 37.0 emulator matrix (JaCoCo coverage on API 37.0)
 3. Android Lint (blocking, reviewed baseline)
 4. Detekt
 5. Spotless formatting check
