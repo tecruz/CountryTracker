@@ -1,0 +1,212 @@
+name: Build Signed Release AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Increasing Android version code
+        required: true
+        type: string
+      version_name:
+        description: User-facing version name
+        required: true
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-signed-aab:
+    name: Build signed AAB
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      JAVA_VERSION: '17'
+      JAVA_DISTRIBUTION: 'temurin'
+
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-disabled: true
+
+      - name: Ensure Android SDK platform
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk_root" ]; then
+            echo "ANDROID_HOME or ANDROID_SDK_ROOT must be set." >&2
+            exit 1
+          fi
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            echo "sdkmanager not found at $sdkmanager" >&2
+            exit 1
+          fi
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "platforms;android-37.1" >/dev/null
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Resolve and validate version inputs
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          version_name=""
+          version_code=""
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            version_name="$INPUT_VERSION_NAME"
+            version_code="$INPUT_VERSION_CODE"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [[ ! "$TAG_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$ ]]; then
+              echo "Release tag '$TAG_NAME' does not match v<major>.<minor>.<patch>+<versionCode>." >&2
+              exit 1
+            fi
+            version_name="${BASH_REMATCH[1]}"
+            version_code="${BASH_REMATCH[2]}"
+          else
+            echo "Unsupported event: $EVENT_NAME" >&2
+            exit 1
+          fi
+
+          version_name="$(printf '%s' "$version_name" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+
+          if [ -z "$version_name" ]; then
+            echo "version_name must not be blank." >&2
+            exit 1
+          fi
+          if [[ ! "$version_name" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo "version_name may only contain letters, digits, dots, underscores and hyphens." >&2
+            exit 1
+          fi
+          if [[ ! "$version_code" =~ ^[0-9]+$ ]]; then
+            echo "version_code must be numeric." >&2
+            exit 1
+          fi
+          if [ "${#version_code}" -gt 10 ]; then
+            echo "version_code is too large." >&2
+            exit 1
+          fi
+          version_code=$((10#$version_code))
+          if [ "$version_code" -lt 1 ] || [ "$version_code" -gt 2100000000 ]; then
+            echo "version_code must be between 1 and 2100000000." >&2
+            exit 1
+          fi
+
+          {
+            echo "code=$version_code"
+            echo "name=$version_name"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify signed release bundle
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required release secret: $name" >&2
+              exit 1
+            fi
+          done
+
+          keystore="$(mktemp "$RUNNER_TEMP/upload-keystore.XXXXXX")"
+          trap 'rm -f "$keystore"' EXIT
+
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          if [ ! -s "$keystore" ]; then
+            echo "Decoded upload keystore is empty." >&2
+            exit 1
+          fi
+          chmod 600 "$keystore"
+
+          export RELEASE_STORE_FILE="$keystore"
+
+          ./gradlew :app:bundleRelease --no-daemon --no-configuration-cache
+
+          aab="app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -s "$aab" ]; then
+            echo "Expected AAB is missing or empty: $aab" >&2
+            exit 1
+          fi
+
+          set +e
+          verify_output="$(jarsigner -verify -strict -keystore "$keystore" -storepass:env RELEASE_STORE_PASSWORD "$aab" 2>&1)"
+          verify_status=$?
+          set -e
+          printf '%s\n' "$verify_output"
+          if [ "$verify_status" -ne 0 ] ||
+            ! grep -q "jar verified" <<< "$verify_output" ||
+            grep -q "jar is unsigned" <<< "$verify_output"; then
+            echo "AAB signature verification failed." >&2
+            exit 1
+          fi
+
+          expected_fingerprint="$(
+            keytool -list -v \
+              -keystore "$keystore" \
+              -storepass:env RELEASE_STORE_PASSWORD \
+              -alias "$RELEASE_KEY_ALIAS" 2>/dev/null |
+              awk -F': ' '/SHA256:/{print $2; exit}' |
+              tr -d '[:space:]:' |
+              tr '[:upper:]' '[:lower:]'
+          )"
+          actual_fingerprint="$(
+            keytool -printcert -jarfile "$aab" 2>/dev/null |
+              awk -F': ' '/SHA256:/{print $2; exit}' |
+              tr -d '[:space:]:' |
+              tr '[:upper:]' '[:lower:]'
+          )"
+          if [ -z "$expected_fingerprint" ] || [ -z "$actual_fingerprint" ]; then
+            echo "Could not compare AAB signer with the upload certificate." >&2
+            exit 1
+          fi
+          if [ "$expected_fingerprint" != "$actual_fingerprint" ]; then
+            echo "AAB signer certificate does not match the upload certificate." >&2
+            exit 1
+          fi
+
+          sha256sum "$aab" | awk '{print $1}' > "$aab.sha256"
+
+      - name: Upload verified AAB
+        uses: actions/upload-artifact@v7
+        with:
+          name: country-tracker-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/bundle/release/app-release.aab.sha256
+          if-no-files-found: error
+          retention-days: 30

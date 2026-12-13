@@ -12,6 +12,51 @@ plugins {
     jacoco
 }
 
+fun releaseSetting(name: String) =
+    providers
+        .gradleProperty(name)
+        .orElse(providers.environmentVariable(name))
+
+val configuredVersionCode = releaseSetting("VERSION_CODE")
+val configuredVersionName = releaseSetting("VERSION_NAME")
+
+val resolvedVersionCode: Int =
+    if (configuredVersionCode.isPresent) {
+        val value = configuredVersionCode.get().trim()
+        val parsed = value.toIntOrNull()
+        if (parsed == null || parsed !in 1..2_100_000_000) {
+            throw GradleException("VERSION_CODE must be an integer between 1 and 2100000000, but was '$value'.")
+        }
+        parsed
+    } else {
+        1
+    }
+
+val resolvedVersionName: String =
+    if (configuredVersionName.isPresent) {
+        configuredVersionName.get().trim().ifBlank {
+            throw GradleException("VERSION_NAME must not be blank.")
+        }
+    } else {
+        "1.0"
+    }
+
+val releaseStoreFile = releaseSetting("RELEASE_STORE_FILE")
+val releaseStorePassword = releaseSetting("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseSetting("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = releaseSetting("RELEASE_KEY_PASSWORD")
+
+val releaseSigningValues = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val hasReleaseSigning = releaseSigningValues.all { it.isPresent && it.get().isNotBlank() }
+val hasPartialReleaseSigning = !hasReleaseSigning && releaseSigningValues.any { it.isPresent && it.get().isNotBlank() }
+
+if (hasPartialReleaseSigning) {
+    logger.warn(
+        "Release signing is partially configured, so the release build will be unsigned. " +
+            "Provide RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD to sign releases.",
+    )
+}
+
 android {
     namespace = "com.tecruz.countrytracker"
     compileSdk {
@@ -38,12 +83,23 @@ android {
             libs.versions.targetSdk
                 .get()
                 .toInt()
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile.get())
+                storePassword = releaseStorePassword.get()
+                keyAlias = releaseKeyAlias.get()
+                keyPassword = releaseKeyPassword.get()
+            }
         }
     }
 
@@ -58,6 +114,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
