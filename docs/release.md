@@ -65,6 +65,18 @@ Then:
 - Configure the GitHub `release` environment secrets (see below).
 - Treat Base64 as transport encoding, not encryption.
 
+Before configuring any signing secrets, protect the GitHub `release`
+environment:
+
+- Restrict deployment branches and tags to trusted branches and protected
+  release tags (for example the `v*` tag convention).
+- Enable required reviewers where the repository plan supports them.
+- Keep the signing secrets scoped to the `release` environment rather than
+  repository-wide.
+
+Without those restrictions, an untrusted branch or tag could execute modified
+build code with production signing secrets.
+
 Required GitHub environment secrets:
 
 | Secret | Contents |
@@ -122,18 +134,22 @@ Local unsigned builds (no credentials required):
 ./gradlew bundleRelease
 ```
 
-Local signed build using environment variables:
+Local signed build. Enter passwords without echoing them so they never reach
+shell history, or inject them from a secret manager:
 
 ```bash
-RELEASE_STORE_FILE="$HOME/.android/countrytracker-upload.jks" \
-RELEASE_STORE_PASSWORD='...' \
-RELEASE_KEY_ALIAS=countrytracker-upload \
-RELEASE_KEY_PASSWORD='...' \
+read -rsp 'Keystore password: ' RELEASE_STORE_PASSWORD; echo
+read -rsp 'Key password: ' RELEASE_KEY_PASSWORD; echo
+export RELEASE_STORE_FILE="$HOME/.android/countrytracker-upload.jks"
+export RELEASE_KEY_ALIAS=countrytracker-upload
 ./gradlew bundleRelease
+unset RELEASE_STORE_PASSWORD RELEASE_KEY_PASSWORD
 ```
 
-Signing inputs may also be placed in the user's `~/.gradle/gradle.properties`
-(never in the repository's `gradle.properties`).
+For scripted runs, read the values from your secret manager (for example
+`RELEASE_STORE_PASSWORD="$(secret-tool lookup ...)"`) instead of writing them
+inline. Signing inputs may also be placed in the user's
+`~/.gradle/gradle.properties` (never in the repository's `gradle.properties`).
 
 Version overrides:
 
@@ -163,7 +179,17 @@ app/build/outputs/bundle/release/app-release.aab.sha256
 ```
 
 The workflow verifies the AAB signature against the upload certificate and
-publishes only the verified bundle and checksum as a versioned artifact.
+publishes only the verified bundle and checksum as a versioned artifact. Verify
+the checksum after downloading:
+
+```bash
+sha256sum app/build/outputs/bundle/release/app-release.aab
+cat app/build/outputs/bundle/release/app-release.aab.sha256
+```
+
+Both digests must match. Workflow artifacts are retained for 30 days; download
+and archive the AAB, checksum and mapping with the release evidence before they
+expire.
 
 R8 mapping output:
 
@@ -171,8 +197,13 @@ R8 mapping output:
 app/build/outputs/mapping/release/mapping.txt
 ```
 
-Retain the mapping securely for every release and verify deobfuscation support in
-Play Console before rollout.
+The mapping is not embedded in the AAB. The workflow uploads it as
+`country-tracker-<versionName>-<versionCode>-mapping` alongside the
+`country-tracker-<versionName>-<versionCode>` AAB artifact, so download the
+mapping from the same workflow run as the AAB it matches. Retain the mapping
+securely beyond the 30-day artifact retention for every release, upload it to
+Play Console for deobfuscation where supported, and verify deobfuscation support
+before rollout.
 
 ## 5. Target SDK and compatibility review
 
