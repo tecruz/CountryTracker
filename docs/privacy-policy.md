@@ -1,0 +1,117 @@
+# Country Tracker Privacy Policy
+
+> **DRAFT — Pending responsible owner approval.**
+> Not approved for publication or Google Play submission.
+
+Effective date: [OWNER TO CONFIRM]
+Developer: [OWNER TO CONFIRM]
+Support contact: [SUPPORT EMAIL TO BE PROVIDED]
+Public policy URL: [APPROVED HTTPS URL REQUIRED]
+
+Country Tracker is an Android application for keeping a personal record of the countries you have visited. This policy explains what the app stores, why it stores it, where it is kept, and how you can remove it.
+
+## 1. Information the app stores
+
+Country Tracker stores the following information on your device:
+
+- **Visited countries** — the countries you mark as visited.
+- **Visit dates** — the date you choose for a visit. A visit date is optional until you save one.
+- **Personal notes** — free-form text you write for a country, up to 500 characters.
+- **Country ratings** — a rating from zero to five stars.
+- **Search and filter state** — the search text, selected region, and "visited only" filter used to restore the screen during the current session.
+- **Screen state** — the country currently open and whether a dialog is showing, used to restore the screen after the app is recreated.
+
+The app also includes built-in country information (country code, name, region, and flag emoji) and world-map shapes. This bundled reference data is shipped with the app; it is not information you provide.
+
+The current implementation does not require an account and does not request or access the device's GPS location. Travel history is recorded manually by you; it is not collected from device sensors.
+
+## 2. How information is used
+
+The information is used to:
+
+- show visited countries on the world map;
+- show travel statistics such as visited count, total count, and completion percentage;
+- save and display your visit dates, notes, and ratings;
+- search and filter the country list;
+- restore the current screen or session after the app is recreated.
+
+## 3. Storage and transmission
+
+In the reviewed implementation, your travel records are stored locally in an on-device database (AndroidX Room, backed by SQLite) inside the app's private storage area. No application-operated server or backend was identified, and the app does not contain an account or sync feature.
+
+The reviewed application does not perform network requests of its own. The `INTERNET` permission was removed after review because no app code or shipped library required it. See `docs/play-data-safety.md` for the technical audit.
+
+The app writes local diagnostic messages to the Android system log when an error occurs (for example, when a bundled file cannot be read). These messages stay on the device and are not sent anywhere by the app.
+
+Android itself may copy app data for backup or device transfer. That behavior is controlled by the operating system and your device settings, as described below.
+
+## 4. Backups and device transfers
+
+Android can back up app data and transfer it to a new device, depending on your Android version, your backup settings, and your device manufacturer's configuration.
+
+- On older Android versions, saved travel information may be included in a system backup under the current app configuration.
+- On Android 12 and later, the app declares exclusions for its database, preferences, and files for cloud backup and device transfer.
+- Restoring a backup or transferring to a new device can make previously saved information reappear, including visits, dates, notes, and ratings you had removed.
+
+If you delete information in the app, an existing platform-managed backup copy may still contain it. The developer cannot guarantee deletion of copies held by Android backup services. You can manage or disable backups in your device's settings.
+
+## 5. Retention and deletion
+
+Your saved records remain until you change or remove them. No automatic expiration mechanism was identified.
+
+### Remove an individual visit
+
+1. Open a visited country.
+2. Select **Mark as not visited**.
+3. Confirm **Remove**.
+
+This resets the visit status, visit date, notes, and rating for that country. The built-in country entry remains.
+
+### Delete a note without removing the visit
+
+1. Open the visited country.
+2. Select **Edit Notes**.
+3. Clear the text and select **Save**.
+
+An empty note is allowed, so the note is removed while the visit remains.
+
+### Remove all local app data
+
+1. Open Android Settings.
+2. Navigate to **Apps → Country Tracker → Storage**.
+3. Select **Clear storage** or **Clear data**.
+
+Uninstalling the app also removes its local data, subject to the backup behavior described above. After clearing or uninstalling, the bundled country list is recreated the next time the app starts.
+
+## 6. Third parties and monetization
+
+The reviewed implementation contains no advertising, analytics, crash-reporting, or billing SDK identified in production dependencies. The app does not share your travel records with third parties.
+
+> **Internal note for the owner:** confirm before publication whether the release is free, paid, ad-supported, or otherwise monetized, and whether any purchase, advertising, analytics, or related SDK will be added before release. Do not publish speculative monetization terms.
+
+## 7. Security
+
+Your records are kept in the Android system's application-private storage, which Android isolates from other apps. The app does not claim database-level encryption or end-to-end encryption; do not describe it as encrypted unless that is implemented and verified. Protect your device with a screen lock and keep your Android version up to date.
+
+## 8. Changes to this policy
+
+If this policy changes, the updated version will be published at the public policy URL and its effective date will be revised. [OWNER TO CONFIRM how users will be notified, if required.]
+
+## 9. Contact
+
+Questions about this policy or your data can be sent to [SUPPORT EMAIL TO BE PROVIDED].
+
+---
+
+## Internal approval notes (remove before publication)
+
+- [ ] Confirm the responsible owner and developer identity.
+- [ ] Provide a monitored support email.
+- [ ] Provide and approve a stable public HTTPS URL.
+- [ ] Confirm the final monetization model and any release SDKs.
+- [ ] Confirm backup behavior against actual devices (see `docs/play-data-safety.md` and issue #136).
+- [ ] Confirm the note-deletion wording on a device.
+- [ ] Confirm whether a target audience / children's privacy section is required.
+- [ ] Re-review against the final release artifact before submitting to Google Play.
+
+Related documents: [Play data safety inventory](play-data-safety.md) · [Licenses and attribution register](licenses-and-attribution.md)
