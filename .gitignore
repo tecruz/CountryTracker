@@ -85,7 +85,9 @@ lint/intermediates/
 lint/generated/
 lint/outputs/
 lint/tmp/
+# Generated baselines stay ignored, but the reviewed app baseline is tracked.
 lint-baseline.xml
+!app/lint-baseline.xml
 
 # Android Profiling
 *.hprof

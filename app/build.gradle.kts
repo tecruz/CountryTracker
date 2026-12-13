@@ -1,3 +1,6 @@
+import kotlinx.kover.gradle.plugin.dsl.AggregationType
+import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.serialization)
@@ -80,14 +83,15 @@ android {
     }
 
     lint {
+        baseline = file("lint-baseline.xml")
         warningsAsErrors = false
-        abortOnError = false
+        abortOnError = true
+        checkReleaseBuilds = true
         xmlReport = true
         htmlReport = true
         htmlOutput = file("${project.layout.buildDirectory.get()}/reports/lint/lint-results.html")
         xmlOutput = file("${project.layout.buildDirectory.get()}/reports/lint/lint-results.xml")
         checkDependencies = true
-        disable += listOf("ObsoleteLintCustomCheck")
     }
 }
 
@@ -152,34 +156,14 @@ kover {
                     "*.BuildConfig",
                     "*.Manifest*",
                     "*.*Test*",
-                    // Hilt generated
-                    "*.*_HiltModules*",
-                    "*.*_HiltComponents*",
-                    "*.*_ComponentTreeDeps*",
-                    "*.*_GeneratedInjector*",
-                    "*.*_Factory*",
-                    "*.*_MembersInjector*",
-                    "*.*_LazyMapKey*",
-                    "*.*_ProvideFactory*",
-                    "*.Hilt_*",
-                    "*.Dagger*",
-                    "*.*Module_*",
                     // Room generated
                     "*.*_Impl*",
                 )
                 packages(
-                    "dagger",
-                    "hilt_aggregated_deps",
-                    "*.di",
-                    "*.dao",
-                    "*.model",
-                    "*.entity",
-                    "*.navigation",
-                    "*.theme",
+                    // Preview-only infrastructure
                     "*.preview",
                 )
                 annotatedBy(
-                    "dagger.internal.DaggerGenerated",
                     "androidx.room.Database",
                     "com.tecruz.countrytracker.core.designsystem.preview.DevicePreviews",
                     "com.tecruz.countrytracker.core.designsystem.preview.DeviceThemePreviews",
@@ -193,6 +177,13 @@ kover {
             }
             html {
                 onCheck = false
+            }
+            verify {
+                rule {
+                    // Aggregate line coverage. Measured baseline after the exclusion cleanup:
+                    // 67.59% (1491 covered / 2206 lines). Floor of the baseline minus 2 points.
+                    minBound(65, CoverageUnit.LINE, AggregationType.COVERED_PERCENTAGE)
+                }
             }
         }
     }
@@ -212,20 +203,6 @@ val jacocoExcludes =
         "**/Manifest*.*",
         "**/*Test*.*",
         "android/**/*.*",
-        // Hilt generated
-        "**/*_HiltModules*.*",
-        "**/*_HiltComponents*.*",
-        "**/*_ComponentTreeDeps*.*",
-        "**/*_GeneratedInjector*.*",
-        "**/*_Factory*.*",
-        "**/*_MembersInjector*.*",
-        "**/*_LazyMapKey*.*",
-        "**/*_ProvideFactory*.*",
-        "**/Hilt_*.*",
-        "**/Dagger*.*",
-        "**/*Module_*.*",
-        "**/dagger/**",
-        "**/hilt_aggregated_deps/**",
         // Room generated
         "**/*_Impl*.*",
         "**/dao/*Dao_Impl*.*",
