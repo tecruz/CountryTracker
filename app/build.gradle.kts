@@ -82,6 +82,12 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("androidTest") {
+            assets.srcDir("$projectDir/schemas")
+        }
+    }
+
     lint {
         baseline = file("lint-baseline.xml")
         warningsAsErrors = false
@@ -335,6 +341,7 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.bundles.android.testing)
     androidTestImplementation(libs.mockk.android)
+    androidTestImplementation(libs.androidx.room.testing)
 
     // Debug
     debugImplementation(libs.bundles.compose.debug)

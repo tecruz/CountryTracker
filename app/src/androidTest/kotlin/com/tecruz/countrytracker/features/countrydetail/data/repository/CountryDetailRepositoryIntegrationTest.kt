@@ -7,6 +7,7 @@ import com.tecruz.countrytracker.core.data.database.CountryDatabase
 import com.tecruz.countrytracker.core.data.database.CountryEntity
 import com.tecruz.countrytracker.core.data.mapper.toEntity
 import com.tecruz.countrytracker.core.data.repository.CountryRepositoryImpl
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -142,22 +143,47 @@ class CountryDetailRepositoryIntegrationTest {
 
     @Test
     fun markAsUnvisited_should_reset_all_visit_related_fields() = runTest {
-        val visitedEntity = testEntity.copy(
+        val firstEntity = testEntity.copy(
             visited = true,
             visitedDate = 1704067200000L,
             notes = "Had a great time",
             rating = 5,
         )
-        dao.insertCountry(visitedEntity)
-        val country = repository.getCountryByCode("US")!!
+        val secondEntity = CountryEntity(
+            code = "FR",
+            name = "France",
+            region = "Europe",
+            visited = true,
+            visitedDate = 1704153600000L,
+            notes = "Second trip",
+            rating = 4,
+            flagEmoji = "\uD83C\uDDEB\uD83C\uDDF7",
+        )
+        dao.insertCountries(listOf(firstEntity, secondEntity))
 
-        repository.markAsUnvisited(country)
+        assertEquals(2, dao.getVisitedCount().first())
+        assertEquals(2, dao.getTotalCount().first())
 
-        val result = repository.getCountryByCode("US")
-        assertFalse(result?.visited ?: true)
-        assertNull(result?.visitedDate)
-        assertEquals("", result?.notes)
-        assertEquals(0, result?.rating)
+        repository.markAsUnvisited(repository.getCountryByCode("US")!!)
+
+        val firstResult = repository.getCountryByCode("US")
+        assertFalse(firstResult?.visited ?: true)
+        assertNull(firstResult?.visitedDate)
+        assertEquals("", firstResult?.notes)
+        assertEquals(0, firstResult?.rating)
+        assertEquals("US", firstResult?.code)
+        assertEquals("United States", firstResult?.name)
+        assertEquals("North America", firstResult?.region)
+        assertEquals("\uD83C\uDDFA\uD83C\uDDF8", firstResult?.flagEmoji)
+
+        val secondResult = repository.getCountryByCode("FR")
+        assertTrue(secondResult?.visited ?: false)
+        assertEquals(1704153600000L, secondResult?.visitedDate)
+        assertEquals("Second trip", secondResult?.notes)
+        assertEquals(4, secondResult?.rating)
+
+        assertEquals(1, dao.getVisitedCount().first())
+        assertEquals(2, dao.getTotalCount().first())
     }
 
     @Test

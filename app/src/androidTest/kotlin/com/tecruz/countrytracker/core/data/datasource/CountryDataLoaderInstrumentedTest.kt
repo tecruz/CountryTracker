@@ -7,6 +7,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,7 +17,7 @@ import java.io.IOException
 /**
  * Instrumented coverage for [CountryDataLoader].
  *
- * Covers the successful asset parse as well as the unreadable-asset and
+ * Covers the successful asset parse, partial-catalog rejection, and the unreadable-asset and
  * malformed-JSON fallbacks.
  */
 @RunWith(AndroidJUnit4::class)
@@ -50,5 +52,60 @@ class CountryDataLoaderInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().context
 
         assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
+    @Test
+    fun catalogWithValidAndMalformedEntriesReturnsNoPartialResult() {
+        val context = contextWithAsset(
+            """
+            {
+              "US": {"name": "United States", "continent": "North America", "flag": "🇺🇸"},
+              "FR": {"name": "France"}
+            }
+            """.trimIndent(),
+        )
+
+        assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
+    @Test
+    fun blankRequiredMetadataIsRejected() {
+        val context = contextWithAsset(
+            """{"US": {"name": " ", "continent": "North America", "flag": "🇺🇸"}}""",
+        )
+
+        assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
+    @Test
+    fun validMetadataKeepsSortedOrderAndEntityDefaults() {
+        val context = contextWithAsset(
+            """
+            {
+              "US": {"name": "United States", "continent": "North America", "flag": "🇺🇸"},
+              "FR": {"name": "France", "continent": "Europe", "flag": "🇫🇷"}
+            }
+            """.trimIndent(),
+        )
+
+        val countries = CountryDataLoader.loadCountriesFromAssets(context)
+
+        assertEquals(listOf("FR", "US"), countries.map { it.code })
+        assertEquals("France", countries[0].name)
+        assertEquals("Europe", countries[0].region)
+        assertEquals("🇫🇷", countries[0].flagEmoji)
+        assertFalse(countries[0].visited)
+        assertNull(countries[0].visitedDate)
+        assertEquals("", countries[0].notes)
+        assertEquals(0, countries[0].rating)
+    }
+
+    private fun contextWithAsset(content: String): Context {
+        val stream: InputStream = content.byteInputStream()
+        return mockk<Context>(relaxed = true) {
+            every { assets } returns mockk(relaxed = true) {
+                every { open(any<String>()) } returns stream
+            }
+        }
     }
 }

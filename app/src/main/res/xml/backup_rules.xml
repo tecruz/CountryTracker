@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <exclude domain="database" path="country-tracker.db" />
+    <exclude domain="database" path="country_database" />
+    <exclude domain="database" path="country_database-wal" />
+    <exclude domain="database" path="country_database-shm" />
+    <exclude domain="database" path="country_database-journal" />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="." />
 </full-backup-content>
