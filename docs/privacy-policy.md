@@ -17,9 +17,9 @@ Country Tracker stores the following information on your device:
 - **Visited countries** — the countries you mark as visited.
 - **Visit dates** — the date saved when you mark a country as visited. Marking or editing a visit requires a selected date; the picker initially defaults to today for a new visit, or to the saved date when editing.
 - **Personal notes** — free-form text you write for a country, up to 500 characters.
-- **Country ratings** — a rating from zero to five stars.
+- **Country ratings** — an optional rating from one to five stars. A value of zero means “Not rated”.
 - **Search and filter state** — the search text, selected region, and "visited only" filter used to restore the screen during the current session.
-- **Screen state** — the country currently open and whether a dialog is showing, used to restore the screen after the app is recreated.
+- **Screen state** — the selected tab, whether the map’s country list is expanded, the country currently open, and which dialogs are showing. Unsaved note text may also be restored when Android recreates the screen. Only selecting **Save** updates the saved note.
 
 The app also includes built-in country information (country code, name, region, and flag emoji) and world-map shapes. This bundled reference data is shipped with the app; it is not information you provide.
 
@@ -29,7 +29,7 @@ The current implementation does not require an account and does not request or a
 
 The information is used to:
 
-- show visited countries on the world map;
+- show visit status on the world map and in its accessible country list;
 - show travel statistics such as visited count, total count, and completion percentage;
 - save and display your visit dates, notes, and ratings;
 - search and filter the country list;
@@ -49,9 +49,12 @@ Android itself may copy app data for backup or device transfer. That behavior is
 
 Android can back up app data and transfer it to a new device, depending on your Android version, your backup settings, and your device manufacturer's configuration.
 
-- On older Android versions, saved travel information may be included in a system backup under the current app configuration.
-- On Android 12 and later, the app declares exclusions for its database, preferences, and files for cloud backup and device transfer.
-- Restoring a backup or transferring to a new device can make previously saved information reappear, including visits, dates, notes, and ratings you had removed.
+The app allows Android backup but declares explicit exclusions:
+
+- On Android 7–11, the app excludes its travel database and associated files, shared preferences, and app files from system backup and transfers that follow these rules.
+- On Android 12 and later, the app excludes its database, shared preferences, and app files from both cloud backup and device transfer.
+
+These rules are intended to prevent your travel records from being backed up or transferred. If the rules are followed, you will need to re-enter your records on a replacement device. Actual behavior has not been verified across backup services and device manufacturers’ transfer tools. Older backups may still contain previously saved information.
 
 If you delete information in the app, an existing platform-managed backup copy may still contain it. The developer cannot guarantee deletion of copies held by Android backup services. You can manage or disable backups in your device's settings.
 
@@ -63,14 +66,14 @@ Your saved records remain until you change or remove them. No automatic expirati
 
 1. Open a visited country.
 2. Select **Mark as not visited**.
-3. Confirm **Remove**.
+3. Confirm **Remove visit**.
 
 This resets the visit status, visit date, notes, and rating for that country. The built-in country entry remains.
 
 ### Delete a note without removing the visit
 
 1. Open the visited country.
-2. Select **Edit Notes**.
+2. In **Notes**, select the **Edit notes** pencil icon.
 3. Clear the text and select **Save**.
 
 An empty note is allowed, so the note is removed while the visit remains.

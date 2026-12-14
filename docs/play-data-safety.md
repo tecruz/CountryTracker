@@ -3,9 +3,10 @@
 Status: DRAFT — Not submitted
 Owner approval: Pending
 Package: `com.tecruz.countrytracker`
-Reviewed release/version: `versionCode 1`, `versionName 1.0`; repository commit `734e161` plus the uncommitted #140 manifest change
+Original #140 audit: `versionCode 1`, `versionName 1.0`; repository commit `734e161` with the #140 manifest change
+Source, backup configuration and version catalog cross-check: `6827d1a` (#171). Current release dependency resolution and packaged-artifact verification remain pending.
 Monetization model: [OWNER CONFIRMATION REQUIRED]
-Review date: 2026-12-13
+Original audit date: 2026-12-13
 
 Related documents: [Privacy policy draft](privacy-policy.md) · [Licenses and attribution register](licenses-and-attribution.md)
 
@@ -13,7 +14,7 @@ This is an internal release-preparation worksheet, not a submitted declaration. 
 
 ## 1. Audit log
 
-The source audit was repeated before the manifest change.
+The audit results below are historical #140 findings and were not repeated against the current revision. At the time, the source audit was repeated before the manifest change.
 
 ```bash
 rg -n -i 'INTERNET|ACCESS_NETWORK_STATE|AD_ID|uses-permission' app/src
@@ -22,7 +23,7 @@ rg -n -i 'firebase|analytics|crashlytics|sentry|admob|mobile.ads|billing|appsfly
 rg -n 'DataStore|preferencesDataStore|SharedPreferences|SavedStateHandle|rememberSaveable|Log\.|androidLogger' app/src/main
 ```
 
-Results:
+Results (historical #140 audit; not repeated against the current revision):
 
 - `INTERNET` appeared only in `app/src/main/AndroidManifest.xml`. `DataError.Network.NO_INTERNET`, the `error_no_internet` string, and their tests are error-model remnants, not network operations.
 - No HTTP client, socket, WebView, URL opener, download manager, image loader, or other networking API was found in `app/src/main`. The only `http://` matches are XML namespace URIs.
@@ -35,12 +36,13 @@ Results:
 | Data category | Source | Purpose | Persistence | Transmission | Backup exposure | Retention | Deletion | Code evidence |
 |---|---|---|---|---|---|---|---|---|
 | Country code, name, region, flag emoji | Bundled `countries_metadata.json` | Display and filtering | Room `countries` table; recreated from assets | None | Same database exposure as below | Until app data is cleared | Cleared only with all app data; recreated on next start | `CountryDataLoader.kt`, `CountryEntity.kt`, `CountryDatabase.kt` |
-| Visited status | User action | Map highlighting, statistics | Room `visited` column | None | Room database: possible on API 24–30; configured for exclusion on API 31+ cloud backup/transfer, device behavior unverified | Until changed | **Mark as not visited → Remove**, or clear app data | `CountryEntity.kt`, `CountryRepositoryImpl.kt`, `UnvisitedConfirmationDialog.kt` |
-| Visit date | User date picker | Visit record | Room nullable `visitedDate` timestamp | None | As above; API 31+ exclusion is configured but not device-verified | Until changed | Reset by unvisit; clear app data | `CountryEntity.kt`, `CountryRepositoryImpl.markAsVisited/markAsUnvisited` |
-| Personal notes | User text entry (max 500 characters) | Personal travel record | Room `notes` text | None | As above | Until changed | **Edit Notes → clear text → Save**, unvisit, or clear app data | `NotesDialog.kt`, `UpdateCountryNotesUseCase.kt`, `Country.MAX_NOTES_LENGTH` |
-| Ratings | User star selection (0–5) | Travel rating | Room `rating` integer | None | As above | Until changed | Reset by unvisit; clear app data | `UpdateCountryRatingUseCase.kt`, `CountryEntity.kt` |
-| Search query and filters | User input | List filtering | `SavedStateHandle` restorable state | None | OS-managed saved state; not durable user content | Session / process recreation | Cleared when the task or app data is cleared | `CountryListViewModel.kt` (`search_query`, `selected_region`, `show_only_visited`) |
-| Country navigation argument and dialog state | Navigation / user action | Open country, show dialogs | Navigation back stack and `rememberSaveable` | None | OS-managed saved state | Session / process recreation | Cleared when the screen/task is cleared | `CountryDetailViewModel.kt`, `CountryDetailScreen.kt`, `Screen.kt` |
+| Visited status | User action | Map highlighting, accessible map country list, statistics | Room `visited` column | None | Room database: configured for exclusion on API 24–30 and API 31+; actual backup and transfer behavior unverified (see §5) | Until changed | **Mark as not visited → Remove visit**, or clear app data | `CountryEntity.kt`, `CountryRepositoryImpl.kt`, `UnvisitedConfirmationDialog.kt` |
+| Visit date | User date picker | Visit record | Room nullable `visitedDate` timestamp | None | Same as visited status (see §5) | Until changed | Reset by unvisit; clear app data | `CountryEntity.kt`, `CountryRepositoryImpl.markAsVisited/markAsUnvisited` |
+| Personal notes | User text entry (max 500 characters) | Personal travel record | Room `notes` text | None | As above | Until changed | **Notes → Edit notes → clear text → Save**, unvisit, or clear app data | `NotesDialog.kt`, `UpdateCountryNotesUseCase.kt`, `Country.MAX_NOTES_LENGTH` |
+| Unsaved note drafts | User text entry in the notes editor | Temporary editing before save | `rememberSaveable`/OS-managed saved state; the saved note is in the Room `notes` column | None | OS-managed saved state; not durable user content | Session / process recreation | Cancel discards edits; Save updates the Room record | `NotesDialog.kt` |
+| Ratings | User star selection (1–5); 0 means Not rated | Travel rating | Room `rating` integer | None | Same as visited status (see §5). | Until changed | Reset by unvisit; clear app data | `UpdateCountryRatingUseCase.kt`, `CountryEntity.kt` |
+| Search query and filters | User input | List filtering | `SavedStateHandle` restorable state; `selected_region` stores a stable region ID | None | OS-managed saved state; not durable user content | Session / process recreation | Cleared when the task or app data is cleared | `CountryListViewModel.kt` (`search_query`, `selected_region`, `show_only_visited`), `Region.kt` |
+| Country navigation argument, dialog state, selected tab and map country-list expansion | Navigation / user action | Selected tab, map country-list expansion, open country, show dialogs | Navigation back stack and `rememberSaveable` | None | OS-managed saved state | Session / process recreation | Cleared when the screen/task is cleared | `CountryDetailViewModel.kt`, `CountryDetailScreen.kt`, `CountryListScreen.kt`, `Screen.kt` |
 | Map geometry | Bundled `world_map_paths.json` | World map rendering | In-memory cache in `MapRepositoryImpl`; no user data | None | Not applicable | Process lifetime | Process death | `WorldMapPathData.kt`, `MapRepositoryImpl.kt` |
 | Derived travel statistics | Computed from Room records | Visited/total/percentage display | Not persisted | None | Not applicable | Recomputed | Recomputed | `GetCountryStatisticsUseCase.kt` |
 | Diagnostic errors | Runtime errors | Local troubleshooting | Android system log only | None | Not applicable | System log policy | System log policy | `CountryTrackerApplication.kt`, `CountryDataLoader.kt`, `MapRepositoryImpl.kt`, `CountryDetailViewModel.kt` |
@@ -48,17 +50,18 @@ Results:
 Notes:
 
 - Personal notes are free-form user content and may contain personal or sensitive information. Notes are not shared publicly, and the app has no chat or public user-generated-content feature.
+- The saved note is limited to 500 characters (`Country.MAX_NOTES_LENGTH`). The editor can temporarily contain longer text, but Save is disabled until the text is within the limit.
 - Data is processed locally. Under Google Play's Data safety definitions, local-only processing is generally not "collection" or "sharing", but final answers must be confirmed against the current definitions and the final release artifact.
 
 ## 3. SDK and dependency inventory
 
-Resolved from the release runtime classpath of the reviewed build. Versions are the effective resolved versions, not only the catalog pins.
+Resolved runtime versions below are from the original #140 audit of the reviewed build. Updated catalog pins are identified separately; they have not been re-resolved for the current revision.
 
 | SDK / library family | Resolved release version | Data accessed or processed | Local persistence | Off-device transmission | Backup exposure | Evidence / verification |
 |---|---|---|---|---|---|---|
 | AndroidX Room / SQLite | `room-runtime`/`room-ktx` 2.8.5; `sqlite` 2.6.2 | Country and travel records | App database `country_database` | None | See backup matrix | Source usage reviewed; release graph resolved |
 | AndroidX Lifecycle / SavedState | Lifecycle 2.11.0; SavedState 1.5.0 | Restorable UI/screen state | OS saved state | None | OS-managed | Source usage reviewed |
-| Jetpack Compose / Material / Adaptive | Compose BOM 2026.11.01 → Compose UI 1.13.0; Material 3 1.5.0; Adaptive 1.3.0 | Rendering and user interaction | None | None | Not applicable | Release graph resolved |
+| Jetpack Compose / Material / Adaptive | Compose BOM 2026.11.01 → Compose UI 1.13.0; Material 3 1.5.0 (catalog pin `1.5.0-rc01`); Adaptive 1.3.0 | Rendering and user interaction | None | None | Not applicable | Release graph resolved |
 | Navigation Compose | 2.10.2 | Navigation arguments and back stack | OS saved state | None | OS-managed | Source usage reviewed |
 | AndroidX DataStore Preferences | 1.3.0 | Declared dependency; no production use identified | No production DataStore file identified | None | Would be under `file` domain if used | Declared in `app/build.gradle.kts`; no source usage found |
 | Koin | 4.2.2 | Dependency injection and local error logging | None | None | Not applicable | `CountryTrackerApplication.kt` |
@@ -66,11 +69,11 @@ Resolved from the release runtime classpath of the reviewed build. Versions are 
 | Kotlin Serialization | JSON 1.13.0 | Local serialization (including type-safe navigation routes) | None | None | Not applicable | Source and graph |
 | AndroidX Core / Activity / Splash Screen | `core-ktx` 1.19.1; `activity-compose` 1.13.0; `core-splashscreen` 1.2.0 | Platform lifecycle integration; Core declares the app's signature-level dynamic-receiver permission | None | None | Not applicable | Merged manifest report shows `androidx.core:core:1.19.1` origin |
 | Material Icons Extended | 1.7.8 | Bundled UI icons | None | None | Not applicable | Release graph resolved |
-| ProfileInstaller / Startup Runtime | `profileinstaller` 1.4.0; `startup-runtime` 1.1.1 | Merged initialization provider and profile-install receiver; writes installation metadata (`profileinstaller_profileWrittenFor_lastUpdateTime.dat` and installed-profile state) under the app's files directory | App-private installation metadata | None | App-private `file` domain: configured for exclusion on API 31+; legacy API 24–30 backup exposure unverified | Merged manifest; AAR class inspection; [Baseline Profiles guide](https://developer.android.com/topic/performance/baselineprofiles) |
+| ProfileInstaller / Startup Runtime | `profileinstaller` 1.4.0; `startup-runtime` 1.1.1 | Merged initialization provider and profile-install receiver; writes installation metadata (`profileinstaller_profileWrittenFor_lastUpdateTime.dat` and installed-profile state) under the app's files directory | App-private installation metadata | None | App-private `file` domain: configured for exclusion on API 24–30 and API 31+; actual device behavior unverified | Merged manifest; AAR class inspection; [Baseline Profiles guide](https://developer.android.com/topic/performance/baselineprofiles) |
 | Okio | 3.17.0 (transitive, via DataStore) | File I/O primitives | None by itself | None | Not applicable | Release graph resolved; no networking use found |
 | Emoji2 | 1.7.0 (transitive) | Emoji rendering; may request downloadable emoji fonts from a system font provider through `FontRequestEmojiCompatConfig` | No app-owned persistence identified; the system font provider may cache the font | Font request is delegated to the system font provider; the app has no `INTERNET` permission; provider behavior is outside the app and unverified | Not applicable to app data | Merged manifest; AAR class inspection; [EmojiCompat guide](https://developer.android.com/develop/ui/views/text/emoji) |
 | AndroidX Window | 1.5.0 (transitive) | Window/adaptive layout information | None | None | Not applicable | Release graph; optional uses-library entries |
-| Kotlin stdlib / annotations / JSpecify | `kotlin-stdlib` 2.4.21; annotations 23.0.0; JSpecify 1.0.0 | Language and annotation support | None | None | Not applicable | Release graph |
+| Kotlin stdlib / annotations / JSpecify | `kotlin-stdlib` 2.4.21 (historical #140 resolved-graph evidence; the current catalog/plugin is Kotlin 2.5.0 and current `kotlin-stdlib` resolution is pending); annotations 23.0.0; JSpecify 1.0.0 | Language and annotation support | None | None | Not applicable | Original release graph; `docs/licenses-and-attribution.md:50` |
 | Guava ListenableFuture | 1.0 (transitive) | Async future type only | None | None | Not applicable | Release graph |
 | Stately | `co.touchlab:stately-*:2.1.0` (transitive) | Concurrency primitives | None | None | Not applicable | Release graph resolved; [Stately](https://github.com/touchlab/Stately) |
 
@@ -82,10 +85,11 @@ Build-only, test-only, and debug-only libraries are not shipped production data 
 |---|---|---|
 | KSP | 2.3.13 | Build-time annotation processing |
 | Kover / JaCoCo | 0.9.11 / 0.8.14 | Build-time coverage reporting |
-| Detekt / Spotless / ktlint | 1.23.8 / 8.11.0 / 1.5.0 | Static analysis and formatting |
-| JUnit / MockK / Turbine / Robolectric | 4.13.2 / 1.14.12 / 1.2.1 / 4.17 | Unit test tooling |
+| Detekt / Spotless / ktlint | 1.23.8 / 8.12.0 / 1.5.0 | Static analysis and formatting |
+| JUnit / MockK / Turbine / Robolectric | 4.13.2 / 1.14.13 / 1.2.1 / 4.17 | Unit test tooling |
 | Coroutines Test / Arch Core Testing | 1.11.0 / 2.2.0 | Unit test tooling |
 | AndroidX Test JUnit / Espresso | 1.3.0 / 3.7.0 | Instrumented test tooling |
+| AndroidX Room Testing | 2.8.5 | Instrumented database migration and preservation testing |
 | Compose UI Test / UI Tooling | 1.13.0 | Test and debug tooling |
 
 ## 4. Permissions and merged manifests
@@ -97,7 +101,7 @@ Build-only, test-only, and debug-only libraries are not shipped production data 
 | Release merged permissions | `android.permission.INTERNET`; `com.tecruz.countrytracker.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | `com.tecruz.countrytracker.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` |
 | Packaged application contains `INTERNET` | Yes | No — verified with `apkanalyzer manifest permissions` on `app-debug.apk` and `app-release-unsigned.apk` |
 
-Findings:
+Historical #140 merged-manifest findings (not repeated against the current revision):
 
 - `INTERNET` was contributed only by the app's own source manifest, not by a library. No application code or shipped runtime SDK requires internet access, so it was removed.
 - The remaining `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is generated by `androidx.core:core:1.19.1`. The app declares and uses it as a `signature`-level permission for non-exported dynamically registered receivers. It does not grant access to user data or the network.
@@ -108,25 +112,20 @@ Findings:
 
 ## 5. Backup matrix
 
-Verified technical discrepancy:
-
-```text
-Room database name: country_database   (CountryDatabase.kt)
-Legacy exclusion:   country-tracker.db  (backup_rules.xml)
-```
+`CountryDatabase.DATABASE_NAME` is `country_database`. The manifest retains `android:allowBackup="true"` and references both backup rule resources. The following exclusions are configured in source; actual backup transport and device-transfer behavior remains unverified.
 
 | Android version | Current configuration | Disclosure implication | Verification status |
 |---|---|---|---|
-| Android 7–11 (API 24–30) | `allowBackup="true"`; `fullBackupContent` excludes only `country-tracker.db`, which does not match the actual database | The actual Room database (and possible `-wal`/`-shm` sidecar files) may be eligible for system backup and restoration | Not verified on device; dependency on #136 |
-| Android 12+ (API 31+) | `dataExtractionRules` excludes the whole `database`, `sharedpref`, and `file` domains for both cloud backup and device transfer | Intended exclusions should prevent the database and preferences from cloud backup and transfer, but actual platform behavior must be verified | Not verified on device; dependency on #136 |
+| Android 7–11 (API 24–30) | `fullBackupContent` → `backup_rules.xml` excludes `country_database`, `country_database-wal`, `country_database-shm`, `country_database-journal`, and the entire `sharedpref` and `file` domains | Intended to exclude travel records from framework backup and restore, including transfers honoring legacy rules | XML reviewed; transport/device verification pending (#136) |
+| Android 12+ (API 31+) | `dataExtractionRules` → `data_extraction_rules.xml` excludes the entire `database`, `sharedpref`, and `file` domains under both `cloud-backup` and `device-transfer` | Intended to exclude travel records from cloud backup and device transfer | XML reviewed; transport/device verification pending (#136) |
 | All supported versions | Android-managed backup and device transfer depend on platform, OEM, and user settings | Do not promise that personal data never leaves the device, or that deletion removes existing backups | Pending device verification |
 
 Additional notes:
 
 - On Android 12+, the system uses `data_extraction_rules.xml`; the legacy `fullBackupContent` rules apply on Android 11 and lower.
-- SQLite may keep `country_database-wal` and `country_database-shm` sidecar files. Backup behavior for these files should be checked along with the main database file.
-- Do not change backup XML under #140. #136 owns the mismatch.
-- Revisit this matrix, the privacy policy, and the Play responses after #136 changes backup behavior.
+- Existing backups created under earlier configurations may still contain personal records.
+- `BackupRulesTest.kt` contains regression assertions for the database name, SQLite sidecars and excluded domains. XML assertions cannot establish actual transport behavior.
+- Follow `docs/data-protection.md` §9 for device verification and revisit disclosures when transport-specific evidence is available.
 
 ## 6. Draft Google Play responses
 
@@ -182,7 +181,7 @@ Do not implement speculative account functionality under #140.
 The smallest suitable in-app integration after an approved URL exists:
 
 1. Add a privacy-policy action to the existing `TopAppBar` in `CountryListScreen.kt`.
-2. Add the user-visible label and approved URL to `app/src/main/res/values/strings.xml`.
+2. Add the user-visible label to both `app/src/main/res/values/strings.xml` and `app/src/main/res/values-pt-rPT/strings.xml`, and the approved URL to `app/src/main/res/values/strings.xml`, once the owner approves a URL.
 3. Open the approved HTTPS URL with Compose's `LocalUriHandler` or an external browser intent.
 4. Handle the absence of a browser gracefully.
 
@@ -198,13 +197,13 @@ Device-dependent items cannot be run in this environment (no emulator or device)
 |---|---|---|---|
 | PRIV-01 | Install and launch in airplane mode | Country list and map load from bundled assets | Not run — no device/emulator |
 | PRIV-02 | Mark a country visited and save a date, note, and rating offline | Records persist after restart | Not run — no device/emulator |
-| PRIV-03 | Remove a visit and confirm | Date, notes, rating, and visited status reset | Not run — no device/emulator; covered by unit test `markAsUnvisited should reset visited fields` |
+| PRIV-03 | Select **Mark as not visited**, then confirm **Remove visit** | Date, notes, rating, and visited status reset | Not run — no device/emulator; covered by unit test `markAsUnvisited should reset visited fields` |
 | PRIV-04 | Cancel visit removal | Existing record remains unchanged | Not run — no device/emulator |
 | PRIV-05 | Clear a note and save | Note is removed without removing the visit | Not run — no device/emulator; empty notes are allowed by `UpdateCountryNotesUseCase` |
 | PRIV-06 | Clear Android app storage | User travel records disappear; bundled country data is recreated | Not run — no device/emulator |
-| PRIV-07 | Inspect debug and release merged manifests | Permission declarations match documented behavior | Verified in merged manifests and in both packaged APKs |
-| PRIV-08 | Test backup and restoration on API 30 or earlier | Record actual legacy database backup behavior | Not run — no device/emulator; #136 dependency |
-| PRIV-09 | Test cloud backup and device transfer on API 31+ | Record actual exclusion behavior | Not run — no device/emulator; #136 dependency |
+| PRIV-07 | Inspect debug and release merged manifests | Permission declarations match documented behavior | Verified in merged manifests and in both packaged APKs (#140); not repeated against the current revision |
+| PRIV-08 | Legacy backup and restore on API 30 with synthetic records | Personal records are excluded; retain evidence that the transport actually performed the operation | Not run — transport/device verification pending (#136) |
+| PRIV-09 | Cloud backup and restore on API 34+, and device-to-device transfer on API 31+, with synthetic records | Personal records are excluded; retain evidence that the transport actually performed each operation | Not run — transport/device verification pending (#136) |
 | PRIV-10 | Inspect release runtime behavior for unexpected network activity | Results agree with the SDK inventory | Not run — needs a device or emulator; static audit found no network use |
 
 When the approved policy link is implemented, extend `CountryListScreenComposableTest.kt` to verify that the privacy action is discoverable, opens exactly the approved URL, and handles browser-launch failure without crashing.
