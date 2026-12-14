@@ -23,10 +23,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-signed-aab:
-    name: Build signed AAB
+  preflight:
+    name: Verify release commit CI
     # Deleting a 'v*' tag also emits a push event; never run signing for it.
     if: ${{ github.event_name == 'workflow_dispatch' || !github.event.deleted }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+
+    steps:
+      - name: Checkout trusted release gate
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify CI for the exact release commit
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python3 scripts/ci/verify-release-ci.py
+
+  build-signed-aab:
+    name: Build signed AAB
+    needs: preflight
+    if: ${{ needs.preflight.result == 'success' && needs.preflight.outputs.sha != '' }}
     runs-on: ubuntu-latest
     environment: release
     env:
@@ -34,10 +60,18 @@ jobs:
       JAVA_DISTRIBUTION: 'temurin'
 
     steps:
-      - name: Checkout release commit
+      - name: Checkout verified release commit
         uses: actions/checkout@v7
         with:
+          ref: ${{ needs.preflight.outputs.sha }}
           persist-credentials: false
+
+      - name: Confirm verified release commit
+        env:
+          VERIFIED_SHA: ${{ needs.preflight.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
 
       - name: Set up JDK
         uses: actions/setup-java@v6
