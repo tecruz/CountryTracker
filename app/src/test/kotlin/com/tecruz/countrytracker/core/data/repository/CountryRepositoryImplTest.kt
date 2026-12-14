@@ -49,6 +49,19 @@ class CountryRepositoryImplTest {
     }
 
     @Test
+    fun `getAllCountries should return every mapped country from dao`() = runTest {
+        every { dao.getAllCountries() } returns flowOf(testEntities)
+
+        repository.getAllCountries().test {
+            val result = awaitItem()
+            assertEquals(2, result.size)
+            assertEquals(listOf("US", "FR"), result.map { it.code })
+            assertEquals("France", result[1].name)
+            awaitComplete()
+        }
+    }
+
+    @Test
     fun `getVisitedCount should return count`() = runTest {
         every { dao.getVisitedCount() } returns flowOf(10)
 

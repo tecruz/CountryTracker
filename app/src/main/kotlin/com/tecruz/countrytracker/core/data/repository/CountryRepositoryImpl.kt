@@ -21,6 +21,10 @@ class CountryRepositoryImpl(private val countryDao: CountryDao) : CountryReposit
 
     override fun getVisitedCountryCodes(): Flow<List<String>> = countryDao.getVisitedCountryCodes()
 
+    override fun getAllCountries(): Flow<List<Country>> = countryDao.getAllCountries().map { entities ->
+        entities.map { it.toCountry() }
+    }
+
     override fun getFilteredCountries(query: String, region: String, showOnlyVisited: Boolean): Flow<List<Country>> =
         countryDao.getFilteredCountries(query, region, showOnlyVisited).map { entities ->
             entities.map { it.toCountry() }

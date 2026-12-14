@@ -7,13 +7,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.SearchBar
@@ -54,9 +55,9 @@ class CountryListScreenMediumTest {
             }
         }
 
-        composeTestRule.onNodeWithText("10").assertIsDisplayed()
-        composeTestRule.onNodeWithText("50").assertIsDisplayed()
-        composeTestRule.onNodeWithText("20%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("10 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("50 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
     }
 
     @Test
@@ -75,9 +76,9 @@ class CountryListScreenMediumTest {
             }
         }
 
-        composeTestRule.onNodeWithText("15").assertIsDisplayed()
-        composeTestRule.onNodeWithText("75").assertIsDisplayed()
-        composeTestRule.onNodeWithText("20%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("15 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
     }
 
     @Test
@@ -103,8 +104,11 @@ class CountryListScreenMediumTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States of America").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited").assertIsDisplayed()
+        val locale = InstrumentationRegistry.getInstrumentation()
+            .targetContext.resources.configuration.locales[0]
+        val displayName = CountryLocalization.displayName("US", "United States of America", locale)
+        composeTestRule.onNodeWithContentDescription(displayName, substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -122,6 +126,6 @@ class CountryListScreenMediumTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Search").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Search countries").assertIsDisplayed()
     }
 }

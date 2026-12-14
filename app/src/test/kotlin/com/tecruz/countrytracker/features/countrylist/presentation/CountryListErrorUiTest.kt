@@ -101,7 +101,7 @@ class CountryListErrorUiTest {
 
         composeTestRule.onNodeWithText("Map").performClick()
         composeTestRule.onNodeWithText("Could not load visit statistics").assertIsDisplayed()
-        composeTestRule.onNodeWithText("VISITED").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("0 countries visited").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("World map with no visited countries").assertIsDisplayed()
     }
 
@@ -140,7 +140,7 @@ class CountryListErrorUiTest {
         )
 
         composeTestRule.onNodeWithText("Map").performClick()
-        composeTestRule.onNodeWithText("VISITED").assertExists()
+        composeTestRule.onNodeWithContentDescription("0 countries visited").assertExists()
         composeTestRule.onNodeWithContentDescription("World map with no visited countries").assertIsDisplayed()
     }
 
@@ -230,7 +230,8 @@ class CountryListErrorUiTest {
         )
 
         composeTestRule.onNodeWithText("Map").performClick()
-        composeTestRule.onNodeWithText("VISITED").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("0 countries visited").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("world_map").assertDoesNotExist()
     }
 
     @Test
@@ -245,7 +246,7 @@ class CountryListErrorUiTest {
         )
 
         composeTestRule.onNodeWithText("Map").performClick()
-        composeTestRule.onNodeWithText("VISITED").assertExists()
+        composeTestRule.onNodeWithContentDescription("0 countries visited").assertExists()
         composeTestRule.onNodeWithTag("world_map").assertDoesNotExist()
     }
 
@@ -261,7 +262,7 @@ class CountryListErrorUiTest {
         )
 
         composeTestRule.onNodeWithText("Map").performClick()
-        composeTestRule.onNodeWithText("VISITED").assertExists()
+        composeTestRule.onNodeWithContentDescription("0 countries visited").assertExists()
         composeTestRule.onNodeWithTag("world_map").assertDoesNotExist()
     }
 
@@ -291,7 +292,9 @@ class CountryListErrorUiTest {
         }
 
         composeTestRule.onNodeWithTag("world_map").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("US", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            "World map with 1 visited country",
+        ).assertIsDisplayed()
         assertFalse(WorldMapPathData.isLoaded)
     }
 

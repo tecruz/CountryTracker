@@ -63,7 +63,7 @@ class WorldMapColoringTest {
         composeTestRule.onNodeWithTag("world_map").assertIsDisplayed()
 
         // Verify statistics are also accessible (may need to scroll)
-        composeTestRule.onNodeWithText("VISITED", substring = true).assertExists()
+        composeTestRule.onNodeWithContentDescription("complete", substring = true).assertExists()
     }
 
     @Test
@@ -85,7 +85,7 @@ class WorldMapColoringTest {
         composeTestRule.onNodeWithTag("world_map").assertIsDisplayed()
 
         // Mark Germany as visited (this will switch to Countries tab internally)
-        markCountryAsVisited("Germany")
+        markCountryAsVisited("Germany", "DE")
 
         // Switch to Map tab
         composeTestRule.onNodeWithText("Map").performClick()
@@ -96,9 +96,18 @@ class WorldMapColoringTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Verify Germany (DE) is now in the visited countries on the map
+        // The map summary is localized and no longer dumps ISO codes.
         composeTestRule.onNodeWithTag("world_map")
-            .assertContentDescriptionContains("DE", substring = true)
+            .assertContentDescriptionContains("visited countr", substring = true)
+
+        // The accessible alternative still exposes the tracked country and
+        // its visit state.
+        composeTestRule.onNodeWithText("Show country list").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("map_country_list").performScrollToNode(hasTestTag("map_country_DE"))
+        // The row merges its visible text; the visit state is announced as
+        // text rather than a separate content description.
+        composeTestRule.onNodeWithTag("map_country_DE")
+            .assertTextContains("Visited", substring = true)
     }
 
     @Test
@@ -110,10 +119,10 @@ class WorldMapColoringTest {
         }
 
         // Mark France as visited
-        markCountryAsVisited("France")
+        markCountryAsVisited("France", "FR")
 
         // Mark Italy as visited
-        markCountryAsVisited("Italy")
+        markCountryAsVisited("Italy", "IT")
 
         // Switch to Map tab
         composeTestRule.onNodeWithText("Map").performClick()
@@ -124,18 +133,22 @@ class WorldMapColoringTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Verify both France (FR) and Italy (IT) are in the visited countries
-        // Note: The map now correctly shows ALL visited countries regardless of search filter
+        // The map summary reflects the global visit set regardless of list filters.
         composeTestRule.onNodeWithTag("world_map")
-            .assertContentDescriptionContains("FR", substring = true)
-        composeTestRule.onNodeWithTag("world_map")
-            .assertContentDescriptionContains("IT", substring = true)
+            .assertContentDescriptionContains("visited countr", substring = true)
+
+        composeTestRule.onNodeWithText("Show country list").performScrollTo().performClick()
+        listOf("FR", "IT").forEach { code ->
+            composeTestRule.onNodeWithTag("map_country_list").performScrollToNode(hasTestTag("map_country_$code"))
+            composeTestRule.onNodeWithTag("map_country_$code")
+                .assertTextContains("Visited", substring = true)
+        }
     }
 
     /**
      * Helper function to mark a country as visited.
      */
-    private fun markCountryAsVisited(countryName: String) {
+    private fun markCountryAsVisited(countryName: String, countryCode: String) {
         // Switch to Countries tab
         composeTestRule.onNodeWithText("Countries").performClick()
 
@@ -153,12 +166,12 @@ class WorldMapColoringTest {
 
         // Wait for search results
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithTag("country_item_$countryName")
+            composeTestRule.onAllNodesWithTag("country_item_$countryCode")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Click on the country
-        composeTestRule.onNodeWithTag("country_item_$countryName").performClick()
+        composeTestRule.onNodeWithTag("country_item_$countryCode").performClick()
 
         // Wait for detail screen
         composeTestRule.waitUntil(timeoutMillis = 5000) {

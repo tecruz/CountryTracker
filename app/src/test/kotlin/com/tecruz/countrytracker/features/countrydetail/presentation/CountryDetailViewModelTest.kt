@@ -3,7 +3,9 @@ package com.tecruz.countrytracker.features.countrydetail.presentation
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.domain.model.Country
+import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.util.DispatcherProvider
 import com.tecruz.countrytracker.features.countrydetail.domain.GetCountryByCodeUseCase
 import com.tecruz.countrytracker.features.countrydetail.domain.MarkCountryAsUnvisitedUseCase
@@ -185,7 +187,10 @@ class CountryDetailViewModelTest {
             viewModel.onAction(CountryDetailAction.OnUpdateNotes(longNotes))
 
             val errorState = awaitItem()
-            assertNotNull("Error should not be null", errorState.error)
+            assertEquals(
+                UiText.StringResource(R.string.error_notes_too_long, arrayOf(Country.MAX_NOTES_LENGTH)),
+                errorState.error,
+            )
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -204,7 +209,13 @@ class CountryDetailViewModelTest {
             viewModel.onAction(CountryDetailAction.OnUpdateRating(6))
 
             val errorState = awaitItem()
-            assertNotNull("Error should not be null", errorState.error)
+            assertEquals(
+                UiText.StringResource(
+                    R.string.error_invalid_rating,
+                    arrayOf(Country.MIN_RATING, Country.MAX_RATING),
+                ),
+                errorState.error,
+            )
             cancelAndIgnoreRemainingEvents()
         }
     }

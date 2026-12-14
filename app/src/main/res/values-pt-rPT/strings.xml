@@ -1,0 +1,140 @@
+<resources>
+    <string name="app_name">Country Tracker</string>
+
+    <!-- Country List Screen -->
+    <string name="title_country_tracker">Country Tracker</string>
+    <string name="tab_map">Mapa</string>
+    <string name="tab_countries">Países</string>
+    <string name="map_legend_visited">Visitados</string>
+    <string name="map_legend_not_visited">Não visitados</string>
+    <string name="map_hint">O mapa realça os países que já visitou.</string>
+    <string name="search_placeholder">Pesquisar países…</string>
+    <string name="no_countries_found">Nenhum país encontrado</string>
+    <string name="filter_visited_only">Apenas visitados</string>
+    <string name="filter_by_region">Filtrar por região</string>
+    <string name="region_all">Todos</string>
+    <string name="region_africa">África</string>
+    <string name="region_asia">Ásia</string>
+    <string name="region_europe">Europa</string>
+    <string name="region_north_america">América do Norte</string>
+    <string name="region_south_america">América do Sul</string>
+    <string name="region_oceania">Oceânia</string>
+    <string name="stat_visited">VISITADOS</string>
+    <string name="stat_total">TOTAL</string>
+    <string name="stat_complete">COMPLETO</string>
+    <string name="stats_visited">VISITADOS</string>
+    <string name="stats_total">TOTAL</string>
+    <string name="stats_complete">COMPLETO</string>
+    <string name="stats_complete_percentage">%1$s concluído</string>
+    <string name="visited_date_format">Visitado: %1$s</string>
+    <string name="status_not_visited">Não visitado</string>
+
+    <!-- Map accessibility -->
+    <string name="map_description_empty">Mapa-múndi sem países visitados</string>
+    <plurals name="map_description_visited">
+        <item quantity="one">Mapa-múndi com %1$d país visitado</item>
+        <item quantity="many">Mapa-múndi com %1$d países visitados</item>
+        <item quantity="other">Mapa-múndi com %1$d países visitados</item>
+    </plurals>
+    <string name="map_show_country_list">Mostrar lista de países</string>
+    <string name="map_hide_country_list">Ocultar lista de países</string>
+    <string name="map_country_list_expanded">Lista de países expandida</string>
+    <string name="map_country_list_collapsed">Lista de países recolhida</string>
+    <string name="map_country_list_title">Todos os países</string>
+    <string name="map_unmapped_country">Este país não tem contorno no mapa</string>
+
+    <!-- Statistics accessibility -->
+    <plurals name="visited_country_count">
+        <item quantity="one">%1$d país visitado</item>
+        <item quantity="many">%1$d países visitados</item>
+        <item quantity="other">%1$d países visitados</item>
+    </plurals>
+    <plurals name="total_country_count">
+        <item quantity="one">%1$d país no total</item>
+        <item quantity="many">%1$d países no total</item>
+        <item quantity="other">%1$d países no total</item>
+    </plurals>
+
+    <!-- Country Detail Screen -->
+    <string name="mark_as_visited">Marcar como visitado</string>
+    <string name="mark_as_not_visited">Marcar como não visitado</string>
+    <string name="confirm_unvisit_title">Remover visita?</string>
+    <string name="confirm_unvisit_message">Isto removerá a data da visita, as notas e a avaliação deste país. Esta ação não pode ser anulada.</string>
+    <string name="confirm_unvisit_action">Remover</string>
+    <string name="visited_status">Visitado</string>
+    <string name="your_rating">A sua avaliação</string>
+    <string name="rating_not_set">Sem avaliação</string>
+    <string name="rating_current">Avaliação: %1$d de %2$d</string>
+    <plurals name="rating_stars">
+        <item quantity="one">%1$d estrela</item>
+        <item quantity="many">%1$d estrelas</item>
+        <item quantity="other">%1$d estrelas</item>
+    </plurals>
+    <plurals name="rating_action">
+        <item quantity="one">Avaliar com %1$d estrela</item>
+        <item quantity="many">Avaliar com %1$d estrelas</item>
+        <item quantity="other">Avaliar com %1$d estrelas</item>
+    </plurals>
+    <string name="error_invalid_rating">A avaliação deve estar entre %1$d e %2$d</string>
+    <string name="notes_title">Notas</string>
+    <string name="edit_notes">Editar notas</string>
+    <string name="notes_field_label">Notas</string>
+    <string name="notes_placeholder">Escreva as suas memórias aqui…</string>
+    <string name="no_notes_placeholder">Ainda não há notas. Toque em editar para adicionar as suas memórias!</string>
+    <string name="save">Guardar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="ok">OK</string>
+
+    <!-- Accessibility -->
+    <string name="content_desc_filter">Filtrar países</string>
+    <string name="content_desc_clear_search">Limpar pesquisa</string>
+    <string name="content_desc_search">Pesquisar</string>
+    <string name="content_desc_search_countries">Pesquisar países</string>
+    <string name="content_desc_back">Voltar</string>
+    <string name="content_desc_visited">Visitado</string>
+    <string name="content_desc_visited_badge">Visitado</string>
+    <string name="content_desc_edit_date">Editar data da visita</string>
+    <string name="content_desc_edit_notes">Editar notas</string>
+    <string name="content_desc_country_flag">Bandeira de %1$s</string>
+    <string name="content_desc_region_option">Selecionar a região %1$s</string>
+    <string name="content_desc_open_country">Abrir detalhes de %1$s</string>
+    <string name="content_desc_loading">A carregar</string>
+    <string name="content_desc_saving">A guardar</string>
+    <string name="notes_character_count_description">%1$d de %2$d caracteres utilizados</string>
+    <string name="country_name_xk">Kosovo</string>
+
+    <!-- Errors -->
+    <string name="error_generic">Ocorreu um erro inesperado</string>
+    <string name="error_load_countries">Não foi possível carregar os países</string>
+    <string name="error_load_statistics">Não foi possível carregar as estatísticas de visitas</string>
+    <string name="error_load_regions">Não foi possível carregar as regiões</string>
+    <string name="error_load_visited">Não foi possível carregar os países visitados</string>
+    <string name="error_load_map">Não foi possível carregar o mapa-múndi</string>
+    <string name="error_parse_map">Não foi possível ler as formas do mapa-múndi</string>
+    <string name="action_retry">Tentar novamente</string>
+    <string name="error_load_country">Não foi possível carregar os detalhes do país</string>
+    <string name="error_save_failed">Não foi possível guardar as alterações</string>
+    <string name="error_notes_too_long">As notas não podem exceder %1$d caracteres</string>
+    <string name="error_dismiss">Dispensar</string>
+    <string name="error_bad_request">Pedido inválido</string>
+    <string name="error_request_timeout">O pedido excedeu o tempo limite</string>
+    <string name="error_unauthorized">Não autorizado</string>
+    <string name="error_forbidden">Acesso negado</string>
+    <string name="error_not_found">Não encontrado</string>
+    <string name="error_conflict">Ocorreu um conflito</string>
+    <string name="error_too_many_requests">Demasiados pedidos</string>
+    <string name="error_no_internet">Sem ligação à Internet</string>
+    <string name="error_payload_too_large">Ficheiro demasiado grande</string>
+    <string name="error_server">Erro do servidor</string>
+    <string name="error_service_unavailable">Serviço indisponível</string>
+    <string name="error_serialization">Erro de dados</string>
+    <string name="error_unknown">Algo correu mal</string>
+    <string name="error_disk_full">Armazenamento cheio</string>
+
+    <!-- Input Validation -->
+    <string name="notes_character_count">%1$d / %2$d</string>
+
+    <!-- Maps -->
+    <string name="maps_api_key_missing_title">Mapa indisponível</string>
+    <string name="maps_api_key_missing_message">Chave da API do Google Maps não configurada</string>
+</resources>

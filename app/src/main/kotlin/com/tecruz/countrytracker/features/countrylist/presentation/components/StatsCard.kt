@@ -3,6 +3,7 @@ package com.tecruz.countrytracker.features.countrylist.presentation.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,12 +23,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -42,9 +48,20 @@ import com.tecruz.countrytracker.core.designsystem.StatsIconTotal
 import com.tecruz.countrytracker.core.designsystem.StatsIconVisited
 import com.tecruz.countrytracker.core.designsystem.StatsLabelColor
 import com.tecruz.countrytracker.core.designsystem.StatsValueColor
+import com.tecruz.countrytracker.core.presentation.CountryLocalization
+import com.tecruz.countrytracker.core.presentation.currentLocale
 
 @Composable
 fun StatsCard(visitedCount: Int, totalCount: Int, percentage: Int, modifier: Modifier = Modifier) {
+    val locale = currentLocale()
+    val percentageText = remember(percentage, locale) {
+        CountryLocalization.formatPercentage(percentage, locale)
+    }
+    val visitedDescription = pluralStringResource(R.plurals.visited_country_count, visitedCount, visitedCount)
+    val totalDescription = pluralStringResource(R.plurals.total_country_count, totalCount, totalCount)
+    val completeDescription = stringResource(R.string.stats_complete_percentage, percentageText)
+    val fontScale = LocalDensity.current.fontScale
+
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -52,73 +69,108 @@ fun StatsCard(visitedCount: Int, totalCount: Int, percentage: Int, modifier: Mod
             defaultElevation = 8.dp,
             pressedElevation = 8.dp,
         ),
-        colors = CardDefaults.cardColors(
-            containerColor = Color.Transparent,
-        ),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
                     brush = Brush.linearGradient(
-                        colors = listOf(
-                            StatsGradientStart,
-                            StatsGradientMid,
-                            StatsGradientEnd,
-                        ),
+                        colors = listOf(StatsGradientStart, StatsGradientMid, StatsGradientEnd),
                     ),
                 )
                 .padding(28.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StatItem(
-                    icon = Icons.Default.Flag,
-                    value = visitedCount.toString(),
-                    label = stringResource(R.string.stats_visited),
-                    iconTint = StatsIconVisited,
-                )
-
-                HorizontalDivider(
-                    modifier = Modifier
-                        .height(60.dp)
-                        .width(2.dp),
-                    color = PrimaryGreen.copy(alpha = 0.2f),
-                )
-
-                StatItem(
-                    icon = Icons.Default.Public,
-                    value = totalCount.toString(),
-                    label = stringResource(R.string.stats_total),
-                    iconTint = StatsIconTotal,
-                )
-
-                HorizontalDivider(
-                    modifier = Modifier
-                        .height(60.dp)
-                        .width(2.dp),
-                    color = PrimaryGreen.copy(alpha = 0.2f),
-                )
-
-                StatItem(
-                    icon = Icons.AutoMirrored.Filled.TrendingUp,
-                    value = "$percentage%",
-                    label = stringResource(R.string.stats_complete),
-                    iconTint = StatsIconComplete,
-                )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackVertically = maxWidth < 300.dp || fontScale >= 1.5f
+                if (stackVertically) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        StatItem(
+                            icon = Icons.Default.Flag,
+                            value = visitedCount.toString(),
+                            label = stringResource(R.string.stats_visited),
+                            iconTint = StatsIconVisited,
+                            description = visitedDescription,
+                        )
+                        HorizontalDivider(color = PrimaryGreen.copy(alpha = 0.2f))
+                        StatItem(
+                            icon = Icons.Default.Public,
+                            value = totalCount.toString(),
+                            label = stringResource(R.string.stats_total),
+                            iconTint = StatsIconTotal,
+                            description = totalDescription,
+                        )
+                        HorizontalDivider(color = PrimaryGreen.copy(alpha = 0.2f))
+                        StatItem(
+                            icon = Icons.AutoMirrored.Filled.TrendingUp,
+                            value = percentageText,
+                            label = stringResource(R.string.stats_complete),
+                            iconTint = StatsIconComplete,
+                            description = completeDescription,
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatItem(
+                            icon = Icons.Default.Flag,
+                            value = visitedCount.toString(),
+                            label = stringResource(R.string.stats_visited),
+                            iconTint = StatsIconVisited,
+                            description = visitedDescription,
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier
+                                .height(60.dp)
+                                .width(2.dp),
+                            color = PrimaryGreen.copy(alpha = 0.2f),
+                        )
+                        StatItem(
+                            icon = Icons.Default.Public,
+                            value = totalCount.toString(),
+                            label = stringResource(R.string.stats_total),
+                            iconTint = StatsIconTotal,
+                            description = totalDescription,
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier
+                                .height(60.dp)
+                                .width(2.dp),
+                            color = PrimaryGreen.copy(alpha = 0.2f),
+                        )
+                        StatItem(
+                            icon = Icons.AutoMirrored.Filled.TrendingUp,
+                            value = percentageText,
+                            label = stringResource(R.string.stats_complete),
+                            iconTint = StatsIconComplete,
+                            description = completeDescription,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-fun StatItem(icon: ImageVector, value: String, label: String, iconTint: Color, modifier: Modifier = Modifier) {
+fun StatItem(
+    icon: ImageVector,
+    value: String,
+    label: String,
+    iconTint: Color,
+    modifier: Modifier = Modifier,
+    description: String = "$label $value",
+) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier,
+        modifier = modifier.clearAndSetSemantics { contentDescription = description },
     ) {
         Icon(
             imageVector = icon,

@@ -47,12 +47,26 @@ class GetAllCountriesUseCaseTest {
     fun `invoke should return empty list when no countries`() = runTest {
         every { repository.getFilteredCountries(any(), any(), any()) } returns flowOf(emptyList())
 
-        useCase().test {
+        useCase("", "All", false).test {
             val result = awaitItem()
             assertEquals(0, result.size)
             awaitComplete()
         }
 
         verify { repository.getFilteredCountries("", "All", false) }
+    }
+
+    @Test
+    fun `getAllCountries maps the unfiltered repository snapshot`() = runTest {
+        every { repository.getAllCountries() } returns flowOf(testCountries)
+
+        useCase.getAllCountries().test {
+            val result = awaitItem()
+            assertEquals(listOf("United States", "France"), result.map { it.name })
+            assertEquals(listOf("US", "FR"), result.map { it.code })
+            awaitComplete()
+        }
+
+        verify { repository.getAllCountries() }
     }
 }

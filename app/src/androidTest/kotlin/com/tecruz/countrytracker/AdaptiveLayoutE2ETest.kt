@@ -10,9 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
@@ -67,16 +67,16 @@ class AdaptiveLayoutE2ETest {
         }
 
         // Compact state
-        composeTestRule.onNodeWithText("5").assertIsDisplayed()
-        composeTestRule.onNodeWithText("75").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("5 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
 
         // Transition to medium
         windowSizeClass = mediumWindowSizeClass
         composeTestRule.waitForIdle()
 
         // Data preserved
-        composeTestRule.onNodeWithText("5").assertIsDisplayed()
-        composeTestRule.onNodeWithText("75").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("5 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
     }
 
     @Test
@@ -96,17 +96,18 @@ class AdaptiveLayoutE2ETest {
             }
         }
 
-        // Medium state
-        composeTestRule.onNodeWithText("Brazil").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited").assertIsDisplayed()
+        // Medium state. The row is one merged node, so its description
+        // carries the country name and visit state together.
+        composeTestRule.onNodeWithContentDescription("Brazil", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
 
         // Transition to expanded
         windowSizeClass = expandedWindowSizeClass
         composeTestRule.waitForIdle()
 
         // Content preserved
-        composeTestRule.onNodeWithText("Brazil").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Brazil", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -126,13 +127,13 @@ class AdaptiveLayoutE2ETest {
             }
         }
 
-        composeTestRule.onNodeWithText("Brazil").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Brazil", substring = true).assertIsDisplayed()
 
         // Transition to compact (e.g., multi-window)
         windowSizeClass = compactWindowSizeClass
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Brazil").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Brazil", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -158,22 +159,25 @@ class AdaptiveLayoutE2ETest {
             }
         }
 
+        val visitedDescription = InstrumentationRegistry.getInstrumentation().targetContext.resources
+            .getQuantityString(R.plurals.visited_country_count, 42, 42)
+
         // Compact
-        composeTestRule.onNodeWithText("42").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(visitedDescription).assertIsDisplayed()
 
         // To medium
         windowSizeClass = mediumWindowSizeClass
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("42").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(visitedDescription).assertIsDisplayed()
 
         // To expanded
         windowSizeClass = expandedWindowSizeClass
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("42").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(visitedDescription).assertIsDisplayed()
 
         // Back to compact
         windowSizeClass = compactWindowSizeClass
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("42").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(visitedDescription).assertIsDisplayed()
     }
 }

@@ -1,13 +1,11 @@
 package com.tecruz.countrytracker.features.countrydetail.presentation.model
 
 import com.tecruz.countrytracker.core.domain.model.Country
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Presentation model for country details.
- * Contains UI-ready data with formatted fields.
+ * Dates stay as raw timestamps and are formatted in composition with the
+ * active locale.
  */
 data class CountryDetailUi(
     val code: String,
@@ -15,7 +13,6 @@ data class CountryDetailUi(
     val region: String,
     val visited: Boolean,
     val visitedDate: Long?,
-    val visitedDateFormatted: String?,
     val notes: String,
     val rating: Int,
     val flagEmoji: String,
@@ -24,17 +21,13 @@ data class CountryDetailUi(
 /**
  * Maps domain model to presentation model.
  */
-fun Country.toUi(): CountryDetailUi {
-    val dateFormat = SimpleDateFormat("MMMM dd, yyyy", Locale.getDefault())
-    return CountryDetailUi(
-        code = code,
-        name = name,
-        region = region,
-        visited = visited,
-        visitedDate = visitedDate,
-        visitedDateFormatted = visitedDate?.let { dateFormat.format(Date(it)) },
-        notes = notes,
-        rating = rating,
-        flagEmoji = flagEmoji,
-    )
-}
+fun Country.toUi(): CountryDetailUi = CountryDetailUi(
+    code = code,
+    name = name,
+    region = region,
+    visited = visited,
+    visitedDate = visitedDate,
+    notes = notes,
+    rating = rating,
+    flagEmoji = flagEmoji,
+)

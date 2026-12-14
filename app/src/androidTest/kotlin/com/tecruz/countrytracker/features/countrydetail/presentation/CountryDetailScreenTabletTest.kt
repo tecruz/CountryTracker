@@ -43,7 +43,6 @@ class CountryDetailScreenTabletTest {
         region = "Asia",
         visited = true,
         visitedDate = 1704067200000L,
-        visitedDateFormatted = "January 01, 2024",
         notes = "Beautiful temples and amazing food!",
         rating = 5,
         flagEmoji = "\uD83C\uDDEF\uD83C\uDDF5",

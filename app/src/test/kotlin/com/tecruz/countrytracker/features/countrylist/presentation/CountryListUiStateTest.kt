@@ -1,5 +1,6 @@
 package com.tecruz.countrytracker.features.countrylist.presentation
 
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,7 +33,7 @@ class CountryListUiStateTest {
         assertEquals(0, state.visitedCount)
         assertEquals(0, state.totalCount)
         assertEquals(0, state.percentage)
-        assertEquals("All", state.selectedRegion)
+        assertEquals(Region.ALL, state.selectedRegion)
         assertEquals("", state.searchQuery)
         assertFalse(state.showOnlyVisited)
         assertTrue(state.isLoading)
@@ -48,11 +49,11 @@ class CountryListUiStateTest {
             visitedCount = 1,
             totalCount = 195,
             percentage = 1,
-            selectedRegion = "South America",
+            selectedRegion = Region.SOUTH_AMERICA,
             searchQuery = "bra",
             showOnlyVisited = true,
             isLoading = false,
-            allRegions = listOf("South America"),
+            allRegions = listOf(Region.SOUTH_AMERICA),
             error = "boom",
         )
 
@@ -61,11 +62,11 @@ class CountryListUiStateTest {
         assertEquals(1, state.visitedCount)
         assertEquals(195, state.totalCount)
         assertEquals(1, state.percentage)
-        assertEquals("South America", state.selectedRegion)
+        assertEquals(Region.SOUTH_AMERICA, state.selectedRegion)
         assertEquals("bra", state.searchQuery)
         assertTrue(state.showOnlyVisited)
         assertFalse(state.isLoading)
-        assertEquals(listOf("South America"), state.allRegions)
+        assertEquals(listOf(Region.SOUTH_AMERICA), state.allRegions)
         assertEquals("boom", state.error)
     }
 
@@ -77,11 +78,11 @@ class CountryListUiStateTest {
             visitedCount = 1,
             totalCount = 195,
             percentage = 1,
-            selectedRegion = "South America",
+            selectedRegion = Region.SOUTH_AMERICA,
             searchQuery = "bra",
             showOnlyVisited = true,
             isLoading = false,
-            allRegions = listOf("South America"),
+            allRegions = listOf(Region.SOUTH_AMERICA),
             error = "boom",
         )
 
@@ -92,11 +93,11 @@ class CountryListUiStateTest {
         assertEquals(1, visitedCount)
         assertEquals(195, totalCount)
         assertEquals(1, percentage)
-        assertEquals("South America", state.selectedRegion)
+        assertEquals(Region.SOUTH_AMERICA, state.selectedRegion)
         assertEquals("bra", state.searchQuery)
         assertTrue(state.showOnlyVisited)
         assertFalse(state.isLoading)
-        assertEquals(listOf("South America"), state.allRegions)
+        assertEquals(listOf(Region.SOUTH_AMERICA), state.allRegions)
         assertEquals("boom", state.error)
     }
 

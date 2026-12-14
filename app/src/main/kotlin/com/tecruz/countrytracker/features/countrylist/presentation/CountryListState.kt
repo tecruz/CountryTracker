@@ -1,21 +1,25 @@
 package com.tecruz.countrytracker.features.countrylist.presentation
 
 import androidx.compose.runtime.Stable
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 
 @Stable
 data class CountryListState(
     val countries: List<CountryListItem> = emptyList(),
+    /** Canonical snapshot before search, region, or visited filtering. Used by the map alternative. */
+    val allCountries: List<CountryListItem> = emptyList(),
     val visitedCountryCodes: Set<String> = emptySet(),
     val visitedCount: Int = 0,
     val totalCount: Int = 0,
     val percentage: Int = 0,
-    val selectedRegion: String = "All",
+    val selectedRegion: Region = Region.ALL,
     val searchQuery: String = "",
+    val debouncedSearchQuery: String = "",
     val showOnlyVisited: Boolean = false,
     val isLoading: Boolean = true,
-    val allRegions: List<String> = emptyList(),
+    val allRegions: List<Region> = emptyList(),
     val error: UiText? = null,
     val countriesStatus: DataReadStatus = DataReadStatus.Loading,
     val statisticsStatus: DataReadStatus = DataReadStatus.Loading,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,7 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.LocalWindowSizeClass
@@ -47,7 +51,8 @@ import com.tecruz.countrytracker.core.designsystem.preview.DevicePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.ExcludeFromGeneratedCoverageReport
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewCountryDetails
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewWrapper
-import com.tecruz.countrytracker.core.presentation.asString
+import com.tecruz.countrytracker.core.presentation.localizedCountryName
+import com.tecruz.countrytracker.core.presentation.resolve
 import com.tecruz.countrytracker.core.util.contentPadding
 import com.tecruz.countrytracker.core.util.itemSpacing
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.HeroCard
@@ -86,29 +91,57 @@ fun CountryDetailScreen(
     var showUnvisitedConfirmation by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val errorDismissText = stringResource(R.string.error_dismiss)
+    val loadingLabel = stringResource(R.string.content_desc_loading)
+    val savingLabel = stringResource(R.string.content_desc_saving)
     val windowSizeClass = LocalWindowSizeClass.current
     val cPadding = windowSizeClass.contentPadding()
     val iSpacing = windowSizeClass.itemSpacing()
 
     val country = state.country
+    val localizedName = country?.let { localizedCountryName(it.code, it.name) }
+    val errorMessage = state.error?.resolve()
 
-    // Show error snackbar when error occurs
-    LaunchedEffect(state.error) {
-        state.error?.let { error ->
+    // Resolve resource-backed errors in composition before showing the snackbar.
+    LaunchedEffect(errorMessage) {
+        if (errorMessage != null) {
             snackbarHostState.showSnackbar(
-                message = error.asString(),
+                message = errorMessage,
                 actionLabel = errorDismissText,
             )
             onAction(CountryDetailAction.OnClearError)
         }
     }
 
-    if (state.isLoading || country == null) {
+    if (state.isLoading) {
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { contentDescription = loadingLabel },
             contentAlignment = Alignment.Center,
         ) {
             LoadingIndicator(color = PrimaryGreen)
+        }
+        return
+    }
+
+    if (country == null) {
+        // Accessible failure state instead of an indefinite spinner.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(cPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = errorMessage ?: stringResource(R.string.error_load_country),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(onClick = onNavigateBack, colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)) {
+                Text(stringResource(R.string.content_desc_back))
+            }
         }
         return
     }
@@ -119,9 +152,11 @@ fun CountryDetailScreen(
             TopAppBar(
                 title = {
                     Text(
-                        country.name,
+                        localizedName ?: country.name,
                         fontWeight = FontWeight.Bold,
                         fontSize = 22.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
@@ -198,7 +233,7 @@ fun CountryDetailScreen(
                     onClick = { showDatePicker = true },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
+                        .heightIn(min = 56.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PrimaryGreen,
                     ),
@@ -207,7 +242,9 @@ fun CountryDetailScreen(
                 ) {
                     if (state.isSaving) {
                         ContainedLoadingIndicator(
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier
+                                .size(24.dp)
+                                .semantics { contentDescription = savingLabel },
                             indicatorColor = Color.White,
                         )
                     } else {

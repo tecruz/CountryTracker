@@ -10,10 +10,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.domain.model.Region
+import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.FilterChips
@@ -69,9 +72,9 @@ class CountryListScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithText("10").assertIsDisplayed()
-        composeTestRule.onNodeWithText("50").assertIsDisplayed()
-        composeTestRule.onNodeWithText("20%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("10 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("50 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
     }
 
     @Test
@@ -89,7 +92,7 @@ class CountryListScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Search").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Search countries").assertIsDisplayed()
     }
 
     @Test
@@ -107,9 +110,13 @@ class CountryListScreenCompactTest {
             }
         }
 
-        // Country name should be fully visible without truncation
-        composeTestRule.onNodeWithText("United States of America").assertIsDisplayed()
-        composeTestRule.onNodeWithText("North America").assertIsDisplayed()
+        // Country name is localized by the app, so assert the full localized
+        // name rather than the English metadata name.
+        val locale = InstrumentationRegistry.getInstrumentation()
+            .targetContext.resources.configuration.locales[0]
+        val displayName = CountryLocalization.displayName("US", "United States of America", locale)
+        composeTestRule.onNodeWithContentDescription(displayName, substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("North America", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -127,8 +134,8 @@ class CountryListScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithText("France").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("France", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -138,8 +145,8 @@ class CountryListScreenCompactTest {
                 CompositionLocalProvider(LocalWindowSizeClass provides compactWindowSizeClass) {
                     Box(modifier = Modifier.width(375.dp)) {
                         FilterChips(
-                            allRegions = listOf("Europe", "Asia", "North America"),
-                            selectedRegion = "All",
+                            allRegions = listOf(Region.EUROPE, Region.ASIA, Region.NORTH_AMERICA),
+                            selectedRegion = Region.ALL,
                             showOnlyVisited = false,
                             onToggleVisited = {},
                             onRegionSelect = {},
