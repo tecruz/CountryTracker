@@ -103,7 +103,19 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
                 // At large font scales the flag would leave too little width
                 // for long country names, so it moves above the text instead.
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(text = country.flagEmoji, fontSize = 28.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = country.flagEmoji,
+                            fontSize = 28.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (country.visited) {
+                            VisitedIndicator()
+                        }
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = displayName,
@@ -159,15 +171,22 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
                     }
 
                     if (country.visited) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = PrimaryGreen,
-                            modifier = Modifier.size(28.dp),
-                        )
+                        VisitedIndicator()
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun VisitedIndicator() {
+    Icon(
+        imageVector = Icons.Default.Check,
+        contentDescription = null,
+        tint = PrimaryGreen,
+        modifier = Modifier
+            .size(28.dp)
+            .testTag("country_visited_indicator"),
+    )
 }
