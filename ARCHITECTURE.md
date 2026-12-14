@@ -9,7 +9,7 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 <!-- versions:technology-versions:start -->
 | Technology | Version |
 |------------|---------|
-| Kotlin | 2.4.21 |
+| Kotlin | 2.5.0 |
 | Jetpack Compose BOM | 2026.11.01 |
 | Material 3 Expressive | 1.5.0-rc01 |
 | Material 3 Adaptive | 1.3.0 |
@@ -670,7 +670,7 @@ The **Release Validation** job runs on pull requests targeting `main`/`master` a
 <!-- versions:key-technologies:start -->
 | Technology | Version | Purpose |
 |------------|---------|---------|
-| Kotlin | 2.4.21 | Primary language |
+| Kotlin | 2.5.0 | Primary language |
 | Jetpack Compose (BOM) | 2026.11.01 | Declarative UI framework |
 | Material 3 Expressive | 1.5.0-rc01 | Design system |
 | Material 3 Adaptive | 1.3.0 | Responsive layouts for all screen sizes |
