@@ -1,6 +1,8 @@
 package com.tecruz.countrytracker.core.designsystem
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 // Light Theme Colors
 val PrimaryGreen = Color(0xFF00845D)
@@ -109,3 +111,50 @@ val DarkOutline = Color(0xFF89938C)
 val DarkInverseOnSurface = Color(0xFF191C1A)
 val DarkInverseSurface = Color(0xFFE1E3DF)
 val DarkInversePrimary = Color(0xFF006C4C)
+
+// Contrast-safe semantic foregrounds
+
+/** WCAG AA minimum contrast for normal-size text. */
+internal const val NORMAL_TEXT_CONTRAST = 4.5
+
+/** WCAG AA minimum contrast for large text and meaningful graphics. */
+internal const val GRAPHIC_CONTRAST = 3.0
+
+private const val CONTRAST_OFFSET = 0.05
+
+/**
+ * WCAG contrast ratio between this colour and [background].
+ */
+internal fun Color.contrastRatio(background: Color): Double {
+    val lighter = maxOf(luminance(), background.luminance())
+    val darker = minOf(luminance(), background.luminance())
+    return (lighter + CONTRAST_OFFSET) / (darker + CONTRAST_OFFSET)
+}
+
+/**
+ * Returns the first of [candidates] that reaches [minimumContrast] against
+ * [background], falling back to black or white when none does.
+ *
+ * Deliberately generic so future roles can resolve another foreground,
+ * background and threshold without duplicating the fallback logic.
+ */
+internal fun resolveContrastingColor(background: Color, minimumContrast: Double, candidates: List<Color>): Color {
+    candidates.firstOrNull { it.contrastRatio(background) >= minimumContrast }?.let { return it }
+    return if (Color.White.contrastRatio(background) >= Color.Black.contrastRatio(background)) {
+        Color.White
+    } else {
+        Color.Black
+    }
+}
+
+/** Action foreground (focused border, cursor, enabled buttons) on [ColorScheme.surface]. */
+internal val ColorScheme.actionOnSurface: Color
+    get() = resolveContrastingColor(surface, NORMAL_TEXT_CONTRAST, listOf(primary, onSurface))
+
+/** Error foreground (validation text, error border and cursor) on [ColorScheme.surface]. */
+internal val ColorScheme.errorOnSurface: Color
+    get() = resolveContrastingColor(surface, NORMAL_TEXT_CONTRAST, listOf(error, onSurface))
+
+/** Outline foreground (unfocused border) on [ColorScheme.surface]. */
+internal val ColorScheme.outlineOnSurface: Color
+    get() = resolveContrastingColor(surface, GRAPHIC_CONTRAST, listOf(outline, onSurface))
