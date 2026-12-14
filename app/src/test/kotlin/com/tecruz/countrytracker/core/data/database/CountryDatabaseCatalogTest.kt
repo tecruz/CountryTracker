@@ -60,15 +60,8 @@ class CountryDatabaseCatalogTest {
     fun reopeningRefreshesMetadataAndPreservesPersonalData() = runTest {
         val visitDate = 1704067200123L
         val notes = "Café in São Paulo\nSecond visit — traveler's notes 🌎"
-        dao.updateCountry(
-            dao.getCountryByCode("US")!!.copy(
-                visited = true,
-                visitedDate = visitDate,
-                notes = notes,
-                rating = 5,
-            ),
-        )
-        dao.updateCountry(
+        dao.markAsVisited("US", visitDate, notes, 5)
+        dao.insertCountry(
             dao.getCountryByCode("US")!!.copy(
                 name = "Old name",
                 region = "Old region",
@@ -102,9 +95,7 @@ class CountryDatabaseCatalogTest {
         assertEquals(245, stats.totalCount)
 
         dao.getAllCountries().first().take(49).forEach { country ->
-            dao.updateCountry(
-                country.copy(visited = true, visitedDate = 1L, notes = "visited", rating = 1),
-            )
+            dao.markAsVisited(country.code, 1L, "visited", 1)
         }
 
         stats = statistics().first()

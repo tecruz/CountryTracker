@@ -25,9 +25,15 @@ interface CountryRepository {
 
     fun getCountryByCodeFlow(code: String): Flow<Country?>
 
-    suspend fun updateCountry(country: Country)
+    suspend fun updateNotes(code: String, notes: String)
 
-    suspend fun markAsVisited(country: Country, date: Long, notes: String = "", rating: Int = 0)
+    suspend fun updateRating(code: String, rating: Int)
 
-    suspend fun markAsUnvisited(country: Country)
+    suspend fun markAsVisited(code: String, date: Long)
+
+    suspend fun markAsVisited(code: String, date: Long, notes: String, rating: Int)
+
+    suspend fun updateVisitDate(code: String, date: Long)
+
+    suspend fun markAsUnvisited(code: String)
 }

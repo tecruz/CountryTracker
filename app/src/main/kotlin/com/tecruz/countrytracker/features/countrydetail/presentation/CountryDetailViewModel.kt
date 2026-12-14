@@ -44,7 +44,6 @@ class CountryDetailViewModel(
         getCountryByCodeUseCase(countryCode),
         _internalState,
     ) { country, internal ->
-        currentCountryDomain = country
         CountryDetailState(
             country = country?.toUi(),
             isLoading = internal.isLoading,
@@ -66,11 +65,10 @@ class CountryDetailViewModel(
     private val _events = Channel<CountryDetailEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
-    private var currentCountryDomain: Country? = null
-
     fun onAction(action: CountryDetailAction) {
         when (action) {
-            is CountryDetailAction.OnMarkAsVisited -> markAsVisited(action.date, action.notes, action.rating)
+            is CountryDetailAction.OnMarkAsVisited -> markAsVisited(action.date)
+            is CountryDetailAction.OnUpdateVisitDate -> updateVisitDate(action.date)
             is CountryDetailAction.OnMarkAsUnvisited -> markAsUnvisited()
             is CountryDetailAction.OnUpdateNotes -> updateNotes(action.notes)
             is CountryDetailAction.OnUpdateRating -> updateRating(action.rating)
@@ -78,12 +76,12 @@ class CountryDetailViewModel(
         }
     }
 
-    private fun markAsVisited(date: Long, notes: String, rating: Int) {
-        val country = currentCountryDomain ?: return
+    private fun markAsVisited(date: Long) {
+        if (state.value.country?.visited != false) return
         viewModelScope.launch(dispatcherProvider.io) {
             _internalState.update { it.copy(isSaving = true) }
             try {
-                markCountryAsVisitedUseCase(country, date, notes, rating)
+                markCountryAsVisitedUseCase(countryCode, date)
             } catch (e: Exception) {
                 android.util.Log.e("CountryDetailVM", "Failed to mark as visited", e)
                 _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
@@ -93,12 +91,27 @@ class CountryDetailViewModel(
         }
     }
 
-    private fun markAsUnvisited() {
-        val country = currentCountryDomain ?: return
+    private fun updateVisitDate(date: Long) {
+        if (state.value.country?.visited != true) return
         viewModelScope.launch(dispatcherProvider.io) {
             _internalState.update { it.copy(isSaving = true) }
             try {
-                markCountryAsUnvisitedUseCase(country)
+                markCountryAsVisitedUseCase.updateDate(countryCode, date)
+            } catch (e: Exception) {
+                android.util.Log.e("CountryDetailVM", "Failed to update visit date", e)
+                _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
+            } finally {
+                _internalState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
+    private fun markAsUnvisited() {
+        if (state.value.country?.visited != true) return
+        viewModelScope.launch(dispatcherProvider.io) {
+            _internalState.update { it.copy(isSaving = true) }
+            try {
+                markCountryAsUnvisitedUseCase(countryCode)
             } catch (e: Exception) {
                 android.util.Log.e("CountryDetailVM", "Failed to mark as unvisited", e)
                 _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
@@ -109,11 +122,11 @@ class CountryDetailViewModel(
     }
 
     private fun updateNotes(notes: String) {
-        val country = currentCountryDomain ?: return
+        if (state.value.country?.visited != true) return
         viewModelScope.launch(dispatcherProvider.io) {
             _internalState.update { it.copy(isSaving = true) }
             try {
-                updateCountryNotesUseCase(country, notes)
+                updateCountryNotesUseCase(countryCode, notes)
             } catch (e: IllegalArgumentException) {
                 android.util.Log.e("CountryDetailVM", "Invalid notes", e)
                 _internalState.update {
@@ -134,11 +147,11 @@ class CountryDetailViewModel(
     }
 
     private fun updateRating(rating: Int) {
-        val country = currentCountryDomain ?: return
+        if (state.value.country?.visited != true) return
         viewModelScope.launch(dispatcherProvider.io) {
             _internalState.update { it.copy(isSaving = true) }
             try {
-                updateCountryRatingUseCase(country, rating)
+                updateCountryRatingUseCase(countryCode, rating)
             } catch (e: IllegalArgumentException) {
                 android.util.Log.e("CountryDetailVM", "Invalid rating", e)
                 _internalState.update {

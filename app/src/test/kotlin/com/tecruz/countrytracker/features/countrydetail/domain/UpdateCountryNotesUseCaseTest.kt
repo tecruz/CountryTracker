@@ -17,16 +17,7 @@ class UpdateCountryNotesUseCaseTest {
     private lateinit var repository: CountryRepository
     private lateinit var useCase: UpdateCountryNotesUseCase
 
-    private val testCountry = Country(
-        code = "US",
-        name = "United States",
-        region = "North America",
-        visited = false,
-        visitedDate = null,
-        notes = "",
-        rating = 0,
-        flagEmoji = "🇺🇸",
-    )
+    private val countryCode = "US"
 
     @Before
     fun setup() {
@@ -35,31 +26,32 @@ class UpdateCountryNotesUseCaseTest {
     }
 
     @Test
-    fun `invoke should update country notes via repository`() = runTest {
+    fun `invoke should persist notes for the requested code`() = runTest {
         val newNotes = "Great trip!"
-        coEvery { repository.updateCountry(any()) } returns Unit
+        coEvery { repository.updateNotes(countryCode, newNotes) } returns Unit
 
-        useCase(testCountry, newNotes)
+        useCase(countryCode, newNotes)
 
-        coVerify { repository.updateCountry(testCountry.copy(notes = newNotes)) }
+        coVerify(exactly = 1) { repository.updateNotes(countryCode, newNotes) }
     }
 
     @Test
     fun `invoke should accept empty notes`() = runTest {
-        coEvery { repository.updateCountry(any()) } returns Unit
-        useCase(testCountry, "")
+        coEvery { repository.updateNotes(countryCode, "") } returns Unit
 
-        coVerify { repository.updateCountry(testCountry.copy(notes = "")) }
+        useCase(countryCode, "")
+
+        coVerify(exactly = 1) { repository.updateNotes(countryCode, "") }
     }
 
     @Test
     fun `invoke should accept notes at max length boundary`() = runTest {
         val maxNotes = "A".repeat(Country.MAX_NOTES_LENGTH)
-        coEvery { repository.updateCountry(any()) } returns Unit
+        coEvery { repository.updateNotes(countryCode, maxNotes) } returns Unit
 
-        useCase(testCountry, maxNotes)
+        useCase(countryCode, maxNotes)
 
-        coVerify { repository.updateCountry(testCountry.copy(notes = maxNotes)) }
+        coVerify(exactly = 1) { repository.updateNotes(countryCode, maxNotes) }
     }
 
     @Test
@@ -68,43 +60,20 @@ class UpdateCountryNotesUseCaseTest {
 
         assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking {
-                useCase(testCountry, tooLongNotes)
+                useCase(countryCode, tooLongNotes)
             }
         }
 
-        coVerify(exactly = 0) { repository.updateCountry(any()) }
-    }
-
-    @Test
-    fun `invoke should create copy with updated notes preserving other fields`() = runTest {
-        val newNotes = "Updated notes"
-        coEvery { repository.updateCountry(any()) } returns Unit
-
-        useCase(testCountry, newNotes)
-
-        coVerify {
-            repository.updateCountry(
-                match {
-                    it.notes == newNotes &&
-                        it.code == testCountry.code &&
-                        it.name == testCountry.name &&
-                        it.region == testCountry.region &&
-                        it.visited == testCountry.visited &&
-                        it.visitedDate == testCountry.visitedDate &&
-                        it.rating == testCountry.rating &&
-                        it.flagEmoji == testCountry.flagEmoji
-                },
-            )
-        }
+        coVerify(exactly = 0) { repository.updateNotes(any(), any()) }
     }
 
     @Test
     fun `invoke should propagate repository exception`() = runTest {
-        coEvery { repository.updateCountry(any()) } throws RuntimeException("Database error")
+        coEvery { repository.updateNotes(any(), any()) } throws RuntimeException("Database error")
 
         var exception: Throwable? = null
         try {
-            useCase(testCountry, "New notes")
+            useCase(countryCode, "New notes")
         } catch (e: RuntimeException) {
             exception = e
         }

@@ -47,8 +47,10 @@ class CountryDetailViewModelTest {
     private lateinit var dispatcherProvider: DispatcherProvider
     private lateinit var viewModel: CountryDetailViewModel
 
-    private val testCountry = Country(
-        code = "US",
+    private val countryCode = "US"
+
+    private val unvisitedCountry = Country(
+        code = countryCode,
         name = "United States",
         region = "North America",
         visited = false,
@@ -56,6 +58,13 @@ class CountryDetailViewModelTest {
         notes = "",
         rating = 0,
         flagEmoji = "🇺🇸",
+    )
+
+    private val visitedCountry = unvisitedCountry.copy(
+        visited = true,
+        visitedDate = 1704067200000L,
+        notes = "Existing notes",
+        rating = 3,
     )
 
     @Before
@@ -71,7 +80,7 @@ class CountryDetailViewModelTest {
         updateCountryRatingUseCase = mockk(relaxed = true)
 
         // Use a real SavedStateHandle with the expected key
-        savedStateHandle = SavedStateHandle(mapOf("countryCode" to "US"))
+        savedStateHandle = SavedStateHandle(mapOf("countryCode" to countryCode))
 
         dispatcherProvider = mockk {
             every { io } returns testDispatcher
@@ -80,7 +89,7 @@ class CountryDetailViewModelTest {
             every { unconfined } returns testDispatcher
         }
 
-        every { getCountryByCodeUseCase("US") } returns flowOf(testCountry)
+        every { getCountryByCodeUseCase(countryCode) } returns flowOf(unvisitedCountry)
     }
 
     @After
@@ -98,6 +107,10 @@ class CountryDetailViewModelTest {
         savedStateHandle,
         dispatcherProvider,
     )
+
+    private fun useVisitedCountry() {
+        every { getCountryByCodeUseCase(countryCode) } returns flowOf(visitedCountry)
+    }
 
     @Test
     fun `initial state should be loading`() = runTest {
@@ -119,7 +132,7 @@ class CountryDetailViewModelTest {
             assertFalse(state.isLoading)
             assertNotNull(state.country)
             assertEquals("United States", state.country?.name)
-            assertEquals("US", state.country?.code)
+            assertEquals(countryCode, state.country?.code)
         }
     }
 
@@ -131,19 +144,17 @@ class CountryDetailViewModelTest {
             awaitItem() // Get loaded state with country
 
             val date = System.currentTimeMillis()
-            viewModel.onAction(CountryDetailAction.OnMarkAsVisited(date, "Great trip!", 5))
+            viewModel.onAction(CountryDetailAction.OnMarkAsVisited(date))
 
             cancelAndIgnoreRemainingEvents()
         }
 
-        coVerify { markCountryAsVisitedUseCase(any(), any(), "Great trip!", 5) }
+        coVerify { markCountryAsVisitedUseCase(countryCode, any()) }
     }
 
     @Test
     fun `markAsUnvisited should call use case`() = runTest {
-        val visitedCountry = testCountry.copy(visited = true, visitedDate = 1704067200000L)
-        every { getCountryByCodeUseCase("US") } returns flowOf(visitedCountry)
-
+        useVisitedCountry()
         viewModel = createViewModel()
 
         viewModel.state.test {
@@ -154,11 +165,29 @@ class CountryDetailViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
 
-        coVerify { markCountryAsUnvisitedUseCase(any()) }
+        coVerify { markCountryAsUnvisitedUseCase(countryCode) }
+    }
+
+    @Test
+    fun `date edit should call the date-only update`() = runTest {
+        useVisitedCountry()
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateVisitDate(1234L))
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify { markCountryAsVisitedUseCase.updateDate(countryCode, 1234L) }
+        coVerify(exactly = 0) { markCountryAsVisitedUseCase(any(), any()) }
     }
 
     @Test
     fun `updateNotes should call use case`() = runTest {
+        useVisitedCountry()
         viewModel = createViewModel()
 
         viewModel.state.test {
@@ -169,11 +198,12 @@ class CountryDetailViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
 
-        coVerify { updateCountryNotesUseCase(any(), "Short note") }
+        coVerify { updateCountryNotesUseCase(countryCode, "Short note") }
     }
 
     @Test
     fun `updateNotes should handle validation error`() = runTest {
+        useVisitedCountry()
         val longNotes = "a".repeat(Country.MAX_NOTES_LENGTH + 1)
         coEvery { updateCountryNotesUseCase.invoke(any(), longNotes) } throws
             IllegalArgumentException("Notes cannot exceed 500 characters")
@@ -197,6 +227,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `updateRating should handle validation error`() = runTest {
+        useVisitedCountry()
         coEvery { updateCountryRatingUseCase(any(), 6) } throws
             IllegalArgumentException("Rating must be between 0 and 5")
 
@@ -222,6 +253,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `clearError should clear error state`() = runTest {
+        useVisitedCountry()
         coEvery { updateCountryRatingUseCase.invoke(any(), 10) } throws
             IllegalArgumentException("Rating must be between 0 and 5")
 
@@ -246,6 +278,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `updateRating should call use case`() = runTest {
+        useVisitedCountry()
         viewModel = createViewModel()
 
         viewModel.state.test {
@@ -256,12 +289,35 @@ class CountryDetailViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
 
-        coVerify { updateCountryRatingUseCase(any(), 4) }
+        coVerify { updateCountryRatingUseCase(countryCode, 4) }
+    }
+
+    @Test
+    fun `visited-only edits are ignored for an unvisited country`() = runTest {
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(3))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("test"))
+            viewModel.onAction(CountryDetailAction.OnMarkAsUnvisited)
+            viewModel.onAction(CountryDetailAction.OnUpdateVisitDate(1L))
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify(exactly = 0) {
+            updateCountryRatingUseCase(any(), any())
+            updateCountryNotesUseCase(any(), any())
+            markCountryAsUnvisitedUseCase(any())
+            markCountryAsVisitedUseCase.updateDate(any(), any())
+        }
     }
 
     @Test
     fun `should not update when country is null`() = runTest {
-        every { getCountryByCodeUseCase("US") } returns flowOf(null)
+        every { getCountryByCodeUseCase(countryCode) } returns flowOf(null)
 
         viewModel = createViewModel()
 
@@ -271,6 +327,7 @@ class CountryDetailViewModelTest {
             viewModel.onAction(CountryDetailAction.OnUpdateRating(3))
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("test"))
             viewModel.onAction(CountryDetailAction.OnMarkAsUnvisited)
+            viewModel.onAction(CountryDetailAction.OnMarkAsVisited(1L))
 
             // Should not crash and should not call use cases
             cancelAndIgnoreRemainingEvents()
@@ -280,12 +337,13 @@ class CountryDetailViewModelTest {
             updateCountryRatingUseCase(any(), any())
             updateCountryNotesUseCase(any(), any())
             markCountryAsUnvisitedUseCase(any())
+            markCountryAsVisitedUseCase(any(), any())
         }
     }
 
     @Test
     fun `markAsVisited unexpected failure surfaces an error`() = runTest {
-        coEvery { markCountryAsVisitedUseCase(any(), any(), any(), any()) } throws
+        coEvery { markCountryAsVisitedUseCase(any(), any()) } throws
             IllegalStateException("disk failure")
 
         viewModel = createViewModel()
@@ -293,7 +351,7 @@ class CountryDetailViewModelTest {
         viewModel.state.test {
             awaitItem() // Loaded state
 
-            viewModel.onAction(CountryDetailAction.OnMarkAsVisited(1L, "", 0))
+            viewModel.onAction(CountryDetailAction.OnMarkAsVisited(1L))
 
             val errorState = awaitItem()
             assertNotNull("Error should not be null", errorState.error)
@@ -304,6 +362,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `markAsUnvisited unexpected failure surfaces an error`() = runTest {
+        useVisitedCountry()
         coEvery { markCountryAsUnvisitedUseCase(any()) } throws IllegalStateException("disk failure")
 
         viewModel = createViewModel()
@@ -322,6 +381,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `updateNotes unexpected failure surfaces an error`() = runTest {
+        useVisitedCountry()
         coEvery { updateCountryNotesUseCase(any(), any()) } throws IllegalStateException("disk failure")
 
         viewModel = createViewModel()
@@ -340,6 +400,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `updateRating unexpected failure surfaces an error`() = runTest {
+        useVisitedCountry()
         coEvery { updateCountryRatingUseCase(any(), any()) } throws IllegalStateException("disk failure")
 
         viewModel = createViewModel()

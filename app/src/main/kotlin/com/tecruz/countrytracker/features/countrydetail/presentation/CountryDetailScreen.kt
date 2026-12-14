@@ -90,6 +90,7 @@ fun CountryDetailScreen(
 ) {
     // Use rememberSaveable to survive process death
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var datePickerEditsVisit by rememberSaveable { mutableStateOf(false) }
     var showNotesDialog by rememberSaveable { mutableStateOf(false) }
     var showUnvisitedConfirmation by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -109,6 +110,9 @@ fun CountryDetailScreen(
     LaunchedEffect(country?.visited) {
         if (country?.visited != true) {
             showUnvisitedConfirmation = false
+            if (datePickerEditsVisit) {
+                showDatePicker = false
+            }
         }
     }
 
@@ -218,7 +222,10 @@ fun CountryDetailScreen(
                 // Visit Status Card
                 VisitStatusCard(
                     country = country,
-                    onEditDate = { showDatePicker = true },
+                    onEditDate = {
+                        datePickerEditsVisit = true
+                        showDatePicker = true
+                    },
                     onMarkAsUnvisited = { showUnvisitedConfirmation = true },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -243,7 +250,10 @@ fun CountryDetailScreen(
             } else {
                 // Mark as Visited Button
                 Button(
-                    onClick = { showDatePicker = true },
+                    onClick = {
+                        datePickerEditsVisit = false
+                        showDatePicker = true
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp),
@@ -286,10 +296,10 @@ fun CountryDetailScreen(
                 TextButton(
                     onClick = {
                         datePickerState.selectedDateMillis?.let { date ->
-                            if (!country.visited) {
-                                onAction(CountryDetailAction.OnMarkAsVisited(date, "", 0))
+                            if (datePickerEditsVisit) {
+                                onAction(CountryDetailAction.OnUpdateVisitDate(date))
                             } else {
-                                onAction(CountryDetailAction.OnMarkAsVisited(date, country.notes, country.rating))
+                                onAction(CountryDetailAction.OnMarkAsVisited(date))
                             }
                         }
                         showDatePicker = false
