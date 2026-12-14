@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
@@ -33,6 +34,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -111,13 +113,17 @@ class CountryDetailAccessibilityTest {
             },
         )
 
-        composeTestRule.onNodeWithText("Mark as not visited").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Remove visit?").assertExists()
-        composeTestRule.onNodeWithText("Cancel").performClick()
-        composeTestRule.onNodeWithText("Remove visit?").assertDoesNotExist()
+        val resources = RuntimeEnvironment.getApplication().resources
+        val markAsNotVisited = resources.getString(R.string.mark_as_not_visited)
+        val removeVisitTitle = resources.getString(R.string.confirm_unvisit_title)
 
-        composeTestRule.onNodeWithText("Mark as not visited").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Remove").performClick()
+        composeTestRule.onNodeWithText(markAsNotVisited).performScrollTo().performClick()
+        composeTestRule.onNodeWithText(removeVisitTitle).assertExists()
+        composeTestRule.onNodeWithText(resources.getString(R.string.cancel)).performClick()
+        composeTestRule.onNodeWithText(removeVisitTitle).assertDoesNotExist()
+
+        composeTestRule.onNodeWithText(markAsNotVisited).performScrollTo().performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.confirm_unvisit_action)).performClick()
         assertEquals(true, unvisited)
     }
 

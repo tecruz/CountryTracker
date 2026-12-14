@@ -1,12 +1,33 @@
 package com.tecruz.countrytracker.features.countrylist.presentation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowSizeClass
+import androidx.window.core.layout.computeWindowSizeClass
+import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
@@ -453,5 +474,206 @@ class CountryListScreenComposableTest {
             "Very Long Country Name That Should Be Truncated",
             substring = true,
         ).assertIsDisplayed()
+    }
+
+    // --- CountryListScreen integration tests ---
+
+    private fun compactWindow(): WindowSizeClass =
+        WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(widthDp = 375f, heightDp = 667f)
+
+    private fun mediumWindow(): WindowSizeClass =
+        WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(widthDp = 700f, heightDp = 900f)
+
+    private val populatedCountries = listOf(
+        CountryListItemModel(
+            code = "US",
+            name = "United States",
+            region = "North America",
+            visited = false,
+            flagEmoji = "\uD83C\uDDFA\uD83C\uDDF8",
+        ),
+        CountryListItemModel(
+            code = "FR",
+            name = "France",
+            region = "Europe",
+            visited = true,
+            flagEmoji = "\uD83C\uDDEB\uD83C\uDDF7",
+        ),
+        CountryListItemModel(
+            code = "JP",
+            name = "Japan",
+            region = "Asia",
+            visited = false,
+            flagEmoji = "\uD83C\uDDEF\uD83C\uDDF5",
+        ),
+    )
+
+    private fun populatedState(countries: List<CountryListItemModel> = populatedCountries) = CountryListState(
+        countries = countries,
+        allCountries = countries,
+        visitedCountryCodes = countries.filter { it.visited }.map { it.code }.toSet(),
+        visitedCount = countries.count { it.visited },
+        totalCount = countries.size,
+        percentage = if (countries.isEmpty()) 0 else countries.count { it.visited } * 100 / countries.size,
+        allRegions = listOf(Region.EUROPE, Region.ASIA, Region.NORTH_AMERICA),
+        isLoading = false,
+        countriesStatus = DataReadStatus.Ready,
+        statisticsStatus = DataReadStatus.Ready,
+        visitedCodesStatus = DataReadStatus.Ready,
+        regionsStatus = DataReadStatus.Ready,
+    )
+
+    @Test
+    fun `search keyboard action retains query and clears focus`() {
+        var query by mutableStateOf("Japan")
+        var focusCleared = false
+        val focusManager = object : FocusManager {
+            override fun clearFocus(force: Boolean) {
+                focusCleared = true
+            }
+
+            override fun moveFocus(focusDirection: FocusDirection): Boolean = false
+        }
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalFocusManager provides focusManager) {
+                    SearchBar(query = query, onQueryChange = { query = it })
+                }
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performClick()
+        composeTestRule.onNode(hasSetTextAction()).performImeAction()
+        composeTestRule.waitForIdle()
+
+        assertEquals("Japan", query)
+        assertTrue(focusCleared)
+    }
+
+    @Test
+    fun `search clear still works after keyboard dismissal`() {
+        var query by mutableStateOf("Japan")
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                SearchBar(query = query, onQueryChange = { query = it })
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performClick()
+        composeTestRule.onNode(hasSetTextAction()).performImeAction()
+        composeTestRule.onNodeWithContentDescription("Clear search").performClick()
+
+        assertEquals("", query)
+    }
+
+    @Test
+    fun `search field keeps focus and text when viewport shrinks across constrained threshold`() {
+        var query by mutableStateOf("")
+        var viewportHeight by mutableStateOf(600.dp)
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides compactWindow()) {
+                    Box(modifier = Modifier.height(viewportHeight)) {
+                        CountryListScreen(
+                            state = populatedState().copy(searchQuery = query),
+                            onAction = { action ->
+                                if (action is CountryListAction.OnSearchQueryChange) {
+                                    query = action.query
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performClick()
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("Ja")
+        composeTestRule.onNode(hasSetTextAction()).assertIsFocused()
+
+        // Simulate the IME reducing the viewport below the 400dp fallback threshold.
+        viewportHeight = 400.dp
+        composeTestRule.waitForIdle()
+
+        // The field must not be replaced by a new composition while typing.
+        composeTestRule.onNode(hasSetTextAction()).assertIsFocused()
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("pan")
+
+        assertEquals("Japan", query)
+    }
+
+    @Test
+    fun `populated list scrolls to final country in compact layout`() {
+        var clickedCode: String? = null
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides compactWindow()) {
+                    CountryListScreen(
+                        state = populatedState(),
+                        onAction = { action ->
+                            if (action is CountryListAction.OnCountryClick) {
+                                clickedCode = action.code
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_list")
+            .performScrollToNode(hasTestTag("country_item_JP"))
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed().performClick()
+
+        assertEquals("JP", clickedCode)
+    }
+
+    @Test
+    fun `populated grid scrolls to final country in medium layout`() {
+        var clickedCode: String? = null
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides mediumWindow()) {
+                    CountryListScreen(
+                        state = populatedState(),
+                        onAction = { action ->
+                            if (action is CountryListAction.OnCountryClick) {
+                                clickedCode = action.code
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_grid")
+            .performScrollToNode(hasTestTag("country_item_JP"))
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed().performClick()
+
+        assertEquals("JP", clickedCode)
+    }
+
+    @Test
+    fun `constrained height keeps search filters and results reachable`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides compactWindow()) {
+                    Box(modifier = Modifier.height(320.dp)) {
+                        CountryListScreen(state = populatedState(), onAction = {})
+                    }
+                }
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).assertExists()
+        composeTestRule.onNodeWithText("Visited only").assertExists()
+
+        composeTestRule.onNodeWithTag("country_list")
+            .performScrollToNode(hasTestTag("country_item_JP"))
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed()
     }
 }

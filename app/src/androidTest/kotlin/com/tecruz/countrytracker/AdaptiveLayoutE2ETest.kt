@@ -8,17 +8,40 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.domain.model.Region
+import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailAction
+import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailScreen
+import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailState
+import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesDialog
+import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
+import com.tecruz.countrytracker.features.countrylist.presentation.CountryListAction
+import com.tecruz.countrytracker.features.countrylist.presentation.CountryListScreen
+import com.tecruz.countrytracker.features.countrylist.presentation.CountryListState
+import com.tecruz.countrytracker.features.countrylist.presentation.DataReadStatus
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -179,5 +202,202 @@ class AdaptiveLayoutE2ETest {
         windowSizeClass = compactWindowSizeClass
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithContentDescription(visitedDescription).assertIsDisplayed()
+    }
+
+    // --- Representative screen state across size transitions ---
+
+    private val screenCountries = listOf(
+        CountryListItem(
+            code = "US",
+            name = "United States",
+            region = "North America",
+            visited = false,
+            flagEmoji = "\uD83C\uDDFA\uD83C\uDDF8",
+        ),
+        CountryListItem(
+            code = "FR",
+            name = "France",
+            region = "Western Europe",
+            visited = true,
+            flagEmoji = "\uD83C\uDDEB\uD83C\uDDF7",
+        ),
+        CountryListItem(
+            code = "JP",
+            name = "Japan",
+            region = "East Asia",
+            visited = false,
+            flagEmoji = "\uD83C\uDDEF\uD83C\uDDF5",
+        ),
+    )
+
+    private val detailCountry = CountryDetailUi(
+        code = "JP",
+        name = "Japan",
+        region = "Asia",
+        visited = true,
+        visitedDate = 1704067200000L,
+        notes = "Beautiful temples and amazing food!",
+        rating = 5,
+        flagEmoji = "\uD83C\uDDEF\uD83C\uDDF5",
+    )
+
+    private fun listState(
+        searchQuery: String = "Ja",
+        selectedRegion: Region = Region.ASIA,
+        showOnlyVisited: Boolean = true,
+    ) = CountryListState(
+        countries = screenCountries,
+        allCountries = screenCountries,
+        visitedCountryCodes = screenCountries.filter { it.visited }.map { it.code }.toSet(),
+        visitedCount = screenCountries.count { it.visited },
+        totalCount = screenCountries.size,
+        percentage = screenCountries.count { it.visited } * 100 / screenCountries.size,
+        selectedRegion = selectedRegion,
+        searchQuery = searchQuery,
+        debouncedSearchQuery = searchQuery,
+        showOnlyVisited = showOnlyVisited,
+        allRegions = listOf(Region.ASIA, Region.EUROPE, Region.NORTH_AMERICA),
+        isLoading = false,
+        countriesStatus = DataReadStatus.Ready,
+        statisticsStatus = DataReadStatus.Ready,
+        visitedCodesStatus = DataReadStatus.Ready,
+        regionsStatus = DataReadStatus.Ready,
+    )
+
+    @Test
+    fun endToEnd_sizeTransitions_preserveSearchAndFilters() {
+        var windowSizeClass by mutableStateOf(compactWindowSizeClass)
+        var searchQuery by mutableStateOf("Ja")
+        var selectedRegion by mutableStateOf(Region.ALL)
+        var showOnlyVisited by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    CountryListScreen(
+                        state = listState(
+                            searchQuery = searchQuery,
+                            selectedRegion = selectedRegion,
+                            showOnlyVisited = showOnlyVisited,
+                        ),
+                        onAction = { action ->
+                            when (action) {
+                                is CountryListAction.OnSearchQueryChange -> searchQuery = action.query
+                                is CountryListAction.OnRegionSelect -> selectedRegion = action.region
+                                CountryListAction.OnToggleShowOnlyVisited -> showOnlyVisited = !showOnlyVisited
+                                else -> Unit
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        // Drive the filters through the UI rather than supplying constant state.
+        composeTestRule.onNodeWithText("Visited only").performClick()
+        composeTestRule.onNode(hasText("Asia") and hasClickAction()).performClick()
+
+        fun assertFilterState() {
+            composeTestRule.onNode(hasSetTextAction() and hasText("Ja")).assertExists()
+            composeTestRule.onNodeWithText("Visited only").assertIsSelected()
+            composeTestRule.onNode(hasText("Asia") and hasClickAction()).assertIsSelected()
+        }
+
+        assertFilterState()
+
+        windowSizeClass = mediumWindowSizeClass
+        composeTestRule.waitForIdle()
+        assertFilterState()
+
+        windowSizeClass = expandedWindowSizeClass
+        composeTestRule.waitForIdle()
+        assertFilterState()
+
+        // Complete the cycle back to compact.
+        windowSizeClass = compactWindowSizeClass
+        composeTestRule.waitForIdle()
+        assertFilterState()
+    }
+
+    @Test
+    fun endToEnd_sizeTransitions_keepFinalCountryReachable() {
+        var windowSizeClass by mutableStateOf(compactWindowSizeClass)
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    CountryListScreen(
+                        state = listState(searchQuery = "", selectedRegion = Region.ALL, showOnlyVisited = false),
+                        onAction = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_list")
+            .performScrollToNode(hasTestTag("country_item_JP"))
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed()
+
+        windowSizeClass = mediumWindowSizeClass
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("country_grid")
+            .performScrollToNode(hasTestTag("country_item_JP"))
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed()
+
+        windowSizeClass = expandedWindowSizeClass
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("country_grid")
+            .performScrollToNode(hasTestTag("country_item_JP"))
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed()
+    }
+
+    @Test
+    fun endToEnd_sizeTransition_keepsConfirmationOpenWithoutRemoval() {
+        var windowSizeClass by mutableStateOf(compactWindowSizeClass)
+        val actions = mutableListOf<CountryDetailAction>()
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    CountryDetailScreen(
+                        state = CountryDetailState(country = detailCountry, isLoading = false),
+                        onAction = { actions += it },
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val markAsNotVisited = resources.getString(R.string.mark_as_not_visited)
+        val removeVisitTitle = resources.getString(R.string.confirm_unvisit_title)
+
+        composeTestRule.onNodeWithText(markAsNotVisited).performScrollTo().performClick()
+        composeTestRule.onNodeWithText(removeVisitTitle, useUnmergedTree = true).assertIsDisplayed()
+
+        windowSizeClass = expandedWindowSizeClass
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(removeVisitTitle, useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test
+    fun endToEnd_notesDraftRestoredDuringRecreation() {
+        val restorationTester = StateRestorationTester(composeTestRule)
+        restorationTester.setContent {
+            CountryTrackerTheme {
+                NotesDialog(
+                    currentNotes = "Original notes",
+                    onDismiss = {},
+                    onSave = {},
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Draft survives recreation")
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithText("Draft survives recreation", useUnmergedTree = true).assertExists()
     }
 }

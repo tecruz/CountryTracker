@@ -4,6 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
+import androidx.test.platform.app.InstrumentationRegistry
 import com.tecruz.countrytracker.core.data.datasource.WorldMapPathData
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -22,6 +23,33 @@ class CountryTrackerE2ETest {
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     fun setup() {
+    }
+
+    private fun removeVisitIfPresent() {
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val markAsNotVisited = resources.getString(R.string.mark_as_not_visited)
+        val markAsVisited = resources.getString(R.string.mark_as_visited)
+        val removeVisitTitle = resources.getString(R.string.confirm_unvisit_title)
+        val removeVisit = resources.getString(R.string.confirm_unvisit_action)
+        val markAsUnvisitedExists = composeTestRule
+            .onAllNodesWithText(markAsNotVisited, substring = true)
+            .fetchSemanticsNodes().isNotEmpty()
+
+        if (markAsUnvisitedExists) {
+            composeTestRule.onNodeWithText(markAsNotVisited, substring = true).performClick()
+
+            composeTestRule.waitUntil(timeoutMillis = 10000) {
+                composeTestRule.onAllNodesWithText(removeVisitTitle, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            composeTestRule.onNodeWithText(removeVisit, useUnmergedTree = true).performClick()
+
+            composeTestRule.waitUntil(timeoutMillis = 10000) {
+                composeTestRule.onAllNodesWithText(markAsVisited)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
     }
 
     @Test
@@ -87,19 +115,7 @@ class CountryTrackerE2ETest {
         composeTestRule.onNodeWithContentDescription("Navigate back").assertIsDisplayed()
 
         // Step 7: Check if already visited, if so, mark as unvisited first
-        val markAsUnvisitedExists = composeTestRule
-            .onAllNodesWithText("Mark as not visited", substring = true)
-            .fetchSemanticsNodes().isNotEmpty()
-
-        if (markAsUnvisitedExists) {
-            composeTestRule.onNodeWithText("Mark as not visited", substring = true)
-                .performClick()
-
-            composeTestRule.waitUntil(timeoutMillis = 10000) {
-                composeTestRule.onAllNodesWithText("Mark as Visited")
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-        }
+        removeVisitIfPresent()
 
         // Step 8: Mark the country as visited
         composeTestRule.onNodeWithText("Mark as Visited").performClick()
@@ -270,19 +286,7 @@ class CountryTrackerE2ETest {
         }
 
         // Step 6: Check if already visited, if so, mark as unvisited first
-        val markAsUnvisitedExists = composeTestRule
-            .onAllNodesWithText("Mark as not visited", substring = true)
-            .fetchSemanticsNodes().isNotEmpty()
-
-        if (markAsUnvisitedExists) {
-            composeTestRule.onNodeWithText("Mark as not visited", substring = true)
-                .performClick()
-
-            composeTestRule.waitUntil(timeoutMillis = 10000) {
-                composeTestRule.onAllNodesWithText("Mark as Visited")
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-        }
+        removeVisitIfPresent()
 
         // Step 7: Mark as Visited
         composeTestRule.onNodeWithText("Mark as Visited").performClick()

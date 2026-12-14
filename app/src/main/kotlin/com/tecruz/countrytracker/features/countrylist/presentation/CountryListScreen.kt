@@ -16,22 +16,26 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -70,10 +74,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,6 +94,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,9 +110,11 @@ import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
 import com.tecruz.countrytracker.core.designsystem.TopBarGradientEnd
 import com.tecruz.countrytracker.core.designsystem.TopBarGradientStart
 import com.tecruz.countrytracker.core.designsystem.preview.DevicePreviews
+import com.tecruz.countrytracker.core.designsystem.preview.DeviceThemePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.ExcludeFromGeneratedCoverageReport
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewCountryListItems
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewWrapper
+import com.tecruz.countrytracker.core.designsystem.preview.previewRegions
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.presentation.resolve
@@ -123,6 +133,7 @@ import com.tecruz.countrytracker.features.countrylist.presentation.model.TabItem
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem as CountryListItemModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -221,6 +232,7 @@ fun CountryListScreen(
     }
 
     Scaffold(
+        modifier = modifier.imePadding(),
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             Box(
@@ -234,8 +246,7 @@ fun CountryListScreen(
                                 TopBarGradientEnd,
                             ),
                         ),
-                    )
-                    .windowInsetsPadding(WindowInsets.statusBars),
+                    ),
             ) {
                 TopAppBar(
                     title = {
@@ -258,7 +269,9 @@ fun CountryListScreen(
                             )
                         }
                     },
-                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    // The activity owns the status-bar inset; the app bar only needs
+                    // horizontal safe-drawing protection for cutouts and side bars.
+                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         titleContentColor = Color.White,
@@ -279,9 +292,10 @@ fun CountryListScreen(
         },
     ) { padding ->
         Column(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .background(Background),
         ) {
             // Tab Row with enhanced styling using M3 Expressive PrimaryTabRow
@@ -389,8 +403,7 @@ private fun MapTab(
         modifier = modifier
             .fillMaxSize()
             .background(Background)
-            .verticalScroll(scrollState)
-            .windowInsetsPadding(WindowInsets.navigationBars),
+            .verticalScroll(scrollState),
     ) {
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -593,8 +606,8 @@ private fun ListTab(
     state: CountryListState,
     onAction: (CountryListAction) -> Unit,
     modifier: Modifier = Modifier,
-    contentPadding: androidx.compose.ui.unit.Dp = 20.dp,
-    itemSpacing: androidx.compose.ui.unit.Dp = 12.dp,
+    contentPadding: Dp = 20.dp,
+    itemSpacing: Dp = 12.dp,
     gridColumns: Int = 1,
 ) {
     val listState = rememberLazyListState()
@@ -625,143 +638,78 @@ private fun ListTab(
         }
     }
 
-    val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
-    val listContentPadding = PaddingValues(
-        start = contentPadding,
-        end = contentPadding,
-        top = 16.dp,
-        bottom = 8.dp + navBarPadding.calculateBottomPadding(),
-    )
+    // The header moves between the fixed layout and the lazy-list fallback when the
+    // IME changes the available height. Movable content keeps the same composition
+    // (and therefore the search field's focus) across that switch.
+    val latestState by rememberUpdatedState(state)
+    val latestOnAction by rememberUpdatedState(onAction)
+    val latestItemSpacing by rememberUpdatedState(itemSpacing)
+    val listHeader = remember {
+        movableContentOf<Modifier> { headerModifier ->
+            ListHeader(
+                state = latestState,
+                onAction = latestOnAction,
+                itemSpacing = latestItemSpacing,
+                modifier = headerModifier,
+            )
+        }
+    }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Background),
     ) {
-        if (gridColumns > 1) {
-            // T035: Multi-column grid layout for medium/expanded screens
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(gridColumns),
-                state = gridState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("country_grid"),
-                contentPadding = listContentPadding,
-                verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-            ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ListHeader(state = state, onAction = onAction, itemSpacing = itemSpacing)
-                }
-                when {
-                    state.isLoading -> item(span = { GridItemSpan(maxLineSpan) }) {
-                        ListLoading()
-                    }
-                    state.countriesStatus == DataReadStatus.Unavailable -> item(
-                        span = { GridItemSpan(maxLineSpan) },
-                    ) {
-                        ReadFailureNotice(
-                            message = UiText.StringResource(R.string.error_load_countries),
-                            onRetry = { onAction(CountryListAction.OnRetry) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    visibleCountries.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
-                        ListEmpty()
-                    }
-                    else -> gridItemsIndexed(
-                        items = visibleCountries,
-                        key = { _, country -> country.code },
-                    ) { index, country ->
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = slideInVertically(
-                                initialOffsetY = { it / 2 },
-                                animationSpec = tween(
-                                    durationMillis = 500,
-                                    delayMillis = index * 50,
-                                ),
-                            ) + fadeIn(
-                                animationSpec = tween(
-                                    durationMillis = 500,
-                                    delayMillis = index * 50,
-                                ),
-                            ),
-                        ) {
-                            CountryListItem(
-                                country = country,
-                                onClick = { onAction(CountryListAction.OnCountryClick(country.code)) },
-                                modifier = Modifier.animateItem(),
-                            )
-                        }
-                    }
-                }
-            }
+        // Short landscape viewports, or a large font scale, can let the fixed
+        // controls consume all available result space, so in those cases they
+        // scroll as headers of the results list.
+        val largeText = LocalDensity.current.fontScale >= 1.5f
+        if (maxHeight < 400.dp || largeText) {
+            ConstrainedCountryList(
+                state = state,
+                onAction = onAction,
+                contentPadding = contentPadding,
+                itemSpacing = itemSpacing,
+                gridColumns = gridColumns,
+                listState = listState,
+                gridState = gridState,
+                visibleCountries = visibleCountries,
+                header = listHeader,
+            )
         } else {
-            // Compact: single-column LazyColumn
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("country_list"),
-                contentPadding = listContentPadding,
-            ) {
-                item {
-                    ListHeader(state = state, onAction = onAction, itemSpacing = itemSpacing)
-                }
-                when {
-                    state.isLoading -> item { ListLoading() }
-                    state.countriesStatus == DataReadStatus.Unavailable -> item {
-                        ReadFailureNotice(
-                            message = UiText.StringResource(R.string.error_load_countries),
-                            onRetry = { onAction(CountryListAction.OnRetry) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    visibleCountries.isEmpty() -> item { ListEmpty() }
-                    else -> itemsIndexed(
-                        items = visibleCountries,
-                        key = { _, country -> country.code },
-                    ) { index, country ->
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = slideInVertically(
-                                initialOffsetY = { it / 2 },
-                                animationSpec = tween(
-                                    durationMillis = 500,
-                                    delayMillis = index * 50,
-                                ),
-                            ) + fadeIn(
-                                animationSpec = tween(
-                                    durationMillis = 500,
-                                    delayMillis = index * 50,
-                                ),
-                            ),
-                        ) {
-                            CountryListItem(
-                                country = country,
-                                onClick = { onAction(CountryListAction.OnCountryClick(country.code)) },
-                                modifier = Modifier.animateItem(),
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(itemSpacing))
-                    }
-                }
+            Column(modifier = Modifier.fillMaxSize()) {
+                Spacer(modifier = Modifier.height(16.dp))
+
+                listHeader(Modifier.padding(horizontal = contentPadding))
+
+                Spacer(modifier = Modifier.height(itemSpacing))
+
+                CountryResults(
+                    state = state,
+                    onAction = onAction,
+                    contentPadding = contentPadding,
+                    itemSpacing = itemSpacing,
+                    gridColumns = gridColumns,
+                    listState = listState,
+                    gridState = gridState,
+                    visibleCountries = visibleCountries,
+                )
             }
         }
     }
 }
 
-/** Search and filter controls live inside the scrolling content so they
- * cannot consume the whole viewport at large font scales. */
+/**
+ * Search and filter controls shared by the standard and constrained-height layouts.
+ */
 @Composable
 private fun ListHeader(
     state: CountryListState,
     onAction: (CountryListAction) -> Unit,
-    itemSpacing: androidx.compose.ui.unit.Dp,
+    itemSpacing: Dp,
+    modifier: Modifier = Modifier,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Search Bar bound to the immediate query.
+    Column(modifier = modifier.fillMaxWidth()) {
         SearchBar(
             query = state.searchQuery,
             onQueryChange = { onAction(CountryListAction.OnSearchQueryChange(it)) },
@@ -769,7 +717,6 @@ private fun ListHeader(
 
         Spacer(modifier = Modifier.height(itemSpacing))
 
-        // Filter Chips
         FilterChips(
             allRegions = state.allRegions,
             selectedRegion = state.selectedRegion,
@@ -779,42 +726,281 @@ private fun ListHeader(
         )
 
         if (state.regionsStatus == DataReadStatus.Unavailable) {
+            Spacer(modifier = Modifier.height(itemSpacing))
             ReadFailureNotice(
                 message = UiText.StringResource(R.string.error_load_regions),
                 onRetry = { onAction(CountryListAction.OnRetry) },
             )
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(itemSpacing))
+/**
+ * Standard-height results area. The Scaffold is the only owner of system bar
+ * padding, so no navigation bar padding is added here.
+ */
+@Suppress("LongParameterList")
+@Composable
+private fun CountryResults(
+    state: CountryListState,
+    onAction: (CountryListAction) -> Unit,
+    contentPadding: Dp,
+    itemSpacing: Dp,
+    gridColumns: Int,
+    listState: LazyListState,
+    gridState: LazyGridState,
+    visibleCountries: List<CountryListItemModel>,
+) {
+    when {
+        state.isLoading -> LoadingResults(modifier = Modifier.fillMaxSize())
+
+        state.countriesStatus == DataReadStatus.Unavailable ->
+            CountriesReadFailure(onAction = onAction, modifier = Modifier.fillMaxSize())
+
+        visibleCountries.isEmpty() -> EmptyResults(modifier = Modifier.fillMaxSize())
+
+        else -> {
+            val listContentPadding = PaddingValues(
+                start = contentPadding,
+                end = contentPadding,
+                top = 8.dp,
+                bottom = 8.dp,
+            )
+
+            if (gridColumns > 1) {
+                // T035: Multi-column grid layout for medium/expanded screens
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridColumns),
+                    state = gridState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("country_grid"),
+                    contentPadding = listContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                    horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+                ) {
+                    gridItemsIndexed(
+                        items = visibleCountries,
+                        key = { _, country -> country.code },
+                    ) { index, country ->
+                        AnimatedCountryEntry(
+                            index = index,
+                            country = country,
+                            onAction = onAction,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+            } else {
+                // Compact: single-column LazyColumn
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("country_list"),
+                    contentPadding = listContentPadding,
+                ) {
+                    itemsIndexed(
+                        items = visibleCountries,
+                        key = { _, country -> country.code },
+                    ) { index, country ->
+                        AnimatedCountryEntry(
+                            index = index,
+                            country = country,
+                            onAction = onAction,
+                            modifier = Modifier.animateItem(),
+                        )
+                        Spacer(modifier = Modifier.height(itemSpacing))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Short-height (or large-text) layout: controls and results share one lazy
+ * scrolling container so the results remain reachable.
+ *
+ * The parameter list mirrors the lazy list/grid inputs plus the shared movable header.
+ */
+@Suppress("LongParameterList")
+@Composable
+private fun ConstrainedCountryList(
+    state: CountryListState,
+    onAction: (CountryListAction) -> Unit,
+    contentPadding: Dp,
+    itemSpacing: Dp,
+    gridColumns: Int,
+    listState: LazyListState,
+    gridState: LazyGridState,
+    visibleCountries: List<CountryListItemModel>,
+    header: @Composable (Modifier) -> Unit,
+) {
+    val constrainedPadding = PaddingValues(
+        start = contentPadding,
+        end = contentPadding,
+        top = 8.dp,
+        bottom = 8.dp,
+    )
+
+    if (gridColumns > 1) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(gridColumns),
+            state = gridState,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("country_grid"),
+            contentPadding = constrainedPadding,
+            verticalArrangement = Arrangement.spacedBy(itemSpacing),
+            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                header(Modifier)
+            }
+            constrainedGridItems(state = state, onAction = onAction, visibleCountries = visibleCountries)
+        }
+    } else {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("country_list"),
+            contentPadding = constrainedPadding,
+        ) {
+            item {
+                header(Modifier)
+                Spacer(modifier = Modifier.height(itemSpacing))
+            }
+            constrainedListItems(
+                state = state,
+                onAction = onAction,
+                itemSpacing = itemSpacing,
+                visibleCountries = visibleCountries,
+            )
+        }
+    }
+}
+
+private fun LazyListScope.constrainedListItems(
+    state: CountryListState,
+    onAction: (CountryListAction) -> Unit,
+    itemSpacing: Dp,
+    visibleCountries: List<CountryListItemModel>,
+) {
+    when {
+        state.isLoading -> item { LoadingResults(modifier = Modifier.fillMaxWidth().height(120.dp)) }
+
+        state.countriesStatus == DataReadStatus.Unavailable ->
+            item { CountriesReadFailure(onAction = onAction, modifier = Modifier.fillMaxWidth()) }
+
+        visibleCountries.isEmpty() -> item { EmptyResults(modifier = Modifier.fillMaxWidth().height(120.dp)) }
+
+        else -> itemsIndexed(
+            items = visibleCountries,
+            key = { _, country -> country.code },
+        ) { index, country ->
+            AnimatedCountryEntry(
+                index = index,
+                country = country,
+                onAction = onAction,
+                modifier = Modifier.animateItem(),
+            )
+            Spacer(modifier = Modifier.height(itemSpacing))
+        }
+    }
+}
+
+private fun LazyGridScope.constrainedGridItems(
+    state: CountryListState,
+    onAction: (CountryListAction) -> Unit,
+    visibleCountries: List<CountryListItemModel>,
+) {
+    when {
+        state.isLoading ->
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                LoadingResults(modifier = Modifier.fillMaxWidth().height(120.dp))
+            }
+
+        state.countriesStatus == DataReadStatus.Unavailable ->
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                CountriesReadFailure(onAction = onAction, modifier = Modifier.fillMaxWidth())
+            }
+
+        visibleCountries.isEmpty() ->
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyResults(modifier = Modifier.fillMaxWidth().height(120.dp))
+            }
+
+        else -> gridItemsIndexed(
+            items = visibleCountries,
+            key = { _, country -> country.code },
+        ) { index, country ->
+            AnimatedCountryEntry(
+                index = index,
+                country = country,
+                onAction = onAction,
+                modifier = Modifier.animateItem(),
+            )
+        }
     }
 }
 
 @Composable
-private fun ListLoading() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 48.dp),
-        contentAlignment = Alignment.Center,
+private fun AnimatedCountryEntry(
+    index: Int,
+    country: CountryListItemModel,
+    onAction: (CountryListAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = true,
+        enter = slideInVertically(
+            initialOffsetY = { it / 2 },
+            animationSpec = tween(
+                durationMillis = 500,
+                delayMillis = index * 50,
+            ),
+        ) + fadeIn(
+            animationSpec = tween(
+                durationMillis = 500,
+                delayMillis = index * 50,
+            ),
+        ),
     ) {
+        CountryListItem(
+            country = country,
+            onClick = { onAction(CountryListAction.OnCountryClick(country.code)) },
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun LoadingResults(modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
         LoadingIndicator(color = PrimaryGreen)
     }
 }
 
 @Composable
-private fun ListEmpty() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 48.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+private fun EmptyResults(modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Text(
             text = stringResource(R.string.no_countries_found),
             style = MaterialTheme.typography.bodyLarge,
             color = OnSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun CountriesReadFailure(onAction: (CountryListAction) -> Unit, modifier: Modifier = Modifier) {
+    ReadFailureNotice(
+        message = UiText.StringResource(R.string.error_load_countries),
+        onRetry = { onAction(CountryListAction.OnRetry) },
+        modifier = modifier,
+    )
 }
 
 // region Previews
@@ -893,6 +1079,111 @@ private fun CountryListItemUnvisitedPreview() {
             modifier = Modifier.padding(16.dp),
         )
     }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@DeviceThemePreviews
+@Composable
+private fun CountryListScreenPopulatedPreview() {
+    PreviewWrapper {
+        CountryListScreen(state = previewListState(), onAction = {})
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@DeviceThemePreviews
+@Composable
+private fun CountryListScreenActiveSearchPreview() {
+    PreviewWrapper {
+        CountryListScreen(
+            state = previewListState(
+                countries = listOf(PreviewCountryListItems.visited),
+                searchQuery = "Ja",
+                selectedRegion = Region.ASIA,
+                showOnlyVisited = true,
+            ),
+            onAction = {},
+        )
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@DeviceThemePreviews
+@Composable
+private fun CountryListScreenEmptyFilterPreview() {
+    PreviewWrapper {
+        CountryListScreen(
+            state = previewListState(countries = emptyList(), searchQuery = "Atlantis"),
+            onAction = {},
+        )
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@DeviceThemePreviews
+@Composable
+private fun CountryListScreenLoadingPreview() {
+    PreviewWrapper {
+        CountryListScreen(state = CountryListState(isLoading = true), onAction = {})
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@DeviceThemePreviews
+@Composable
+private fun CountryListScreenReadFailurePreview() {
+    PreviewWrapper {
+        CountryListScreen(
+            state = previewListState(countriesStatus = DataReadStatus.Unavailable),
+            onAction = {},
+        )
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@Preview(name = "Phone landscape", widthDp = 640, heightDp = 360, showBackground = true)
+@Composable
+private fun CountryListScreenShortLandscapePreview() {
+    PreviewWrapper {
+        CountryListScreen(
+            state = previewListState(
+                // Repeated items get distinct codes (and names) so lazy-grid keys stay unique.
+                countries = PreviewCountryListItems.all + PreviewCountryListItems.all.map {
+                    it.copy(code = "${it.code}_2", name = "${it.name} (2)")
+                },
+            ),
+            onAction = {},
+        )
+    }
+}
+
+private fun previewListState(
+    countries: List<CountryListItemModel> = PreviewCountryListItems.all,
+    searchQuery: String = "",
+    selectedRegion: Region = Region.ALL,
+    showOnlyVisited: Boolean = false,
+    isLoading: Boolean = false,
+    countriesStatus: DataReadStatus = DataReadStatus.Ready,
+): CountryListState {
+    val visitedCount = countries.count { it.visited }
+    return CountryListState(
+        countries = countries,
+        allCountries = countries,
+        visitedCountryCodes = countries.filter { it.visited }.map { it.code }.toSet(),
+        visitedCount = visitedCount,
+        totalCount = countries.size,
+        percentage = if (countries.isEmpty()) 0 else visitedCount * 100 / countries.size,
+        selectedRegion = selectedRegion,
+        searchQuery = searchQuery,
+        debouncedSearchQuery = searchQuery,
+        showOnlyVisited = showOnlyVisited,
+        isLoading = isLoading,
+        allRegions = previewRegions,
+        countriesStatus = countriesStatus,
+        statisticsStatus = DataReadStatus.Ready,
+        visitedCodesStatus = DataReadStatus.Ready,
+        regionsStatus = DataReadStatus.Ready,
+    )
 }
 
 // endregion

@@ -48,6 +48,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CountryDetailScreenTest {
 
+    private val resources get() = InstrumentationRegistry.getInstrumentation().targetContext.resources
+
     @get:Rule
     val composeTestRule = createComposeRule()
 
@@ -217,7 +219,7 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Mark as not visited").performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
         assert(unvisitedClicked)
     }
 
@@ -397,21 +399,26 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Mark as not visited").performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
 
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Remove visit?",
+                resources.getString(R.string.confirm_unvisit_title),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText(
-            "This will remove the visit date, notes, and rating for this country. This action cannot be undone.",
-            substring = true,
+            resources.getString(R.string.confirm_unvisit_title),
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Remove", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_message),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_action),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -441,17 +448,23 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Mark as not visited").performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Remove visit?",
+                resources.getString(R.string.confirm_unvisit_title),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onAllNodesWithText("Remove", useUnmergedTree = true)[0].performClick()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_action),
+            useUnmergedTree = true,
+        ).performClick()
 
         assert(confirmed)
-        composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertIsNotDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_title),
+            useUnmergedTree = true,
+        ).assertIsNotDisplayed()
     }
 
     @Test
@@ -480,17 +493,20 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Mark as not visited").performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Remove visit?",
+                resources.getString(R.string.confirm_unvisit_title),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onAllNodesWithText("Cancel", useUnmergedTree = true)[0].performClick()
 
         assert(!confirmed)
-        composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertIsNotDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_title),
+            useUnmergedTree = true,
+        ).assertIsNotDisplayed()
     }
 
     @Test

@@ -1,10 +1,16 @@
 package com.tecruz.countrytracker.core.designsystem
 
+import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.core.view.WindowCompat
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.tecruz.countrytracker.MainActivity
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,5 +57,27 @@ class ThemeInstrumentedTest {
         }
 
         composeTestRule.onNodeWithText("Dynamic content").assertIsDisplayed()
+    }
+
+    /**
+     * A color-scheme rendering test cannot establish system bar contrast, so this
+     * hosts the real activity and checks the window's icon appearance instead.
+     */
+    @Test
+    fun mainActivity_systemBarIconAppearanceMatchesTheme() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val isDarkTheme = (
+                    activity.resources.configuration.uiMode and
+                        Configuration.UI_MODE_NIGHT_MASK
+                    ) == Configuration.UI_MODE_NIGHT_YES
+                val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+
+                assertEquals(!isDarkTheme, controller.isAppearanceLightStatusBars)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    assertEquals(!isDarkTheme, controller.isAppearanceLightNavigationBars)
+                }
+            }
+        }
     }
 }

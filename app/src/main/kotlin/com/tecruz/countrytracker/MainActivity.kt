@@ -1,12 +1,13 @@
 package com.tecruz.countrytracker
 
-import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -16,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.window.core.layout.WindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
-import com.tecruz.countrytracker.core.designsystem.PRIMARY_GREEN_ARGB
 import com.tecruz.countrytracker.core.navigation.CountryTrackerNavHost
 import com.tecruz.countrytracker.core.presentation.MainViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -42,12 +42,9 @@ class MainActivity : ComponentActivity() {
         // The splash stays visible while map path data is loading in the MainViewModel.
         val splashScreen = installSplashScreen()
 
-        // Enable edge-to-edge with themed status bar
-        // Uses dark status bar style (light icons) with primary green color
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(PRIMARY_GREEN_ARGB),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-        )
+        // Edge-to-edge with automatic system bar styles: icon contrast follows the
+        // system light/dark theme, and the themed root Surface backs the transparent bars.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         // Keep the splash screen visible until the app has finished initializing.
@@ -58,10 +55,14 @@ class MainActivity : ComponentActivity() {
             CountryTrackerTheme {
                 CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
                     Surface(
-                        modifier = Modifier.Companion.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background,
                     ) {
-                        CountryTrackerNavHost()
+                        // Reserve the status bar area so the app bars sit below it while the
+                        // Surface color provides the system bar backing surface.
+                        CountryTrackerNavHost(
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
+                        )
                     }
                 }
             }

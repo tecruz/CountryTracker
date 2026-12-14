@@ -1,6 +1,7 @@
 package com.tecruz.countrytracker.core.designsystem.preview
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 
@@ -89,4 +90,11 @@ class CountryDetailUiPreviewProvider : PreviewParameterProvider<CountryDetailUi>
 /**
  * Sample region list for filter chip previews.
  */
-val previewRegions = listOf("Africa", "Americas", "Asia", "Europe", "Oceania")
+val previewRegions = listOf(
+    Region.AFRICA,
+    Region.ASIA,
+    Region.EUROPE,
+    Region.NORTH_AMERICA,
+    Region.SOUTH_AMERICA,
+    Region.OCEANIA,
+)

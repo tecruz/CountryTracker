@@ -1,18 +1,29 @@
 package com.tecruz.countrytracker.features.countrydetail.presentation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +41,8 @@ class CountryDetailScreenDialogsTest {
 
     private val windowSizeClass =
         WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(widthDp = 375f, heightDp = 667f)
+
+    private val resources get() = InstrumentationRegistry.getInstrumentation().targetContext.resources
 
     private val visitedCountry = CountryDetailUi(
         code = "US",
@@ -99,18 +112,28 @@ class CountryDetailScreenDialogsTest {
             }
         }
 
-        // Tap "Mark as not visited" to trigger showUnvisitedConfirmation = true
-        composeTestRule.onNodeWithText("Mark as not visited").performClick()
+        // Tap resources.getString(R.string.mark_as_not_visited) to trigger showUnvisitedConfirmation = true
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
 
         // Verify the UnvisitedConfirmationDialog is displayed (line 259 branch)
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Remove visit?",
+                resources.getString(R.string.confirm_unvisit_title),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Remove", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_title),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_message),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_action),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -130,16 +153,19 @@ class CountryDetailScreenDialogsTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Mark as not visited").performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Remove visit?",
+                resources.getString(R.string.confirm_unvisit_title),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Tap "Remove" to confirm
-        composeTestRule.onAllNodesWithText("Remove", useUnmergedTree = true)[0].performClick()
+        // Tap resources.getString(R.string.confirm_unvisit_action) to confirm
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_action),
+            useUnmergedTree = true,
+        ).performClick()
 
         assertTrue(viewModel.actions.single() is CountryDetailAction.OnMarkAsUnvisited)
     }
@@ -415,19 +441,31 @@ class CountryDetailScreenDialogsTest {
         }
 
         // Open the confirmation dialog
-        composeTestRule.onNodeWithText("Mark as not visited").performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Remove visit?", useUnmergedTree = true)
+            composeTestRule.onAllNodesWithText(
+                resources.getString(R.string.confirm_unvisit_title),
+                useUnmergedTree = true,
+            )
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_title),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
 
-        // Tap "Remove" to confirm
-        composeTestRule.onAllNodesWithText("Remove", useUnmergedTree = true)[0].performClick()
+        // Tap resources.getString(R.string.confirm_unvisit_action) to confirm
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_action),
+            useUnmergedTree = true,
+        ).performClick()
         composeTestRule.waitForIdle()
 
         // Dialog must be dismissed
-        composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_title),
+            useUnmergedTree = true,
+        ).assertDoesNotExist()
     }
 
     /**
@@ -451,22 +489,116 @@ class CountryDetailScreenDialogsTest {
         }
 
         // Open the confirmation dialog
-        composeTestRule.onNodeWithText("Mark as not visited").performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Remove visit?", useUnmergedTree = true)
+            composeTestRule.onAllNodesWithText(
+                resources.getString(R.string.confirm_unvisit_title),
+                useUnmergedTree = true,
+            )
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_title),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
 
         // Tap "Cancel"
         composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
 
         // Dialog must be dismissed
-        composeTestRule.onNodeWithText("Remove visit?", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_title),
+            useUnmergedTree = true,
+        ).assertDoesNotExist()
 
         // Verify markAsUnvisited was NOT called
         assertTrue(viewModel.actions.isEmpty())
+    }
+
+    @Test
+    fun countryDetailScreen_removalConfirmation_doesNotDispatchBeforeConfirm() {
+        val (viewModel, stateFlow) = createState(visitedCountry)
+        setScreenContent(viewModel, stateFlow)
+
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            composeTestRule.onAllNodesWithText(
+                resources.getString(R.string.confirm_unvisit_title),
+                useUnmergedTree = true,
+            )
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        assertTrue(viewModel.actions.isEmpty())
+    }
+
+    @Test
+    fun countryDetailScreen_removalConfirmation_dismissesOnSystemBackWithoutRemoval() {
+        val (viewModel, stateFlow) = createState(visitedCountry)
+        setScreenContent(viewModel, stateFlow)
+
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited)).performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            composeTestRule.onAllNodesWithText(
+                resources.getString(R.string.confirm_unvisit_title),
+                useUnmergedTree = true,
+            )
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        Espresso.pressBack()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(
+            resources.getString(R.string.confirm_unvisit_title),
+            useUnmergedTree = true,
+        ).assertDoesNotExist()
+        assertTrue(viewModel.actions.isEmpty())
+    }
+
+    @Test
+    fun countryDetailScreen_notesDialog_showsCounterAndActions() {
+        val (viewModel, stateFlow) = createState(visitedCountry)
+        setScreenContent(viewModel, stateFlow, height = 360.dp)
+
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Focus the editor (which opens the IME on a device) and edit the draft.
+        composeTestRule.onNode(hasSetTextAction()).performClick()
+        val editedNotes = visitedCountry.notes + " More"
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement(editedNotes)
+        composeTestRule.onNode(hasSetTextAction()).assertIsFocused()
+
+        // The counter and both actions must stay reachable in the constrained viewport.
+        composeTestRule.onNodeWithText("${editedNotes.length} / 500", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    private fun setScreenContent(
+        viewModel: ActionRecorder,
+        stateFlow: MutableStateFlow<CountryDetailState>,
+        height: Dp? = null,
+    ) {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    Box(modifier = height?.let { Modifier.height(it) } ?: Modifier) {
+                        CountryDetailScreen(
+                            state = stateFlow.collectAsState().value,
+                            onAction = { viewModel.onAction(it) },
+                            onNavigateBack = {},
+                        )
+                    }
+                }
+            }
+        }
     }
 
     /**

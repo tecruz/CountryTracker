@@ -7,12 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.LocalWindowSizeClass
@@ -48,6 +50,7 @@ import com.tecruz.countrytracker.core.designsystem.Background
 import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
 import com.tecruz.countrytracker.core.designsystem.Surface
 import com.tecruz.countrytracker.core.designsystem.preview.DevicePreviews
+import com.tecruz.countrytracker.core.designsystem.preview.DeviceThemePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.ExcludeFromGeneratedCoverageReport
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewCountryDetails
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewWrapper
@@ -101,6 +104,14 @@ fun CountryDetailScreen(
     val localizedName = country?.let { localizedCountryName(it.code, it.name) }
     val errorMessage = state.error?.resolve()
 
+    // A restored dialog must not outlive the visited state it was opened for.
+    // Clear it as soon as the country is no longer visited.
+    LaunchedEffect(country?.visited) {
+        if (country?.visited != true) {
+            showUnvisitedConfirmation = false
+        }
+    }
+
     // Resolve resource-backed errors in composition before showing the snackbar.
     LaunchedEffect(errorMessage) {
         if (errorMessage != null) {
@@ -116,6 +127,7 @@ fun CountryDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .semantics { contentDescription = loadingLabel },
             contentAlignment = Alignment.Center,
         ) {
@@ -147,7 +159,8 @@ fun CountryDetailScreen(
     }
 
     Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = modifier,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 title = {
@@ -185,12 +198,12 @@ fun CountryDetailScreen(
         },
     ) { padding ->
         Column(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .background(Background)
                 .verticalScroll(rememberScrollState())
-                .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(cPadding),
         ) {
             // Hero Card
@@ -305,8 +318,8 @@ fun CountryDetailScreen(
         }
     }
 
-    // Unvisited Confirmation Dialog
-    if (showUnvisitedConfirmation) {
+    // Unvisited Confirmation Dialog. Only a currently visited country can be removed.
+    if (showUnvisitedConfirmation && country.visited) {
         UnvisitedConfirmationDialog(
             onConfirm = {
                 onAction(CountryDetailAction.OnMarkAsUnvisited)
@@ -393,7 +406,7 @@ private fun NotesCardEmptyPreview() {
 }
 
 @ExcludeFromGeneratedCoverageReport
-@DevicePreviews
+@DeviceThemePreviews
 @Composable
 private fun NotesDialogPreview() {
     PreviewWrapper {
@@ -406,7 +419,7 @@ private fun NotesDialogPreview() {
 }
 
 @ExcludeFromGeneratedCoverageReport
-@DevicePreviews
+@DeviceThemePreviews
 @Composable
 private fun NotesDialogEmptyPreview() {
     PreviewWrapper {
@@ -419,13 +432,74 @@ private fun NotesDialogEmptyPreview() {
 }
 
 @ExcludeFromGeneratedCoverageReport
-@DevicePreviews
+@DeviceThemePreviews
+@Composable
+private fun NotesDialogOverLimitPreview() {
+    PreviewWrapper {
+        NotesDialog(
+            currentNotes = "A".repeat(501),
+            onDismiss = {},
+            onSave = {},
+        )
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@DeviceThemePreviews
 @Composable
 private fun UnvisitedConfirmationDialogPreview() {
     PreviewWrapper {
         UnvisitedConfirmationDialog(
             onConfirm = {},
             onDismiss = {},
+        )
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@DeviceThemePreviews
+@Composable
+private fun CountryDetailScreenVisitedPreview() {
+    PreviewWrapper {
+        CountryDetailScreen(
+            state = CountryDetailState(
+                country = PreviewCountryDetails.visitedWithNotes,
+                isLoading = false,
+            ),
+            onAction = {},
+            onNavigateBack = {},
+        )
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@DeviceThemePreviews
+@Composable
+private fun CountryDetailScreenUnvisitedPreview() {
+    PreviewWrapper {
+        CountryDetailScreen(
+            state = CountryDetailState(
+                country = PreviewCountryDetails.unvisited,
+                isLoading = false,
+            ),
+            onAction = {},
+            onNavigateBack = {},
+        )
+    }
+}
+
+@ExcludeFromGeneratedCoverageReport
+@Preview(name = "Phone landscape", widthDp = 640, heightDp = 360, showBackground = true)
+@Composable
+private fun CountryDetailScreenShortLandscapePreview() {
+    PreviewWrapper {
+        CountryDetailScreen(
+            state = CountryDetailState(
+                country = PreviewCountryDetails.visitedWithNotes,
+                isLoading = false,
+            ),
+            onAction = {},
+            onNavigateBack = {},
         )
     }
 }

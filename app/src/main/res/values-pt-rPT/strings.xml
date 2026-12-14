@@ -59,8 +59,8 @@
     <string name="mark_as_visited">Marcar como visitado</string>
     <string name="mark_as_not_visited">Marcar como não visitado</string>
     <string name="confirm_unvisit_title">Remover visita?</string>
-    <string name="confirm_unvisit_message">Isto removerá a data da visita, as notas e a avaliação deste país. Esta ação não pode ser anulada.</string>
-    <string name="confirm_unvisit_action">Remover</string>
+    <string name="confirm_unvisit_message">Remover esta visita eliminará permanentemente a data da visita, as suas notas e a avaliação deste país. Esta ação não pode ser anulada.</string>
+    <string name="confirm_unvisit_action">Remover visita</string>
     <string name="visited_status">Visitado</string>
     <string name="your_rating">A sua avaliação</string>
     <string name="rating_not_set">Sem avaliação</string>

@@ -254,7 +254,7 @@ Each feature (Country List, Country Detail) has its own:
 - **Edge-to-Edge Display**: Content renders behind system bars for immersive UI
 - **Process Death Handling**: UI state preserved using `SavedStateHandle` and `rememberSaveable`
 - **Adaptive Layouts**: `WindowSizeClass` provided via `CompositionLocal` for responsive design
-- **Themed Status Bar**: Status bar color matches app theme for visual consistency
+- **Themed System Bars**: Edge-to-edge with automatic light/dark icon contrast over themed backing surfaces
 
 ## Dependency Flow
 
@@ -357,15 +357,17 @@ The app uses modern edge-to-edge rendering where content draws behind system bar
 
 ```kotlin
 // MainActivity.kt
-enableEdgeToEdge(
-    statusBarStyle = SystemBarStyle.dark(PRIMARY_GREEN_ARGB),
-    navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-)
+enableEdgeToEdge()
 ```
 
-Screens handle `WindowInsets` to ensure content doesn't overlap with system bars:
-- `WindowInsets.statusBars` - Applied to top app bars
-- `WindowInsets.navigationBars` - Applied to scrollable content
+With no explicit styles, AndroidX chooses light or dark system bar icons from the system theme, and keeps its older-API navigation bar contrast fallback. The activity reserves the status bar area and lets the themed root `Surface` provide the backing color, so the icons contrast with the actual surface instead of a fixed brand color. The green app bars remain below that area.
+
+Screens handle the remaining `WindowInsets` so content doesn't overlap system bars or the keyboard:
+- `WindowInsets.safeDrawing` - Applied by screen scaffolds for system bars and display cutouts
+- `imePadding()` - Applied at the list scaffold boundary; Scaffold padding is then consumed so it is not added twice
+- `WindowInsets.navigationBars` - Not added a second time inside scrollable content
+
+`android:windowSoftInputMode="adjustResize"` on `MainActivity` supports IME inset delivery on older supported Android versions. Dialog windows own their own keyboard behavior.
 
 ### Process Death Handling
 State is preserved across process death using:
