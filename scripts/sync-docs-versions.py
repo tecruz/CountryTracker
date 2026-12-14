@@ -7,6 +7,7 @@ import argparse
 import re
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -175,9 +176,13 @@ def render_block(name: str, body: str) -> str:
     return f"<!-- versions:{name}:start -->\n{body}\n<!-- versions:{name}:end -->"
 
 
-def sync_document(path: Path, blocks: dict[str, str], versions: dict[str, str]) -> bool:
-    text = path.read_text(encoding="utf-8")
-    updated = text
+def render_document(
+    path: Path,
+    blocks: dict[str, Callable[[dict[str, str]], str]],
+    versions: dict[str, str],
+) -> str:
+    """Return the document content with every version block rendered, without writing."""
+    updated = path.read_text(encoding="utf-8")
     for name, render in blocks.items():
         start = f"<!-- versions:{name}:start -->"
         end = f"<!-- versions:{name}:end -->"
@@ -187,10 +192,7 @@ def sync_document(path: Path, blocks: dict[str, str], versions: dict[str, str]) 
                 f"expected exactly one {start} ... {end} block in {path.relative_to(ROOT)}"
             )
         updated = pattern.sub(lambda _match, n=name, b=render(versions): render_block(n, b), updated)
-    if updated == text:
-        return False
-    path.write_text(updated, encoding="utf-8", newline="\n")
-    return True
+    return updated
 
 
 def main() -> int:
@@ -206,23 +208,28 @@ def main() -> int:
 
     try:
         versions = load_versions()
-        changed = [
-            path for path, blocks in DOCUMENTS.items() if sync_document(path, blocks, versions)
-        ]
+        pending: dict[Path, str] = {}
+        for path, blocks in DOCUMENTS.items():
+            original = path.read_text(encoding="utf-8")
+            rendered = render_document(path, blocks, versions)
+            if rendered != original:
+                pending[path] = rendered
     except (OSError, KeyError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
-    if not changed:
+    if not pending:
         print("Documentation versions are up to date.")
         return 0
 
-    names = ", ".join(str(path.relative_to(ROOT)) for path in changed)
+    names = ", ".join(str(path.relative_to(ROOT)) for path in pending)
     if args.check:
         print(f"Documentation versions are out of date: {names}", file=sys.stderr)
         print("Run: python scripts/sync-docs-versions.py", file=sys.stderr)
         return 1
 
+    for path, content in pending.items():
+        path.write_text(content, encoding="utf-8", newline="\n")
     print(f"Updated documentation versions: {names}")
     return 0
 
