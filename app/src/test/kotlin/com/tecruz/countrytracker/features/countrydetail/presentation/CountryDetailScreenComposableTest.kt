@@ -430,6 +430,107 @@ class CountryDetailScreenComposableTest {
         assertTrue(actions.contains(CountryDetailAction.OnClearNotesSaveState))
     }
 
+    // region Read recovery
+
+    @Test
+    fun `read failure displays retry and back`() {
+        showScreenState(
+            CountryDetailState(
+                country = null,
+                isLoading = false,
+                readStatus = CountryDetailReadStatus.Unavailable,
+            ),
+        )
+
+        composeTestRule.onNodeWithText(string(R.string.error_load_country)).assertExists()
+        composeTestRule.onNodeWithText(string(R.string.action_retry)).assertExists()
+        composeTestRule.onNodeWithText(string(R.string.content_desc_back)).assertExists()
+        composeTestRule.onNodeWithText(string(R.string.error_country_not_found)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `retry dispatches exactly one retry action`() {
+        showScreenState(
+            CountryDetailState(
+                country = null,
+                isLoading = false,
+                readStatus = CountryDetailReadStatus.Unavailable,
+            ),
+        )
+
+        composeTestRule.onNodeWithText(string(R.string.action_retry)).performClick()
+
+        assertEquals(1, actions.count { it is CountryDetailAction.OnRetry })
+    }
+
+    @Test
+    fun `missing country displays back without retry`() {
+        showScreenState(
+            CountryDetailState(
+                country = null,
+                isLoading = false,
+                readStatus = CountryDetailReadStatus.NotFound,
+            ),
+        )
+
+        composeTestRule.onNodeWithText(string(R.string.error_country_not_found)).assertExists()
+        composeTestRule.onNodeWithText(string(R.string.action_retry)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(string(R.string.content_desc_back)).assertExists()
+    }
+
+    @Test
+    fun `successful retry replaces failure with country content`() {
+        showScreenState(
+            CountryDetailState(
+                country = null,
+                isLoading = false,
+                readStatus = CountryDetailReadStatus.Unavailable,
+            ),
+        )
+        composeTestRule.onNodeWithText(string(R.string.error_load_country)).assertExists()
+
+        screenState = CountryDetailState(
+            country = visitedCountry,
+            isLoading = false,
+            readStatus = CountryDetailReadStatus.Ready,
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(string(R.string.error_load_country)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(visitedCountry.region).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h360dp-land")
+    fun `read failure actions remain reachable in short landscape`() {
+        val landscapeWindowSizeClass = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(
+            widthDp = 900f,
+            heightDp = 360f,
+        )
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides landscapeWindowSizeClass) {
+                    Box(modifier = Modifier.height(360.dp)) {
+                        CountryDetailScreen(
+                            state = CountryDetailState(
+                                country = null,
+                                isLoading = false,
+                                readStatus = CountryDetailReadStatus.Unavailable,
+                            ),
+                            onAction = { actions += it },
+                            onNavigateBack = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText(string(R.string.action_retry)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(string(R.string.content_desc_back)).performScrollTo().assertIsDisplayed()
+    }
+
+    // endregion
+
     @Test
     @Config(qualifiers = "w900dp-h360dp-land")
     fun `short landscape keeps app bar hero and removal action reachable`() {

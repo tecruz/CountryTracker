@@ -4,10 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.domain.DataError
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.presentation.UiText
-import com.tecruz.countrytracker.core.presentation.toUiText
 import com.tecruz.countrytracker.core.util.DispatcherProvider
 import com.tecruz.countrytracker.features.countrydetail.domain.GetCountryByCodeUseCase
 import com.tecruz.countrytracker.features.countrydetail.domain.MarkCountryAsUnvisitedUseCase
@@ -16,20 +14,25 @@ import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryNote
 import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryRatingUseCase
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.toUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CountryDetailViewModel(
-    getCountryByCodeUseCase: GetCountryByCodeUseCase,
+    private val getCountryByCodeUseCase: GetCountryByCodeUseCase,
     private val markCountryAsVisitedUseCase: MarkCountryAsVisitedUseCase,
     private val markCountryAsUnvisitedUseCase: MarkCountryAsUnvisitedUseCase,
     private val updateCountryNotesUseCase: UpdateCountryNotesUseCase,
@@ -41,24 +44,46 @@ class CountryDetailViewModel(
     private val countryCode: String = checkNotNull(savedStateHandle["countryCode"])
 
     private val _internalState = MutableStateFlow(InternalState())
+    private val retryGeneration = MutableStateFlow(0)
+
+    /**
+     * Each retry generation starts a new read attempt. `catch` lives inside
+     * `flatMapLatest` so a failure ends only that attempt and Retry still works.
+     */
+    private val countryRead: Flow<CountryRead> = retryGeneration.flatMapLatest {
+        flow<CountryRead> {
+            emit(CountryRead.Loading)
+            getCountryByCodeUseCase(countryCode).collect { country ->
+                emit(CountryRead.Ready(country))
+            }
+        }.catch { failure ->
+            if (failure is CancellationException || failure is Error) throw failure
+            emit(CountryRead.Unavailable)
+        }
+    }
 
     val state: StateFlow<CountryDetailState> = combine(
-        getCountryByCodeUseCase(countryCode),
+        countryRead,
         _internalState,
-    ) { country, internal ->
+    ) { read, internal ->
+        val country = (read as? CountryRead.Ready)?.country
+        val readStatus = when (read) {
+            CountryRead.Loading -> CountryDetailReadStatus.Loading
+            CountryRead.Unavailable -> CountryDetailReadStatus.Unavailable
+            is CountryRead.Ready -> if (country == null) {
+                CountryDetailReadStatus.NotFound
+            } else {
+                CountryDetailReadStatus.Ready
+            }
+        }
         CountryDetailState(
             country = country?.toUi(),
-            isLoading = internal.isLoading,
+            isLoading = readStatus == CountryDetailReadStatus.Loading,
             isSaving = internal.pendingWrites > 0,
-            error = internal.error ?: if (country == null && !internal.isLoading) {
-                DataError.Local.NOT_FOUND.toUiText()
-            } else {
-                null
-            },
+            error = internal.error,
             notesSaveState = internal.notesSaveState,
+            readStatus = readStatus,
         )
-    }.onStart {
-        _internalState.update { it.copy(isLoading = false) } // Initially false since flow will emit
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -135,6 +160,7 @@ class CountryDetailViewModel(
             is CountryDetailAction.OnClearError -> _internalState.update { it.copy(error = null) }
             is CountryDetailAction.OnClearNotesSaveState ->
                 _internalState.update { it.copy(notesSaveState = NotesSaveState.Idle) }
+            is CountryDetailAction.OnRetry -> retryGeneration.update { it + 1 }
         }
     }
 
@@ -201,6 +227,12 @@ class CountryDetailViewModel(
         }
     }
 
+    private sealed interface CountryRead {
+        data object Loading : CountryRead
+        data class Ready(val country: Country?) : CountryRead
+        data object Unavailable : CountryRead
+    }
+
     private sealed interface WriteRequest {
         val code: String
 
@@ -216,7 +248,6 @@ class CountryDetailViewModel(
     }
 
     private data class InternalState(
-        val isLoading: Boolean = false,
         val pendingWrites: Int = 0,
         val error: UiText? = null,
         val notesSaveState: NotesSaveState = NotesSaveState.Idle,

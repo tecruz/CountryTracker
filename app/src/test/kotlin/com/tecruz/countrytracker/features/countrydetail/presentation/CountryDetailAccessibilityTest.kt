@@ -273,6 +273,53 @@ class CountryDetailAccessibilityTest {
             .assertExists()
     }
 
+    @Test
+    @Config(qualifiers = "pt-rPT")
+    fun `Portuguese read failure exposes localized retry and back`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides compactWindow) {
+                    CountryDetailScreen(
+                        state = CountryDetailState(
+                            country = null,
+                            isLoading = false,
+                            readStatus = CountryDetailReadStatus.Unavailable,
+                        ),
+                        onAction = {},
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Não foi possível carregar os detalhes do país").assertExists()
+        composeTestRule.onNodeWithText("Tentar novamente").assertExists()
+        composeTestRule.onNodeWithText("Voltar").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rPT")
+    fun `missing country uses distinct localized text`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides compactWindow) {
+                    CountryDetailScreen(
+                        state = CountryDetailState(
+                            country = null,
+                            isLoading = false,
+                            readStatus = CountryDetailReadStatus.NotFound,
+                        ),
+                        onAction = {},
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("País não encontrado").assertExists()
+        composeTestRule.onNodeWithText("Tentar novamente").assertDoesNotExist()
+    }
+
     private fun showDetail(
         country: CountryDetailUi,
         locale: Locale = Locale.ENGLISH,

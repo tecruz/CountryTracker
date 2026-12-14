@@ -117,6 +117,7 @@ import com.tecruz.countrytracker.core.designsystem.preview.PreviewWrapper
 import com.tecruz.countrytracker.core.designsystem.preview.previewRegions
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.UiText
+import com.tecruz.countrytracker.core.presentation.components.ReadFailureNotice
 import com.tecruz.countrytracker.core.presentation.resolve
 import com.tecruz.countrytracker.core.util.contentPadding
 import com.tecruz.countrytracker.core.util.gridColumns
@@ -125,7 +126,6 @@ import com.tecruz.countrytracker.core.util.itemSpacing
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.FilterChips
 import com.tecruz.countrytracker.features.countrylist.presentation.components.MapCountryList
-import com.tecruz.countrytracker.features.countrylist.presentation.components.ReadFailureNotice
 import com.tecruz.countrytracker.features.countrylist.presentation.components.SearchBar
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapCanvas
