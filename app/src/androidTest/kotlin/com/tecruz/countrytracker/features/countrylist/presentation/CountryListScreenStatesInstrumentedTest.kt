@@ -6,12 +6,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
@@ -81,41 +86,74 @@ class CountryListScreenStatesInstrumentedTest {
 
     @Test
     fun compactState_rendersSingleColumnList() {
-        setScreen(CountryListState(isLoading = false, countries = countries, totalCount = 195))
+        setScreen(
+            CountryListState(
+                isLoading = false,
+                countries = countries,
+                allCountries = countries,
+                totalCount = 195,
+            ),
+        )
 
-        composeTestRule.onNodeWithText("Brazil").assertIsDisplayed()
-        composeTestRule.onNodeWithText("France").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("country_item_BR").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("country_item_FR").assertIsDisplayed()
     }
 
     @Test
     fun mediumState_rendersMultiColumnGrid() {
         setScreen(
-            state = CountryListState(isLoading = false, countries = countries, totalCount = 195),
+            state = CountryListState(
+                isLoading = false,
+                countries = countries,
+                allCountries = countries,
+                totalCount = 195,
+            ),
             windowSizeClass = mediumWindowSizeClass,
         )
 
-        composeTestRule.onNodeWithText("Brazil").assertIsDisplayed()
-        composeTestRule.onNodeWithText("France").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("country_item_BR").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("country_item_FR").assertIsDisplayed()
     }
 
     @Test
     fun mapTab_rendersStatisticsAndMap() {
-        setScreen(CountryListState(isLoading = false, countries = countries, totalCount = 195, visitedCount = 1))
+        setScreen(
+            CountryListState(
+                isLoading = false,
+                countries = countries,
+                allCountries = countries,
+                totalCount = 195,
+                visitedCount = 1,
+            ),
+        )
 
         composeTestRule.onNodeWithText("Map").performClick()
 
-        composeTestRule.onNodeWithText("VISITED", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("TOTAL", substring = true).assertIsDisplayed()
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        // On a compact screen the map, legend and country toggle push the
+        // statistics below the fold, so scroll each item into view first.
+        composeTestRule.onNodeWithContentDescription(
+            resources.getQuantityString(R.plurals.visited_country_count, 1, 1),
+        ).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            resources.getQuantityString(R.plurals.total_country_count, 195, 195),
+        ).performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun countriesTab_isDefaultAndSelectable() {
-        setScreen(CountryListState(isLoading = false, countries = countries))
+        setScreen(
+            CountryListState(
+                isLoading = false,
+                countries = countries,
+                allCountries = countries,
+            ),
+        )
 
         composeTestRule.onNodeWithText("Map").performClick()
         composeTestRule.onNodeWithText("Countries").performClick()
 
-        composeTestRule.onNodeWithText("Brazil").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("country_item_BR").assertIsDisplayed()
     }
 
     @Test

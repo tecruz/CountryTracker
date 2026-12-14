@@ -24,17 +24,6 @@ class CountryTrackerE2ETest {
     fun setup() {
     }
 
-    /**
-     * Asserts a statistics label is visible, scrolling the map tab first.
-     * On smaller/older emulator screens the stats card can start below the
-     * fold, so checking only for node existence is not enough.
-     */
-    private fun assertStatLabelDisplayed(label: String) {
-        composeTestRule.onNodeWithText(label, substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-    }
-
     @Test
     fun completeUserJourney_browseCountries_markAsVisited_verifyChanges() {
         // Wait for the app to load
@@ -57,12 +46,14 @@ class CountryTrackerE2ETest {
 
         // Wait for Map tab to load
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithText("VISITED", substring = true)
+            composeTestRule.onAllNodesWithContentDescription("complete", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        assertStatLabelDisplayed("VISITED")
-        assertStatLabelDisplayed("TOTAL")
+        composeTestRule.onNodeWithContentDescription("complete", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("countries total", substring = true)
+            .performScrollTo().assertIsDisplayed()
 
         // Step 4: Switch to Countries tab
         composeTestRule.onNodeWithText("Countries").performClick()
@@ -79,12 +70,12 @@ class CountryTrackerE2ETest {
 
         // Wait for search results to appear
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_Brazil")
+            composeTestRule.onAllNodesWithTag("country_item_BR")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Step 5: Click on Brazil to open detail screen
-        composeTestRule.onNodeWithTag("country_item_Brazil").performClick()
+        composeTestRule.onNodeWithTag("country_item_BR").performClick()
 
         // Step 6: Verify detail screen is displayed
         composeTestRule.waitUntil(timeoutMillis = 10000) {
@@ -145,11 +136,11 @@ class CountryTrackerE2ETest {
 
         // Step 12: Verify Brazil shows in the list
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_Brazil")
+            composeTestRule.onAllNodesWithTag("country_item_BR")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeTestRule.onNodeWithTag("country_item_Brazil").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("country_item_BR").assertIsDisplayed()
 
         // Step 13: Switch to Map tab and verify statistics updated
         // Note: Canvas-based map coloring cannot be verified via UI tests
@@ -157,13 +148,15 @@ class CountryTrackerE2ETest {
 
         // Wait for map tab to load
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithText("VISITED", substring = true)
+            composeTestRule.onAllNodesWithContentDescription("complete", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Step 14: Verify statistics are displayed
-        assertStatLabelDisplayed("VISITED")
-        assertStatLabelDisplayed("TOTAL")
+        composeTestRule.onNodeWithContentDescription("complete", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("countries total", substring = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -221,15 +214,15 @@ class CountryTrackerE2ETest {
 
         // Step 3: Wait for search results
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_Japan")
+            composeTestRule.onAllNodesWithTag("country_item_JP")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Step 4: Verify Japan is displayed
-        composeTestRule.onNodeWithTag("country_item_Japan").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed()
 
         // Step 5: Click on Japan
-        composeTestRule.onNodeWithTag("country_item_Japan").performClick()
+        composeTestRule.onNodeWithTag("country_item_JP").performClick()
 
         // Step 6: Verify detail screen opens
         composeTestRule.waitUntil(timeoutMillis = 10000) {
@@ -263,12 +256,12 @@ class CountryTrackerE2ETest {
 
         // Step 3: Wait for search results
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_Canada")
+            composeTestRule.onAllNodesWithTag("country_item_CA")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Step 4: Click on Canada
-        composeTestRule.onNodeWithTag("country_item_Canada").performClick()
+        composeTestRule.onNodeWithTag("country_item_CA").performClick()
 
         // Step 5: Wait for detail screen
         composeTestRule.waitUntil(timeoutMillis = 10000) {
@@ -321,7 +314,7 @@ class CountryTrackerE2ETest {
         }
 
         // Step 10: Open Canada again to verify changes persisted
-        composeTestRule.onNodeWithTag("country_item_Canada").performClick()
+        composeTestRule.onNodeWithTag("country_item_CA").performClick()
 
         // Step 11: Verify it's still marked as visited
         composeTestRule.waitUntil(timeoutMillis = 10000) {
@@ -345,13 +338,15 @@ class CountryTrackerE2ETest {
 
         // Wait for map tab to load
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithText("VISITED", substring = true)
+            composeTestRule.onAllNodesWithContentDescription("complete", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Step 14: Verify statistics are displayed
-        assertStatLabelDisplayed("VISITED")
-        assertStatLabelDisplayed("TOTAL")
+        composeTestRule.onNodeWithContentDescription("complete", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("countries total", substring = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -376,12 +371,12 @@ class CountryTrackerE2ETest {
             .performTextInput("Australia")
 
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_Australia")
+            composeTestRule.onAllNodesWithTag("country_item_AU")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Step 3: Click on Australia
-        composeTestRule.onNodeWithTag("country_item_Australia").performClick()
+        composeTestRule.onNodeWithTag("country_item_AU").performClick()
 
         // Step 4: Wait for detail screen
         composeTestRule.waitUntil(timeoutMillis = 10000) {
@@ -426,13 +421,15 @@ class CountryTrackerE2ETest {
 
         // Wait for map tab to load
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithText("VISITED", substring = true)
+            composeTestRule.onAllNodesWithContentDescription("complete", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Step 8: Verify statistics are displayed
-        assertStatLabelDisplayed("VISITED")
-        assertStatLabelDisplayed("TOTAL")
+        composeTestRule.onNodeWithContentDescription("complete", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("countries total", substring = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     /**

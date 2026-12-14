@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -31,6 +32,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.HeroCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesDialog
@@ -55,7 +57,6 @@ class CountryDetailScreenTest {
         region = "North America",
         visited = true,
         visitedDate = 1704067200000L,
-        visitedDateFormatted = "January 01, 2024",
         notes = "Amazing trip to NYC!",
         rating = 4,
         flagEmoji = "\uD83C\uDDFA\uD83C\uDDF8",
@@ -250,7 +251,7 @@ class CountryDetailScreenTest {
         }
 
         // Should have 5 star buttons
-        composeTestRule.onNodeWithContentDescription("Rate 1 stars").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Rate 1 star").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Rate 2 stars").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Rate 3 stars").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Rate 4 stars").assertIsDisplayed()
@@ -622,6 +623,9 @@ class CountryDetailScreenTest {
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+        // The field has a label, so Material shows the placeholder only while
+        // the empty field is focused.
+        composeTestRule.onNode(hasSetTextAction()).performClick()
         composeTestRule.onNodeWithText(
             "Write your memories here\u2026",
             useUnmergedTree = true,
@@ -651,7 +655,16 @@ class CountryDetailScreenTest {
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("501 / 500", useUnmergedTree = true).assertIsDisplayed()
+        // Over the limit the supporting text becomes the error message; the
+        // character count moves to its content description.
+        composeTestRule.onNodeWithText(
+            "Notes cannot exceed 500 characters",
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            "501 of 500 characters used",
+            useUnmergedTree = true,
+        ).assertExists()
         composeTestRule.onNode(hasText("Save") and hasClickAction()).assertIsNotEnabled()
     }
 
@@ -748,7 +761,7 @@ class CountryDetailScreenTest {
         }
 
         composeTestRule.onNodeWithText("Your Rating").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 1 stars").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Rate 1 star").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Rate 5 stars").assertIsDisplayed()
     }
 
@@ -772,6 +785,12 @@ class CountryDetailScreenTest {
         }
 
         composeTestRule.onNodeWithText("Visited", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("January 01, 2024").assertIsDisplayed()
+        composeTestRule.onNodeWithText(expectedVisitDate()).assertIsDisplayed()
+    }
+
+    private fun expectedVisitDate(): String {
+        val locale = InstrumentationRegistry.getInstrumentation()
+            .targetContext.resources.configuration.locales[0]
+        return CountryLocalization.formatDate(requireNotNull(testCountry.visitedDate), locale)
     }
 }

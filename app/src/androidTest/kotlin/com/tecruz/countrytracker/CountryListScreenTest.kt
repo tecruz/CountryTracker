@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.FilterChips
 import com.tecruz.countrytracker.features.countrylist.presentation.components.SearchBar
@@ -50,9 +51,9 @@ class CountryListScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("10").assertIsDisplayed()
-        composeTestRule.onNodeWithText("50").assertIsDisplayed()
-        composeTestRule.onNodeWithText("20%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("10 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("50 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
     }
 
     @Test
@@ -68,19 +69,19 @@ class CountryListScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Search")
+        composeTestRule.onNodeWithContentDescription("Search countries")
             .assertIsDisplayed()
     }
 
     @Test
     fun filterChips_displayAllRegions() {
-        val regions = listOf("Europe", "Asia")
+        val regions = listOf(Region.EUROPE, Region.ASIA)
 
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
                     allRegions = regions,
-                    selectedRegion = "All",
+                    selectedRegion = Region.ALL,
                     showOnlyVisited = false,
                     onToggleVisited = {},
                     onRegionSelect = {},
@@ -100,7 +101,7 @@ class CountryListScreenTest {
             CountryTrackerTheme {
                 FilterChips(
                     allRegions = emptyList(),
-                    selectedRegion = "All",
+                    selectedRegion = Region.ALL,
                     showOnlyVisited = showOnlyVisited,
                     onToggleVisited = { showOnlyVisited = !showOnlyVisited },
                     onRegionSelect = {},
@@ -123,8 +124,8 @@ class CountryListScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").assertIsDisplayed()
-        composeTestRule.onNodeWithText("North America").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("United States", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("North America", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -138,8 +139,8 @@ class CountryListScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("France").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("France", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -155,18 +156,18 @@ class CountryListScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").performClick()
+        composeTestRule.onNodeWithContentDescription("United States", substring = true).performClick()
         assert(clicked)
     }
 
     @Test
     fun filterChips_regionSelectionWorks() {
-        var selectedRegion = "All"
+        var selectedRegion = Region.ALL
 
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe", "Asia"),
+                    allRegions = listOf(Region.EUROPE, Region.ASIA),
                     selectedRegion = selectedRegion,
                     showOnlyVisited = false,
                     onToggleVisited = {},
@@ -176,6 +177,6 @@ class CountryListScreenTest {
         }
 
         composeTestRule.onNodeWithText("Europe").performClick()
-        assert(selectedRegion == "Europe")
+        assert(selectedRegion == Region.EUROPE)
     }
 }

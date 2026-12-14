@@ -1,5 +1,6 @@
 package com.tecruz.countrytracker.features.countrylist.presentation
 
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -7,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.FilterChips
 import com.tecruz.countrytracker.features.countrylist.presentation.components.SearchBar
@@ -63,9 +65,9 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("25").assertIsDisplayed()
-        composeTestRule.onNodeWithText("100").assertIsDisplayed()
-        composeTestRule.onNodeWithText("25%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("25 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("100 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("25% complete").assertIsDisplayed()
     }
 
     @Test
@@ -76,7 +78,7 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("0%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("0% complete").assertIsDisplayed()
     }
 
     // --- StatItem tests ---
@@ -86,7 +88,7 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 StatItem(
-                    icon = androidx.compose.material.icons.Icons.Default.Flag,
+                    icon = Icons.Default.Flag,
                     value = "42",
                     label = "Visited",
                     iconTint = androidx.compose.ui.graphics.Color.Green,
@@ -94,8 +96,7 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("42").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Visited 42").assertIsDisplayed()
     }
 
     // --- SearchBar tests ---
@@ -152,8 +153,8 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe"),
-                    selectedRegion = "All",
+                    allRegions = listOf(Region.EUROPE),
+                    selectedRegion = Region.ALL,
                     showOnlyVisited = true,
                     onToggleVisited = {},
                     onRegionSelect = {},
@@ -169,8 +170,8 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe", "Asia"),
-                    selectedRegion = "Europe",
+                    allRegions = listOf(Region.EUROPE, Region.ASIA),
+                    selectedRegion = Region.EUROPE,
                     showOnlyVisited = false,
                     onToggleVisited = {},
                     onRegionSelect = {},
@@ -183,12 +184,12 @@ class CountryListScreenComposableTest {
 
     @Test
     fun `filterChips region selection triggers callback`() {
-        var selectedRegion = "All"
+        var selectedRegion = Region.ALL
 
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe", "Asia"),
+                    allRegions = listOf(Region.EUROPE, Region.ASIA),
                     selectedRegion = selectedRegion,
                     showOnlyVisited = false,
                     onToggleVisited = {},
@@ -198,17 +199,17 @@ class CountryListScreenComposableTest {
         }
 
         composeTestRule.onNodeWithText("Asia").performClick()
-        assertEquals("Asia", selectedRegion)
+        assertEquals(Region.ASIA, selectedRegion)
     }
 
     @Test
     fun `filterChips all chip selection triggers callback`() {
-        var selectedRegion = "Europe"
+        var selectedRegion = Region.EUROPE
 
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe"),
+                    allRegions = listOf(Region.EUROPE),
                     selectedRegion = selectedRegion,
                     showOnlyVisited = false,
                     onToggleVisited = {},
@@ -218,13 +219,13 @@ class CountryListScreenComposableTest {
         }
 
         composeTestRule.onNodeWithText("All").performClick()
-        assertEquals("All", selectedRegion)
+        assertEquals(Region.ALL, selectedRegion)
     }
 
     // --- CountryListItem tests ---
 
     @Test
-    fun `countryListItem shows unvisited country without check icon`() {
+    fun `countryListItem shows unvisited country without visited state`() {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 CountryListItem(
@@ -234,9 +235,11 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").assertIsDisplayed()
-        composeTestRule.onNodeWithText("North America").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("United States", substring = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Not visited", substring = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -250,8 +253,8 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("France").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("France", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -267,12 +270,12 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").performClick()
+        composeTestRule.onNodeWithContentDescription("United States", substring = true).performClick()
         assertTrue(clicked)
     }
 
     @Test
-    fun `countryListItem displays flag emoji`() {
+    fun `countryListItem exposes the flag as decorative content`() {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 CountryListItem(
@@ -282,7 +285,8 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("\uD83C\uDDFA\uD83C\uDDF8").assertIsDisplayed()
+        // The flag emoji is not a separate accessibility node.
+        composeTestRule.onNodeWithText("\uD83C\uDDFA\uD83C\uDDF8").assertDoesNotExist()
     }
 
     @Test
@@ -290,8 +294,8 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe"),
-                    selectedRegion = "All",
+                    allRegions = listOf(Region.EUROPE),
+                    selectedRegion = Region.ALL,
                     showOnlyVisited = false,
                     onToggleVisited = {},
                     onRegionSelect = {},
@@ -309,8 +313,8 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe"),
-                    selectedRegion = "All",
+                    allRegions = listOf(Region.EUROPE),
+                    selectedRegion = Region.ALL,
                     showOnlyVisited = false,
                     onToggleVisited = { toggleVisitedCalled = true },
                     onRegionSelect = {},
@@ -327,8 +331,8 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe", "Asia"),
-                    selectedRegion = "All",
+                    allRegions = listOf(Region.EUROPE, Region.ASIA),
+                    selectedRegion = Region.ALL,
                     showOnlyVisited = false,
                     onToggleVisited = {},
                     onRegionSelect = {},
@@ -344,8 +348,8 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe", "Asia"),
-                    selectedRegion = "Europe",
+                    allRegions = listOf(Region.EUROPE, Region.ASIA),
+                    selectedRegion = Region.EUROPE,
                     showOnlyVisited = false,
                     onToggleVisited = {},
                     onRegionSelect = {},
@@ -361,8 +365,13 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe", "Asia", "Africa", "Americas"),
-                    selectedRegion = "All",
+                    allRegions = listOf(
+                        Region.EUROPE,
+                        Region.ASIA,
+                        Region.AFRICA,
+                        Region.SOUTH_AMERICA,
+                    ),
+                    selectedRegion = Region.ALL,
                     showOnlyVisited = false,
                     onToggleVisited = {},
                     onRegionSelect = {},
@@ -374,7 +383,7 @@ class CountryListScreenComposableTest {
         composeTestRule.onNodeWithText("Europe").assertIsDisplayed()
         composeTestRule.onNodeWithText("Asia").assertIsDisplayed()
         composeTestRule.onNodeWithText("Africa").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Americas").assertIsDisplayed()
+        composeTestRule.onNodeWithText("South America").assertIsDisplayed()
     }
 
     @Test
@@ -382,8 +391,8 @@ class CountryListScreenComposableTest {
         composeTestRule.setContent {
             CountryTrackerTheme {
                 FilterChips(
-                    allRegions = listOf("Europe"),
-                    selectedRegion = "Europe",
+                    allRegions = listOf(Region.EUROPE),
+                    selectedRegion = Region.EUROPE,
                     showOnlyVisited = false,
                     onToggleVisited = {},
                     onRegionSelect = {},
@@ -416,13 +425,13 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("999").assertIsDisplayed()
-        composeTestRule.onNodeWithText("1000").assertIsDisplayed()
-        composeTestRule.onNodeWithText("99%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("999 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("1000 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("99% complete").assertIsDisplayed()
     }
 
     @Test
-    fun `countryListItem with very long name truncates correctly`() {
+    fun `countryListItem with very long name renders it fully`() {
         val longNameCountry = CountryListItemModel(
             code = "XX",
             name = "Very Long Country Name That Should Be Truncated",
@@ -440,6 +449,9 @@ class CountryListScreenComposableTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Very Long Country Name That Should Be Truncated").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            "Very Long Country Name That Should Be Truncated",
+            substring = true,
+        ).assertIsDisplayed()
     }
 }

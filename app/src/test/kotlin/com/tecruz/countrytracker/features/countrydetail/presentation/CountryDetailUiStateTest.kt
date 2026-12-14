@@ -22,7 +22,6 @@ class CountryDetailUiStateTest {
         region = "South America",
         visited = true,
         visitedDate = 1704067200000L,
-        visitedDateFormatted = "January 01, 2024",
         notes = "Trip",
         rating = 5,
         flagEmoji = "\uD83C\uDDE7\uD83C\uDDF7",

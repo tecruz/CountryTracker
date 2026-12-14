@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.domain.Result
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrylist.domain.GetAllCountriesUseCase
 import com.tecruz.countrytracker.features.countrylist.domain.GetAllRegionsUseCase
@@ -18,10 +19,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -55,7 +54,7 @@ class CountryListRecoveryTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        every { getAllCountriesUseCase(any(), any(), any()) } returns flowOf(countries)
+        every { getAllCountriesUseCase.getAllCountries() } returns flowOf(countries)
         every { getCountryStatisticsUseCase() } returns flowOf(CountryStatistics(1, 2, 50))
         every { getAllRegionsUseCase() } returns flowOf(listOf("Europe", "North America"))
         every { getVisitedCountryCodesUseCase() } returns flowOf(setOf("FR"))
@@ -69,7 +68,7 @@ class CountryListRecoveryTest {
 
     @Test
     fun `an empty country list is a successful empty result`() = runTest(testDispatcher) {
-        every { getAllCountriesUseCase(any(), any(), any()) } returns flowOf(emptyList())
+        every { getAllCountriesUseCase.getAllCountries() } returns flowOf(emptyList())
         val viewModel = viewModel()
 
         val state = viewModel.state.first { !it.isLoading }
@@ -82,13 +81,13 @@ class CountryListRecoveryTest {
     @Test
     fun `retry recovers a failed country read and keeps filters`() = runTest(testDispatcher) {
         var attempts = 0
-        every { getAllCountriesUseCase("fra", "Europe", true) } answers {
+        every { getAllCountriesUseCase.getAllCountries() } answers {
             flow {
                 attempts += 1
                 if (attempts == 1) {
                     error("database")
                 }
-                emit(listOf(france))
+                emit(countries)
             }
         }
         val savedStateHandle = SavedStateHandle(
@@ -102,7 +101,7 @@ class CountryListRecoveryTest {
 
         val failed = viewModel.state.first { it.countriesStatus == DataReadStatus.Unavailable }
         assertEquals("fra", failed.searchQuery)
-        assertEquals("Europe", failed.selectedRegion)
+        assertEquals(Region.EUROPE, failed.selectedRegion)
         assertTrue(failed.showOnlyVisited)
         assertEquals(UiText.StringResource(R.string.error_load_countries), failed.error)
 
@@ -114,16 +113,15 @@ class CountryListRecoveryTest {
         assertEquals(listOf(france), recovered.countries)
         assertNull(recovered.error)
         assertEquals("fra", recovered.searchQuery)
-        assertEquals("Europe", recovered.selectedRegion)
+        assertEquals(Region.EUROPE, recovered.selectedRegion)
         assertTrue(recovered.showOnlyVisited)
         assertEquals("fra", savedStateHandle.get<String>("search_query"))
-        assertEquals("Europe", savedStateHandle.get<String>("selected_region"))
+        assertEquals("europe", savedStateHandle.get<String>("selected_region"))
         assertEquals(true, savedStateHandle.get<Boolean>("show_only_visited"))
     }
 
     @Test
     fun `filters saved before process death are restored into the next read`() = runTest(testDispatcher) {
-        every { getAllCountriesUseCase("fra", "Europe", true) } returns flowOf(listOf(france))
         val savedStateHandle = SavedStateHandle(
             mapOf(
                 "search_query" to "fra",
@@ -136,35 +134,52 @@ class CountryListRecoveryTest {
         val state = viewModel.state.first { !it.isLoading }
 
         assertEquals("fra", state.searchQuery)
-        assertEquals("Europe", state.selectedRegion)
+        assertEquals(Region.EUROPE, state.selectedRegion)
         assertTrue(state.showOnlyVisited)
         assertEquals(listOf(france), state.countries)
-        verify { getAllCountriesUseCase("fra", "Europe", true) }
+        verify { getAllCountriesUseCase.getAllCountries() }
     }
 
     @Test
-    fun `a new region cancels the in-flight country load`() = runTest(testDispatcher) {
-        val europeStarted = CompletableDeferred<Unit>()
-        val europeCancelled = CompletableDeferred<Unit>()
-        every { getAllCountriesUseCase("", "Europe", false) } returns flow {
-            europeStarted.complete(Unit)
-            try {
-                awaitCancellation()
-            } finally {
-                europeCancelled.complete(Unit)
-            }
+    fun `filters saved in Portuguese restore after switching to English`() = runTest(testDispatcher) {
+        val savedStateHandle = SavedStateHandle(
+            mapOf(
+                "search_query" to "japao",
+                "selected_region" to "europe",
+                "show_only_visited" to true,
+            ),
+        )
+
+        // The first process runs in Portuguese; the next process starts in
+        // English with the same saved state.
+        val portuguese = viewModel(savedStateHandle)
+        val first = portuguese.state.first { !it.isLoading }
+        val english = viewModel(savedStateHandle)
+        val restored = english.state.first { !it.isLoading }
+
+        listOf(first, restored).forEach { state ->
+            assertEquals("japao", state.searchQuery)
+            assertEquals(Region.EUROPE, state.selectedRegion)
+            assertTrue(state.showOnlyVisited)
+            assertEquals(listOf(france), state.countries)
         }
+        assertEquals("europe", savedStateHandle.get<String>("selected_region"))
+        assertEquals(true, savedStateHandle.get<Boolean>("show_only_visited"))
+    }
+
+    @Test
+    fun `changing region filters the single snapshot without another country read`() = runTest(testDispatcher) {
         val viewModel = viewModel()
-        viewModel.state.first { !it.isLoading }
 
-        viewModel.onAction(CountryListAction.OnRegionSelect("Europe"))
-        europeStarted.await()
-        viewModel.onAction(CountryListAction.OnRegionSelect("Asia"))
-        europeCancelled.await()
+        viewModel.onAction(CountryListAction.OnRegionSelect(Region.EUROPE))
+        val europe = viewModel.state.first { it.selectedRegion == Region.EUROPE }
+        assertEquals(listOf(france), europe.countries)
 
-        val state = viewModel.state.first { it.selectedRegion == "Asia" && it.countriesStatus == DataReadStatus.Ready }
-        assertEquals("Asia", state.selectedRegion)
-        assertEquals(countries, state.countries)
+        viewModel.onAction(CountryListAction.OnRegionSelect(Region.ASIA))
+        val asia = viewModel.state.first { it.selectedRegion == Region.ASIA }
+
+        assertTrue(asia.countries.isEmpty())
+        verify(exactly = 1) { getAllCountriesUseCase.getAllCountries() }
     }
 
     @Test

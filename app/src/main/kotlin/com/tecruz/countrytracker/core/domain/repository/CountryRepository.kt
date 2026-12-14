@@ -16,6 +16,9 @@ interface CountryRepository {
 
     fun getVisitedCountryCodes(): Flow<List<String>>
 
+    /** Every country, unfiltered. Callers derive search, region, and visit filters. */
+    fun getAllCountries(): Flow<List<Country>>
+
     fun getFilteredCountries(query: String, region: String, showOnlyVisited: Boolean): Flow<List<Country>>
 
     suspend fun getCountryByCode(code: String): Country?

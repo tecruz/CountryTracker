@@ -3,6 +3,7 @@ package com.tecruz.countrytracker.features.countrydetail.presentation
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.domain.DataError
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.presentation.UiText
@@ -115,7 +116,14 @@ class CountryDetailViewModel(
                 updateCountryNotesUseCase(country, notes)
             } catch (e: IllegalArgumentException) {
                 android.util.Log.e("CountryDetailVM", "Invalid notes", e)
-                _internalState.update { it.copy(error = UiText.DynamicString(e.message ?: "Invalid notes")) }
+                _internalState.update {
+                    it.copy(
+                        error = UiText.StringResource(
+                            R.string.error_notes_too_long,
+                            arrayOf(Country.MAX_NOTES_LENGTH),
+                        ),
+                    )
+                }
             } catch (e: Exception) {
                 android.util.Log.e("CountryDetailVM", "Failed to update notes", e)
                 _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
@@ -133,7 +141,14 @@ class CountryDetailViewModel(
                 updateCountryRatingUseCase(country, rating)
             } catch (e: IllegalArgumentException) {
                 android.util.Log.e("CountryDetailVM", "Invalid rating", e)
-                _internalState.update { it.copy(error = UiText.DynamicString(e.message ?: "Invalid rating")) }
+                _internalState.update {
+                    it.copy(
+                        error = UiText.StringResource(
+                            R.string.error_invalid_rating,
+                            arrayOf(Country.MIN_RATING, Country.MAX_RATING),
+                        ),
+                    )
+                }
             } catch (e: Exception) {
                 android.util.Log.e("CountryDetailVM", "Failed to update rating", e)
                 _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }

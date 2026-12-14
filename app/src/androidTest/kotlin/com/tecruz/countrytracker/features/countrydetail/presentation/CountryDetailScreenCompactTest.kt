@@ -10,10 +10,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.HeroCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.RatingCard
@@ -42,7 +44,6 @@ class CountryDetailScreenCompactTest {
         region = "North America",
         visited = true,
         visitedDate = 1704067200000L,
-        visitedDateFormatted = "January 01, 2024",
         notes = "Amazing trip to NYC!",
         rating = 4,
         flagEmoji = "\uD83C\uDDFA\uD83C\uDDF8",
@@ -80,7 +81,7 @@ class CountryDetailScreenCompactTest {
         }
 
         composeTestRule.onNodeWithText("Your Rating").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 1 stars").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Rate 1 star").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Rate 5 stars").assertIsDisplayed()
     }
 
@@ -120,6 +121,10 @@ class CountryDetailScreenCompactTest {
         }
 
         composeTestRule.onNodeWithText("Visited", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("January 01, 2024").assertIsDisplayed()
+        val locale = InstrumentationRegistry.getInstrumentation()
+            .targetContext.resources.configuration.locales[0]
+        composeTestRule.onNodeWithText(
+            CountryLocalization.formatDate(requireNotNull(testCountry.visitedDate), locale),
+        ).assertIsDisplayed()
     }
 }

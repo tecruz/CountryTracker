@@ -10,6 +10,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -36,11 +39,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.Map
@@ -58,12 +64,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,7 +81,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -82,6 +94,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.Background
+import com.tecruz.countrytracker.core.designsystem.LandColor
+import com.tecruz.countrytracker.core.designsystem.MapVisitedLight
 import com.tecruz.countrytracker.core.designsystem.OnSurface
 import com.tecruz.countrytracker.core.designsystem.OnSurfaceVariant
 import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
@@ -91,6 +105,7 @@ import com.tecruz.countrytracker.core.designsystem.preview.DevicePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.ExcludeFromGeneratedCoverageReport
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewCountryListItems
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewWrapper
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.presentation.resolve
 import com.tecruz.countrytracker.core.util.contentPadding
@@ -99,6 +114,7 @@ import com.tecruz.countrytracker.core.util.horizontalPadding
 import com.tecruz.countrytracker.core.util.itemSpacing
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.FilterChips
+import com.tecruz.countrytracker.features.countrylist.presentation.components.MapCountryList
 import com.tecruz.countrytracker.features.countrylist.presentation.components.ReadFailureNotice
 import com.tecruz.countrytracker.features.countrylist.presentation.components.SearchBar
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
@@ -305,7 +321,8 @@ fun CountryListScreen(
                                     } else {
                                         tabItem.unselectedIcon
                                     },
-                                    contentDescription = tabItem.title,
+                                    // Tabs already have text labels.
+                                    contentDescription = null,
                                     modifier = Modifier.size(24.dp),
                                 )
                             },
@@ -342,8 +359,8 @@ fun CountryListScreen(
 }
 
 /**
- * Map Tab - Shows world map and statistics
- * Uses scrollable layout to handle landscape orientation properly
+ * Map Tab - Shows world map, statistics, and an accessible country alternative.
+ * Uses scrollable layout to handle landscape orientation properly.
  */
 @Composable
 private fun MapTab(
@@ -353,10 +370,20 @@ private fun MapTab(
     modifier: Modifier = Modifier,
     horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
 ) {
-    // Use visitedCountryCodes from state (computed from ALL countries, not filtered)
+    // Visited codes are global, never derived from list filters.
     val visitedCountryCodes = state.visitedCountryCodes
     val scrollState = rememberScrollState()
     val retry = { onAction(CountryListAction.OnRetry) }
+    var showCountryList by rememberSaveable { mutableStateOf(false) }
+    val showListLabel = stringResource(R.string.map_show_country_list)
+    val hideListLabel = stringResource(R.string.map_hide_country_list)
+    // The state description reports the expanded/collapsed state, not the
+    // action, so it is not announced twice with the button label.
+    val expandedState = stringResource(
+        if (showCountryList) R.string.map_country_list_expanded else R.string.map_country_list_collapsed,
+    )
+    val mapIsReady = mapState.status == DataReadStatus.Ready &&
+        state.visitedCodesStatus == DataReadStatus.Ready
 
     Column(
         modifier = modifier
@@ -367,12 +394,11 @@ private fun MapTab(
     ) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        // World Map in a card for elevation
-        // Uses aspectRatio to maintain proper proportions in both orientations
+        // World Map in a card for elevation. Errors are not constrained to a
+        // fixed aspect ratio so retry controls stay reachable at large text.
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
                 .padding(horizontal = horizontalPadding),
             shape = RoundedCornerShape(20.dp),
             elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
@@ -383,31 +409,110 @@ private fun MapTab(
                     ReadFailureNotice(
                         message = UiText.StringResource(R.string.error_load_visited),
                         onRetry = retry,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 mapState.status == DataReadStatus.Unavailable -> {
                     ReadFailureNotice(
                         message = mapState.error ?: UiText.StringResource(R.string.error_load_map),
                         onRetry = retry,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                mapState.status == DataReadStatus.Ready &&
-                    state.visitedCodesStatus == DataReadStatus.Ready -> {
+                mapIsReady -> {
                     WorldMapCanvas(
                         visitedCountryCodes = visitedCountryCodes,
                         countryPaths = mapState.paths,
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
                             .padding(8.dp),
                     )
                 }
                 else -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(200.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         LoadingIndicator(color = PrimaryGreen)
                     }
                 }
+            }
+        }
+
+        // Localized legend plus the accessible alternative toggle. At large
+        // font scales the two controls stack so neither is squeezed to zero.
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding, vertical = 4.dp),
+        ) {
+            val stackControls = maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.5f
+            val legend: @Composable () -> Unit = {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LegendItem(color = MapVisitedLight, label = stringResource(R.string.map_legend_visited))
+                    LegendItem(color = LandColor, label = stringResource(R.string.map_legend_not_visited))
+                }
+            }
+            val toggle: @Composable () -> Unit = {
+                TextButton(
+                    onClick = { showCountryList = !showCountryList },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { stateDescription = expandedState },
+                ) {
+                    Text(
+                        text = if (showCountryList) hideListLabel else showListLabel,
+                        color = OnSurface,
+                    )
+                    Icon(
+                        imageVector = if (showCountryList) {
+                            Icons.Default.KeyboardArrowUp
+                        } else {
+                            Icons.Default.KeyboardArrowDown
+                        },
+                        contentDescription = null,
+                        tint = OnSurface,
+                    )
+                }
+            }
+            if (stackControls) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    legend()
+                    toggle()
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    legend()
+                    toggle()
+                }
+            }
+        }
+
+        if (showCountryList) {
+            if (state.countriesStatus == DataReadStatus.Unavailable) {
+                ReadFailureNotice(
+                    message = UiText.StringResource(R.string.error_load_countries),
+                    onRetry = retry,
+                    modifier = Modifier.padding(horizontal = horizontalPadding),
+                )
+            } else {
+                MapCountryList(
+                    countries = state.allCountries,
+                    visitedCountryCodes = visitedCountryCodes,
+                    onCountryClick = { onAction(CountryListAction.OnCountryClick(it)) },
+                    mappedCountryCodes = if (mapState.status == DataReadStatus.Ready) {
+                        mapState.paths.map { it.code }.toSet()
+                    } else {
+                        null
+                    },
+                )
             }
         }
 
@@ -442,31 +547,40 @@ private fun MapTab(
             }
         }
 
-        // Hint text with better styling (only show if not empty)
-        val hintText = stringResource(R.string.map_hint)
-        if (hintText.isNotEmpty()) {
-            Card(
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = Color.White.copy(alpha = 0.6f),
+            ),
+        ) {
+            Text(
+                text = stringResource(R.string.map_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurface,
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color.White.copy(alpha = 0.6f),
-                ),
-            ) {
-                Text(
-                    text = hintText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurface.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = horizontalPadding, vertical = 12.dp),
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
+                    .padding(horizontal = horizontalPadding, vertical = 12.dp),
+            )
         }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun LegendItem(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .background(color = color, shape = CircleShape),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = OnSurface)
     }
 }
 
@@ -485,94 +599,78 @@ private fun ListTab(
 ) {
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
-
-    // Scroll to top when filters change
-    LaunchedEffect(state.searchQuery, state.selectedRegion, state.showOnlyVisited) {
-        listState.animateScrollToItem(0)
+    val searchIndex = rememberCountrySearchIndex(state.allCountries)
+    val visibleCountries = remember(
+        searchIndex,
+        state.debouncedSearchQuery,
+        state.selectedRegion,
+        state.showOnlyVisited,
+        state.visitedCountryCodes,
+    ) {
+        searchIndex.filter(
+            query = state.debouncedSearchQuery,
+            region = state.selectedRegion,
+            visitedOnly = state.showOnlyVisited,
+            visitedCodes = state.visitedCountryCodes,
+        )
     }
+
+    // Only one layout is composed at a time. Resetting the inactive state
+    // would suspend forever waiting for a layout that will never be measured.
+    LaunchedEffect(state.debouncedSearchQuery, state.selectedRegion, state.showOnlyVisited, gridColumns) {
+        if (gridColumns > 1) {
+            gridState.scrollToItem(0)
+        } else {
+            listState.scrollToItem(0)
+        }
+    }
+
+    val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
+    val listContentPadding = PaddingValues(
+        start = contentPadding,
+        end = contentPadding,
+        top = 16.dp,
+        bottom = 8.dp + navBarPadding.calculateBottomPadding(),
+    )
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(Background),
     ) {
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Search Bar
-        SearchBar(
-            query = state.searchQuery,
-            onQueryChange = { onAction(CountryListAction.OnSearchQueryChange(it)) },
-            modifier = Modifier.padding(horizontal = contentPadding),
-        )
-
-        Spacer(modifier = Modifier.height(itemSpacing))
-
-        // Filter Chips
-        FilterChips(
-            allRegions = state.allRegions,
-            selectedRegion = state.selectedRegion,
-            showOnlyVisited = state.showOnlyVisited,
-            onToggleVisited = { onAction(CountryListAction.OnToggleShowOnlyVisited) },
-            onRegionSelect = { onAction(CountryListAction.OnRegionSelect(it)) },
-            modifier = Modifier.padding(horizontal = contentPadding),
-        )
-
-        if (state.regionsStatus == DataReadStatus.Unavailable) {
-            ReadFailureNotice(
-                message = UiText.StringResource(R.string.error_load_regions),
-                onRetry = { onAction(CountryListAction.OnRetry) },
-                modifier = Modifier.padding(horizontal = contentPadding),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(itemSpacing))
-
-        // Country List. A failed read is not the same as a successful empty filter.
-        if (state.isLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
+        if (gridColumns > 1) {
+            // T035: Multi-column grid layout for medium/expanded screens
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(gridColumns),
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("country_grid"),
+                contentPadding = listContentPadding,
+                verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
             ) {
-                LoadingIndicator(color = PrimaryGreen)
-            }
-        } else if (state.countriesStatus == DataReadStatus.Unavailable) {
-            ReadFailureNotice(
-                message = UiText.StringResource(R.string.error_load_countries),
-                onRetry = { onAction(CountryListAction.OnRetry) },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (state.countries.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.no_countries_found),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = OnSurfaceVariant,
-                )
-            }
-        } else {
-            val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
-            val listContentPadding = PaddingValues(
-                start = contentPadding,
-                end = contentPadding,
-                top = 8.dp,
-                bottom = 8.dp + navBarPadding.calculateBottomPadding(),
-            )
-
-            if (gridColumns > 1) {
-                // T035: Multi-column grid layout for medium/expanded screens
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridColumns),
-                    state = gridState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = listContentPadding,
-                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                    horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-                ) {
-                    gridItemsIndexed(
-                        items = state.countries,
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    ListHeader(state = state, onAction = onAction, itemSpacing = itemSpacing)
+                }
+                when {
+                    state.isLoading -> item(span = { GridItemSpan(maxLineSpan) }) {
+                        ListLoading()
+                    }
+                    state.countriesStatus == DataReadStatus.Unavailable -> item(
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        ReadFailureNotice(
+                            message = UiText.StringResource(R.string.error_load_countries),
+                            onRetry = { onAction(CountryListAction.OnRetry) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    visibleCountries.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                        ListEmpty()
+                    }
+                    else -> gridItemsIndexed(
+                        items = visibleCountries,
                         key = { _, country -> country.code },
                     ) { index, country ->
                         AnimatedVisibility(
@@ -598,15 +696,31 @@ private fun ListTab(
                         }
                     }
                 }
-            } else {
-                // Compact: single-column LazyColumn
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = listContentPadding,
-                ) {
-                    itemsIndexed(
-                        items = state.countries,
+            }
+        } else {
+            // Compact: single-column LazyColumn
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("country_list"),
+                contentPadding = listContentPadding,
+            ) {
+                item {
+                    ListHeader(state = state, onAction = onAction, itemSpacing = itemSpacing)
+                }
+                when {
+                    state.isLoading -> item { ListLoading() }
+                    state.countriesStatus == DataReadStatus.Unavailable -> item {
+                        ReadFailureNotice(
+                            message = UiText.StringResource(R.string.error_load_countries),
+                            onRetry = { onAction(CountryListAction.OnRetry) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    visibleCountries.isEmpty() -> item { ListEmpty() }
+                    else -> itemsIndexed(
+                        items = visibleCountries,
                         key = { _, country -> country.code },
                     ) { index, country ->
                         AnimatedVisibility(
@@ -635,6 +749,71 @@ private fun ListTab(
                 }
             }
         }
+    }
+}
+
+/** Search and filter controls live inside the scrolling content so they
+ * cannot consume the whole viewport at large font scales. */
+@Composable
+private fun ListHeader(
+    state: CountryListState,
+    onAction: (CountryListAction) -> Unit,
+    itemSpacing: androidx.compose.ui.unit.Dp,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Search Bar bound to the immediate query.
+        SearchBar(
+            query = state.searchQuery,
+            onQueryChange = { onAction(CountryListAction.OnSearchQueryChange(it)) },
+        )
+
+        Spacer(modifier = Modifier.height(itemSpacing))
+
+        // Filter Chips
+        FilterChips(
+            allRegions = state.allRegions,
+            selectedRegion = state.selectedRegion,
+            showOnlyVisited = state.showOnlyVisited,
+            onToggleVisited = { onAction(CountryListAction.OnToggleShowOnlyVisited) },
+            onRegionSelect = { onAction(CountryListAction.OnRegionSelect(it)) },
+        )
+
+        if (state.regionsStatus == DataReadStatus.Unavailable) {
+            ReadFailureNotice(
+                message = UiText.StringResource(R.string.error_load_regions),
+                onRetry = { onAction(CountryListAction.OnRetry) },
+            )
+        }
+
+        Spacer(modifier = Modifier.height(itemSpacing))
+    }
+}
+
+@Composable
+private fun ListLoading() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        LoadingIndicator(color = PrimaryGreen)
+    }
+}
+
+@Composable
+private fun ListEmpty() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.no_countries_found),
+            style = MaterialTheme.typography.bodyLarge,
+            color = OnSurfaceVariant,
+        )
     }
 }
 
@@ -673,8 +852,15 @@ private fun SearchBarPreview() {
 private fun FilterChipsPreview() {
     PreviewWrapper {
         FilterChips(
-            allRegions = listOf("Africa", "Americas", "Asia", "Europe", "Oceania"),
-            selectedRegion = "Europe",
+            allRegions = listOf(
+                Region.AFRICA,
+                Region.ASIA,
+                Region.EUROPE,
+                Region.NORTH_AMERICA,
+                Region.SOUTH_AMERICA,
+                Region.OCEANIA,
+            ),
+            selectedRegion = Region.EUROPE,
             showOnlyVisited = false,
             onToggleVisited = {},
             onRegionSelect = {},

@@ -16,10 +16,16 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryShadow
 import com.tecruz.countrytracker.core.designsystem.LandColor
 import com.tecruz.countrytracker.core.designsystem.LandShadow
@@ -67,17 +73,24 @@ fun WorldMapCanvas(
     unvisitedColor: Color = LandColor,
     borderColor: Color = MapBorder,
 ) {
-    // Build semantic description for accessibility and testing
+    // Localized summary; never dump ISO codes or rely on color alone.
     val visitedDescription = if (visitedCountryCodes.isEmpty()) {
-        "World map with no visited countries"
+        stringResource(R.string.map_description_empty)
     } else {
-        "World map with visited countries: ${visitedCountryCodes.sorted().joinToString(", ")}"
+        pluralStringResource(
+            R.plurals.map_description_visited,
+            visitedCountryCodes.size,
+            visitedCountryCodes.size,
+        )
     }
 
     Box(
         modifier = modifier
             .testTag("world_map")
-            .semantics { contentDescription = visitedDescription }
+            .semantics {
+                contentDescription = visitedDescription
+                role = Role.Image
+            }
             .drawWithCache {
                 val canvasWidth = size.width
                 val canvasHeight = size.height
@@ -156,8 +169,29 @@ fun WorldMapCanvas(
                         // Draw fill
                         drawPath(path = country.fillPath, brush = fillBrush, style = Fill)
 
-                        // Draw border
-                        drawPath(path = country.fillPath, color = strokeColor, style = Stroke(width = 0.8f))
+                        // Draw border. Visited countries also get a thicker
+                        // contrasting outline plus hatching so visits remain
+                        // distinguishable without color.
+                        drawPath(
+                            path = country.fillPath,
+                            color = strokeColor,
+                            style = Stroke(width = if (isVisited) 1.8f else 0.8f),
+                        )
+                        if (isVisited) {
+                            clipPath(country.fillPath) {
+                                val spacing = 8f
+                                var x = -size.height
+                                while (x < size.width) {
+                                    drawLine(
+                                        color = MapVisitedBorder.copy(alpha = 0.45f),
+                                        start = Offset(x, 0f),
+                                        end = Offset(x + size.height, size.height),
+                                        strokeWidth = 1.2f,
+                                    )
+                                    x += spacing
+                                }
+                            }
+                        }
                     }
                 }
             },

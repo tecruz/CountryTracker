@@ -40,7 +40,8 @@ val InverseOnSurface = Color(0xFFEFF1ED)
 val InverseSurface = Color(0xFF2E312F)
 val InversePrimary = Color(0xFF6CDBAC)
 
-val StarYellow = Color(0xFFFFB800)
+// Darkened from #FFB800 to reach 3:1 against white for meaningful star graphics.
+val StarYellow = Color(0xFFA87300)
 
 val VisitedGradientStart = Color(0xFFF0FFF8)
 val VisitedGradientEnd = Color(0xFFE8FFF3)
@@ -71,7 +72,7 @@ val StatsIconVisited = Color(0xFF2E7D32)
 val StatsIconTotal = Color(0xFF1B5E20)
 val StatsIconComplete = Color(0xFF388E3C)
 val StatsValueColor = Color(0xFF1B5E20)
-val StatsLabelColor = Color(0xFF2E7D32)
+val StatsLabelColor = Color(0xFF1B5E20)
 val CountryItemVisitedStart = Color(0xFFF0FFF8)
 val CountryItemVisitedEnd = Color(0xFFE3F9EE)
 val CountryItemNeutralEnd = Color(0xFFFBFCFC)

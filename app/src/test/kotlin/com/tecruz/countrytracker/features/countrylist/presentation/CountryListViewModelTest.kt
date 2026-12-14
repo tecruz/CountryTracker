@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.domain.Result
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrylist.domain.GetAllCountriesUseCase
 import com.tecruz.countrytracker.features.countrylist.domain.GetAllRegionsUseCase
@@ -15,14 +16,18 @@ import com.tecruz.countrytracker.features.countrylist.presentation.components.wo
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -74,7 +79,7 @@ class CountryListViewModelTest {
         savedStateHandle = SavedStateHandle()
 
         // Default behavior for mocks
-        every { getAllCountriesUseCase(any(), any(), any()) } returns flowOf(testCountries)
+        every { getAllCountriesUseCase.getAllCountries() } returns flowOf(testCountries)
         every { getCountryStatisticsUseCase() } returns flowOf(testStatistics)
         every { getAllRegionsUseCase() } returns flowOf(testRegions)
         every { getVisitedCountryCodesUseCase() } returns flowOf(testVisitedCodes)
@@ -107,98 +112,103 @@ class CountryListViewModelTest {
     @Test
     fun `should load countries successfully`() = runTest(testDispatcher) {
         initViewModel()
-        viewModel.state.test {
-            // 1. Initial state
-            assertEquals(CountryListState(isLoading = true), awaitItem())
+        val state = viewModel.state.first { !it.isLoading }
 
-            // 2. Loaded state
-            val state = awaitItem()
-            assertFalse(state.isLoading)
-            assertEquals(4, state.countries.size)
-            assertEquals(2, state.visitedCount)
-            assertEquals(4, state.totalCount)
-            assertEquals(50, state.percentage)
-            assertEquals(testRegions, state.allRegions)
-            assertEquals(testVisitedCodes, state.visitedCountryCodes)
-        }
+        assertEquals(4, state.countries.size)
+        assertEquals(4, state.allCountries.size)
+        assertEquals(2, state.visitedCount)
+        assertEquals(4, state.totalCount)
+        assertEquals(50, state.percentage)
+        assertEquals(
+            listOf(Region.ASIA, Region.EUROPE, Region.NORTH_AMERICA, Region.SOUTH_AMERICA),
+            state.allRegions,
+        )
+        assertEquals(testVisitedCodes, state.visitedCountryCodes)
     }
 
     @Test
-    fun `should update search query in state and trigger new fetch after debounce`() = runTest(testDispatcher) {
+    fun `search query updates immediately and the country snapshot after debounce`() = runTest(testDispatcher) {
+        initViewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        runCurrent()
         val query = "france"
-        every { getAllCountriesUseCase(query, "All", false) } returns flowOf(listOf(testCountries[1]))
 
-        initViewModel()
+        viewModel.onAction(CountryListAction.OnSearchQueryChange(query))
+        val immediate = viewModel.state.first { it.searchQuery == query }
 
-        viewModel.state.test {
-            // Consume initial states
-            skipItems(2)
+        assertEquals("", immediate.debouncedSearchQuery)
+        assertEquals(4, immediate.countries.size)
 
-            viewModel.onAction(CountryListAction.OnSearchQueryChange(query))
+        advanceTimeBy(301)
+        runCurrent()
 
-            // 3. State updates with new searchQuery, but countries are still the old ones (4)
-            var state = awaitItem()
-            assertEquals(query, state.searchQuery)
-            assertEquals(4, state.countries.size)
-
-            // 4. Advance time to trigger debounce (300ms)
-            testScheduler.advanceTimeBy(301)
-
-            // 5. New state with filtered countries
-            state = awaitItem()
-            assertEquals(1, state.countries.size)
-            assertEquals("France", state.countries.first().name)
-
-            cancelAndIgnoreRemainingEvents()
-        }
+        assertEquals(query, viewModel.state.value.debouncedSearchQuery)
+        // The canonical snapshot is not re-queried for text search.
+        assertEquals(4, viewModel.state.value.countries.size)
+        verify(exactly = 1) { getAllCountriesUseCase.getAllCountries() }
     }
 
     @Test
-    fun `should filter countries by region and trigger new fetch`() = runTest(testDispatcher) {
-        val region = "Europe"
-        every { getAllCountriesUseCase("", region, false) } returns flowOf(listOf(testCountries[1]))
-
+    fun `region selection filters the canonical snapshot locally`() = runTest(testDispatcher) {
         initViewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        runCurrent()
 
-        viewModel.state.test {
-            skipItems(2)
+        viewModel.onAction(CountryListAction.OnRegionSelect(Region.EUROPE))
+        val state = viewModel.state.first { it.selectedRegion == Region.EUROPE }
 
-            viewModel.onAction(CountryListAction.OnRegionSelect(region))
-
-            // No debounce for region, so we might get one or two emissions depending on how combine handles it
-            // Typically: one where SR changed, then flatMapLatest triggers and emits new countries.
-
-            var state = awaitItem()
-            if (state.selectedRegion != region || state.countries.size != 1) {
-                state = awaitItem()
-            }
-
-            assertEquals(region, state.selectedRegion)
-            assertEquals(1, state.countries.size)
-            assertEquals("France", state.countries.first().name)
-        }
+        assertEquals(listOf("France"), state.countries.map { it.name })
+        assertEquals(4, state.allCountries.size)
     }
 
     @Test
-    fun `should filter visited countries only and trigger new fetch`() = runTest(testDispatcher) {
-        every { getAllCountriesUseCase("", "All", true) } returns flowOf(testCountries.filter { it.visited })
+    fun `visited-only selection filters the canonical snapshot locally`() = runTest(testDispatcher) {
+        initViewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        runCurrent()
 
+        viewModel.onAction(CountryListAction.OnToggleShowOnlyVisited)
+        val state = viewModel.state.first { it.showOnlyVisited }
+
+        assertTrue(state.showOnlyVisited)
+        assertEquals(2, state.countries.size)
+        assertTrue(state.countries.all { it.visited })
+    }
+
+    @Test
+    fun `legacy saved region values are normalized and new selections persist stable ids`() = runTest(testDispatcher) {
+        savedStateHandle = SavedStateHandle(mapOf("selected_region" to "North America"))
         initViewModel()
 
-        viewModel.state.test {
-            skipItems(2)
+        val restored = viewModel.state.first { it.selectedRegion == Region.NORTH_AMERICA }
+        assertEquals(listOf("United States"), restored.countries.map { it.name })
 
-            viewModel.onAction(CountryListAction.OnToggleShowOnlyVisited)
+        viewModel.onAction(CountryListAction.OnRegionSelect(Region.EUROPE))
+        val selected = viewModel.state.first { it.selectedRegion == Region.EUROPE }
 
-            var state = awaitItem()
-            if (!state.showOnlyVisited || state.countries.size != 2) {
-                state = awaitItem()
-            }
+        assertEquals("europe", savedStateHandle.get<String>("selected_region"))
+        assertEquals(listOf("France"), selected.countries.map { it.name })
+    }
 
-            assertTrue(state.showOnlyVisited)
-            assertEquals(2, state.countries.size)
-            assertTrue(state.countries.all { it.visited })
+    @Test
+    fun `legacy all sentinel restores the unfiltered list`() = runTest(testDispatcher) {
+        savedStateHandle = SavedStateHandle(
+            mapOf(
+                "selected_region" to "All",
+                "search_query" to "fra",
+                "show_only_visited" to true,
+            ),
+        )
+        initViewModel()
+
+        val state = viewModel.state.first {
+            it.selectedRegion == Region.ALL && it.searchQuery == "fra" && it.showOnlyVisited
         }
+
+        assertEquals(Region.ALL, state.selectedRegion)
+        assertEquals("fra", state.searchQuery)
+        assertTrue(state.showOnlyVisited)
+        assertEquals(listOf("France", "Brazil"), state.countries.map { it.name })
     }
 
     @Test
@@ -214,7 +224,7 @@ class CountryListViewModelTest {
 
     @Test
     fun `country fetch failure is surfaced as an error state`() = runTest(testDispatcher) {
-        every { getAllCountriesUseCase(any(), any(), any()) } returns
+        every { getAllCountriesUseCase.getAllCountries() } returns
             flow { throw IllegalStateException("network down") }
 
         initViewModel()
@@ -269,7 +279,7 @@ class CountryListViewModelTest {
 
     @Test
     fun `clear error removes the snackbar message and keeps the failed read`() = runTest(testDispatcher) {
-        every { getAllCountriesUseCase(any(), any(), any()) } returns
+        every { getAllCountriesUseCase.getAllCountries() } returns
             flow { throw IllegalStateException("boom") }
 
         initViewModel()

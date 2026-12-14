@@ -6,7 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.window.core.layout.WindowSizeClass
@@ -47,9 +47,9 @@ class OrientationChangeTest {
             }
         }
 
-        composeTestRule.onNodeWithText("5").assertIsDisplayed()
-        composeTestRule.onNodeWithText("25").assertIsDisplayed()
-        composeTestRule.onNodeWithText("20%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("5 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("25 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
     }
 
     @Test
@@ -72,9 +72,9 @@ class OrientationChangeTest {
             }
         }
 
-        composeTestRule.onNodeWithText("5").assertIsDisplayed()
-        composeTestRule.onNodeWithText("25").assertIsDisplayed()
-        composeTestRule.onNodeWithText("20%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("5 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("25 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
     }
 
     @Test
@@ -98,8 +98,8 @@ class OrientationChangeTest {
         }
 
         // Verify data is displayed
-        composeTestRule.onNodeWithText("10").assertIsDisplayed()
-        composeTestRule.onNodeWithText("50").assertIsDisplayed()
-        composeTestRule.onNodeWithText("20%").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("10 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("50 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
     }
 }

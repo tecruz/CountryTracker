@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -46,7 +47,6 @@ class FoldableTransitionTest {
         region = "Asia",
         visited = true,
         visitedDate = 1704067200000L,
-        visitedDateFormatted = "January 01, 2024",
         notes = "Cherry blossoms were incredible!",
         rating = 5,
         flagEmoji = "\uD83C\uDDEF\uD83C\uDDF5",
@@ -130,16 +130,16 @@ class FoldableTransitionTest {
             }
         }
 
-        composeTestRule.onNodeWithText("15").assertIsDisplayed()
-        composeTestRule.onNodeWithText("75").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("15 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
 
         // Fold
         windowSizeClass = foldedWindowSizeClass
         composeTestRule.waitForIdle()
 
         // Data preserved
-        composeTestRule.onNodeWithText("15").assertIsDisplayed()
-        composeTestRule.onNodeWithText("75").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("15 countries visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
     }
 
     @Test

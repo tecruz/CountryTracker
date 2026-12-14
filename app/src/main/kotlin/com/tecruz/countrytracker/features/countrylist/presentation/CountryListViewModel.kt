@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.domain.Result
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrylist.domain.GetAllCountriesUseCase
 import com.tecruz.countrytracker.features.countrylist.domain.GetAllRegionsUseCase
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -53,26 +55,35 @@ class CountryListViewModel(
 ) : ViewModel() {
 
     private val searchQuery = savedStateHandle.getStateFlow(KEY_SEARCH_QUERY, "")
-    private val selectedRegion = savedStateHandle.getStateFlow(KEY_SELECTED_REGION, "All")
+    private val selectedRegionValue = savedStateHandle.getStateFlow(KEY_SELECTED_REGION, Region.ALL.id)
+    private val selectedRegion = selectedRegionValue.map(Region::fromSavedValue)
     private val showOnlyVisited = savedStateHandle.getStateFlow(KEY_SHOW_ONLY_VISITED, false)
 
     private val retryGeneration = MutableStateFlow(0)
     private val isErrorDismissed = MutableStateFlow(false)
 
+    init {
+        // Normalize legacy saved selections ("All", "North America") to stable ids.
+        val rawRegion = savedStateHandle.get<String>(KEY_SELECTED_REGION)
+        val normalizedRegion = Region.fromSavedValue(rawRegion)
+        if (rawRegion != null && rawRegion != normalizedRegion.id) {
+            savedStateHandle[KEY_SELECTED_REGION] = normalizedRegion.id
+        }
+    }
+
     private val eventsChannel = Channel<CountryListEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
 
-    private val debouncedSearchQuery = searchQuery.debounce(SEARCH_DEBOUNCE_MS)
+    private val debouncedSearchQuery = searchQuery
+        .debounce(SEARCH_DEBOUNCE_MS)
+        .onStart { emit(searchQuery.value) }
 
-    private val countriesFlow = combine(
-        debouncedSearchQuery,
-        selectedRegion,
-        showOnlyVisited,
-        retryGeneration,
-    ) { query, region, visitedOnly, _ ->
-        CountryQuery(query, region, visitedOnly)
-    }.flatMapLatest { query ->
-        getAllCountriesUseCase(query.text, query.region, query.visitedOnly).asSnapshot(countriesError)
+    /**
+     * One reactive canonical snapshot. Search, region, and visited restrictions
+     * are derived from it instead of re-querying Room for every keystroke.
+     */
+    private val countriesFlow = retryGeneration.flatMapLatest {
+        getAllCountriesUseCase.getAllCountries().asSnapshot(countriesError)
     }
 
     private val statisticsFlow = retryGeneration.flatMapLatest {
@@ -89,11 +100,12 @@ class CountryListViewModel(
 
     private val filtersFlow = combine(
         searchQuery,
+        debouncedSearchQuery,
         selectedRegion,
         showOnlyVisited,
         isErrorDismissed,
-    ) { query, region, visitedOnly, dismissed ->
-        FilterSnapshot(query, region, visitedOnly, dismissed)
+    ) { query, debouncedQuery, region, visitedOnly, dismissed ->
+        FilterSnapshot(query, debouncedQuery, region, visitedOnly, dismissed)
     }
 
     /**
@@ -101,7 +113,7 @@ class CountryListViewModel(
      * Failures stay on [DataReadStatus.Unavailable] with a [UiText] message.
      * They are not replaced with an empty list or zero statistics.
      * Collection stops with the UI via [SharingStarted.WhileSubscribed], and
-     * [flatMapLatest] cancels the previous read when filters or retry change.
+     * [flatMapLatest] cancels the previous read when retry changes.
      */
     val state: StateFlow<CountryListState> = combine(
         countriesFlow,
@@ -147,8 +159,8 @@ class CountryListViewModel(
         savedStateHandle[KEY_SEARCH_QUERY] = query
     }
 
-    private fun selectRegion(region: String) {
-        savedStateHandle[KEY_SELECTED_REGION] = region
+    private fun selectRegion(region: Region) {
+        savedStateHandle[KEY_SELECTED_REGION] = region.id
     }
 
     private fun toggleShowOnlyVisited() {
@@ -188,13 +200,13 @@ class CountryListViewModel(
         regions: Snapshot<List<String>>,
         filters: FilterSnapshot,
     ): CountryListState {
-        val countryValues = (countries as? Snapshot.Ready)?.value.orEmpty()
+        val allCountryValues = (countries as? Snapshot.Ready)?.value.orEmpty()
         val statisticsValues = (statistics as? Snapshot.Ready)?.value
         val visitedValues = (visitedCodes as? Snapshot.Ready)?.value.orEmpty()
         val regionValues = (regions as? Snapshot.Ready)?.value.orEmpty()
         return CountryListState(
-            countries = countryValues,
-            countriesStatus = countries.toStatus(),
+            countries = allCountryValues.filterCanonical(filters.region, filters.visitedOnly),
+            allCountries = allCountryValues,
             visitedCountryCodes = visitedValues,
             visitedCodesStatus = visitedCodes.toStatus(),
             visitedCount = statisticsValues?.visitedCount ?: 0,
@@ -202,12 +214,14 @@ class CountryListViewModel(
             percentage = statisticsValues?.percentage ?: 0,
             statisticsStatus = statistics.toStatus(),
             searchQuery = filters.query,
+            debouncedSearchQuery = filters.debouncedQuery,
             selectedRegion = filters.region,
             showOnlyVisited = filters.visitedOnly,
             error = primaryError(countries, statistics, visitedCodes, regions, filters.isErrorDismissed),
             isLoading = false,
-            allRegions = regionValues,
+            allRegions = regionValues.mapNotNull(Region::fromDatabaseValue).distinct(),
             regionsStatus = regions.toStatus(),
+            countriesStatus = countries.toStatus(),
         )
     }
 
@@ -227,11 +241,10 @@ class CountryListViewModel(
             ?: regions.messageOrNull()
     }
 
-    private data class CountryQuery(val text: String, val region: String, val visitedOnly: Boolean)
-
     private data class FilterSnapshot(
         val query: String,
-        val region: String,
+        val debouncedQuery: String,
+        val region: Region,
         val visitedOnly: Boolean,
         val isErrorDismissed: Boolean,
     )
@@ -252,6 +265,12 @@ class CountryListViewModel(
     private fun <T> Flow<T>.asSnapshot(message: UiText): Flow<Snapshot<T>> = map<T, Snapshot<T>> { Snapshot.Ready(it) }
         .catch { emit(Snapshot.Unavailable(message)) }
 }
+
+private fun List<CountryListItem>.filterCanonical(region: Region, visitedOnly: Boolean): List<CountryListItem> =
+    asSequence()
+        .filter { country -> region == Region.ALL || Region.fromDatabaseValue(country.region) == region }
+        .filter { country -> !visitedOnly || country.visited }
+        .toList()
 
 private fun WorldMapFailure.toUiText(): UiText = when (this) {
     WorldMapFailure.AssetReadFailed -> UiText.StringResource(R.string.error_load_map)
