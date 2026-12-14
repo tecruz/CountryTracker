@@ -1,12 +1,19 @@
 package com.tecruz.countrytracker.features.countrylist.presentation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,11 +21,14 @@ import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.SearchBar
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -127,5 +137,168 @@ class CountryListScreenMediumTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Search countries").assertIsDisplayed()
+    }
+
+    // --- Full-screen adaptive cases ---
+
+    private val screenCountries = listOf(
+        CountryListItem(
+            code = "US",
+            name = "United States",
+            region = "North America",
+            visited = false,
+            flagEmoji = "\uD83C\uDDFA\uD83C\uDDF8",
+        ),
+        CountryListItem(
+            code = "FR",
+            name = "France",
+            region = "Europe",
+            visited = true,
+            flagEmoji = "\uD83C\uDDEB\uD83C\uDDF7",
+        ),
+        CountryListItem(
+            code = "JP",
+            name = "Japan",
+            region = "Asia",
+            visited = false,
+            flagEmoji = "\uD83C\uDDEF\uD83C\uDDF5",
+        ),
+    )
+
+    // Enough items that the final row requires scrolling in every size class.
+    private val gridCountries = List(48) { index ->
+        CountryListItem(
+            code = "C${index.toString().padStart(2, '0')}",
+            name = "Country ${index.toString().padStart(2, '0')}",
+            region = if (index % 2 == 0) "Asia" else "Europe",
+            visited = index % 3 == 0,
+            flagEmoji = "\uD83C\uDFF3",
+        )
+    }
+
+    private fun gridItemTag(index: Int) = "country_item_C${index.toString().padStart(2, '0')}"
+
+    private fun populatedState(
+        countries: List<CountryListItem> = screenCountries,
+        searchQuery: String = "",
+        selectedRegion: Region = Region.ALL,
+    ) = CountryListState(
+        countries = countries,
+        allCountries = countries,
+        visitedCountryCodes = countries.filter { it.visited }.map { it.code }.toSet(),
+        visitedCount = countries.count { it.visited },
+        totalCount = countries.size,
+        percentage = if (countries.isEmpty()) 0 else countries.count { it.visited } * 100 / countries.size,
+        selectedRegion = selectedRegion,
+        searchQuery = searchQuery,
+        debouncedSearchQuery = searchQuery,
+        allRegions = listOf(Region.ASIA, Region.EUROPE, Region.NORTH_AMERICA),
+        isLoading = false,
+        countriesStatus = DataReadStatus.Ready,
+        statisticsStatus = DataReadStatus.Ready,
+        visitedCodesStatus = DataReadStatus.Ready,
+        regionsStatus = DataReadStatus.Ready,
+    )
+
+    /**
+     * Asserts the actual placement of the first items: [expectedColumns] share the
+     * first row, are ordered left-to-right, and the next item wraps to a new row.
+     */
+    private fun assertGridColumns(expectedColumns: Int) {
+        val firstRow = (0 until expectedColumns).map { index ->
+            composeTestRule.onNodeWithTag(gridItemTag(index)).fetchSemanticsNode().boundsInRoot
+        }
+
+        firstRow.forEach { assertEquals(firstRow.first().top, it.top, 1f) }
+        firstRow.zipWithNext().forEach { (left, right) ->
+            assertTrue("Expected a left-to-right item order", right.left > left.left)
+        }
+
+        val wrapped = composeTestRule.onNodeWithTag(gridItemTag(expectedColumns))
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Expected item $expectedColumns to wrap to a new row", wrapped.top > firstRow.first().top)
+    }
+
+    @Test
+    fun countryListScreen_mediumLayoutUsesTwoColumnGrid() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides mediumWindowSizeClass) {
+                    CountryListScreen(state = populatedState(countries = gridCountries), onAction = {})
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_grid").assertIsDisplayed()
+        assertGridColumns(expectedColumns = 2)
+
+        composeTestRule.onNodeWithTag("country_grid")
+            .performScrollToNode(hasTestTag(gridItemTag(gridCountries.lastIndex)))
+        composeTestRule.onNodeWithTag(gridItemTag(gridCountries.lastIndex)).assertIsDisplayed()
+    }
+
+    @Test
+    fun countryListScreen_expandedLayoutUsesThreeColumnGrid() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides expandedWindowSizeClass) {
+                    CountryListScreen(state = populatedState(countries = gridCountries), onAction = {})
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_grid").assertIsDisplayed()
+        assertGridColumns(expectedColumns = 3)
+
+        composeTestRule.onNodeWithTag("country_grid")
+            .performScrollToNode(hasTestTag(gridItemTag(gridCountries.lastIndex)))
+        composeTestRule.onNodeWithTag(gridItemTag(gridCountries.lastIndex)).assertIsDisplayed()
+    }
+
+    @Test
+    fun countryListScreen_filteredResultsRemainSelectable() {
+        var clickedCode: String? = null
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides mediumWindowSizeClass) {
+                    CountryListScreen(
+                        state = populatedState(
+                            countries = listOf(screenCountries.last()),
+                            searchQuery = "Ja",
+                            selectedRegion = Region.ASIA,
+                        ),
+                        onAction = { action ->
+                            if (action is CountryListAction.OnCountryClick) {
+                                clickedCode = action.code
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed().performClick()
+        assertEquals("JP", clickedCode)
+    }
+
+    @Test
+    fun countryListScreen_constrainedHeightKeepsControlsAndResultsReachable() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides mediumWindowSizeClass) {
+                    Box(modifier = Modifier.height(320.dp)) {
+                        CountryListScreen(state = populatedState(), onAction = {})
+                    }
+                }
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).assertExists()
+        composeTestRule.onNodeWithText("Visited only").assertExists()
+
+        composeTestRule.onNodeWithTag("country_grid")
+            .performScrollToNode(hasTestTag("country_item_JP"))
+        composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed()
     }
 }

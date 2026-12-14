@@ -3,6 +3,7 @@ package com.tecruz.countrytracker.features.countrydetail.presentation.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,14 +42,21 @@ fun NotesDialog(currentNotes: String, onDismiss: () -> Unit, onSave: (String) ->
         tempNotes.length,
         maxLength,
     )
+    val isCompactHeight = LocalConfiguration.current.screenHeightDp < 480
+    val minLines = if (isCompactHeight) 3 else 5
+    val maxLines = if (isCompactHeight) 6 else 10
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
         title = { Text(stringResource(R.string.edit_notes), color = OnSurface) },
         text = {
+            // The text area scrolls so the title, counter and actions stay reachable
+            // when the keyboard shrinks the dialog window.
             Column(
                 modifier = Modifier
-                    .heightIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = if (isCompactHeight) 220.dp else 400.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 OutlinedTextField(
@@ -60,8 +69,8 @@ fun NotesDialog(currentNotes: String, onDismiss: () -> Unit, onSave: (String) ->
                         .heightIn(min = 150.dp),
                     label = { Text(stringResource(R.string.notes_field_label)) },
                     placeholder = { Text(stringResource(R.string.notes_placeholder)) },
-                    minLines = 5,
-                    maxLines = 10,
+                    minLines = minLines,
+                    maxLines = maxLines,
                     shape = RoundedCornerShape(12.dp),
                     isError = isOverLimit,
                     supportingText = {

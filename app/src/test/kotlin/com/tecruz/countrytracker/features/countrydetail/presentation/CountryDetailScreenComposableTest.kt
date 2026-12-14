@@ -1,0 +1,293 @@
+package com.tecruz.countrytracker.features.countrydetail.presentation
+
+import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import androidx.window.core.layout.WindowSizeClass
+import androidx.window.core.layout.computeWindowSizeClass
+import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.R
+import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesDialog
+import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.stopKoin
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Regression coverage for the visit-removal confirmation and notes editing flows on
+ * [CountryDetailScreen].
+ */
+@RunWith(RobolectricTestRunner::class)
+class CountryDetailScreenComposableTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private val windowSizeClass = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(
+        widthDp = 375f,
+        heightDp = 667f,
+    )
+
+    private val actions = mutableListOf<CountryDetailAction>()
+
+    private fun string(id: Int): String = ApplicationProvider.getApplicationContext<Context>().getString(id)
+
+    private val visitedCountry = CountryDetailUi(
+        code = "US",
+        name = "United States",
+        region = "North America",
+        visited = true,
+        visitedDate = 1704067200000L,
+        notes = "Amazing trip!",
+        rating = 4,
+        flagEmoji = "\uD83C\uDDFA\uD83C\uDDF8",
+    )
+
+    private val unvisitedCountry = visitedCountry.copy(
+        code = "BR",
+        name = "Brazil",
+        region = "South America",
+        visited = false,
+        visitedDate = null,
+        notes = "",
+        rating = 0,
+        flagEmoji = "\uD83C\uDDE7\uD83C\uDDF7",
+    )
+
+    @After
+    fun tearDown() {
+        try {
+            stopKoin()
+        } catch (_: IllegalStateException) {
+            // Robolectric may have started Koin from the application.
+        }
+    }
+
+    private fun setScreen(country: CountryDetailUi) {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    CountryDetailScreen(
+                        state = CountryDetailState(country = country, isLoading = false),
+                        onAction = { actions += it },
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+    }
+
+    private fun openRemovalConfirmation() {
+        composeTestRule.onNodeWithText(string(R.string.mark_as_not_visited)).performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            composeTestRule.onAllNodesWithText(string(R.string.confirm_unvisit_title))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun openNotesDialog() {
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun `removeVisit opens confirmation without dispatching action`() {
+        setScreen(visitedCountry)
+
+        openRemovalConfirmation()
+
+        composeTestRule.onNodeWithText(string(R.string.confirm_unvisit_title)).assertIsDisplayed()
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test
+    fun `removeVisit warning explains permanent data loss`() {
+        setScreen(visitedCountry)
+
+        openRemovalConfirmation()
+
+        composeTestRule.onNodeWithText(string(R.string.confirm_unvisit_message)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `removeVisit cancel does not dispatch action`() {
+        setScreen(visitedCountry)
+
+        openRemovalConfirmation()
+        composeTestRule.onNodeWithText(string(R.string.cancel), useUnmergedTree = true).performClick()
+
+        composeTestRule.onNodeWithText(string(R.string.confirm_unvisit_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(string(R.string.mark_as_not_visited)).assertIsDisplayed()
+        assertTrue(actions.none { it is CountryDetailAction.OnMarkAsUnvisited })
+    }
+
+    @Test
+    fun `removeVisit confirm dispatches exactly once`() {
+        setScreen(visitedCountry)
+
+        openRemovalConfirmation()
+        composeTestRule.onNodeWithText(string(R.string.confirm_unvisit_action), useUnmergedTree = true)
+            .performClick()
+
+        assertEquals(1, actions.count { it is CountryDetailAction.OnMarkAsUnvisited })
+        composeTestRule.onNodeWithText(string(R.string.confirm_unvisit_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `removeVisit confirmation closes when country becomes unvisited`() {
+        var country by mutableStateOf(visitedCountry)
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    CountryDetailScreen(
+                        state = CountryDetailState(country = country, isLoading = false),
+                        onAction = { actions += it },
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+
+        openRemovalConfirmation()
+
+        // The visit can disappear while the dialog is open (e.g. restored state or a
+        // concurrent update), so the confirmation must not remain actionable.
+        country = visitedCountry.copy(
+            visited = false,
+            visitedDate = null,
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(string(R.string.confirm_unvisit_title)).assertDoesNotExist()
+        assertTrue(actions.none { it is CountryDetailAction.OnMarkAsUnvisited })
+    }
+
+    @Test
+    fun `removeVisit unvisited country has no removal action`() {
+        setScreen(unvisitedCountry)
+
+        composeTestRule.onNodeWithText(string(R.string.mark_as_not_visited)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(string(R.string.mark_as_visited)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `notesDialog cancel discards draft`() {
+        setScreen(visitedCountry)
+        openNotesDialog()
+
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Discarded draft")
+        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).performClick()
+
+        assertTrue(actions.none { it is CountryDetailAction.OnUpdateNotes })
+    }
+
+    @Test
+    fun `notesDialog save dispatches edited text`() {
+        setScreen(visitedCountry)
+        openNotesDialog()
+
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Edited notes")
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+
+        val notesActions = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>()
+        assertEquals(1, notesActions.size)
+        assertEquals("Edited notes", notesActions.single().notes)
+    }
+
+    @Test
+    fun `notesDialog over limit disables save`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                NotesDialog(
+                    currentNotes = "A".repeat(501),
+                    onDismiss = {},
+                    onSave = { actions += CountryDetailAction.OnUpdateNotes(it) },
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasText("Save") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `notesDialog restoration preserves draft`() {
+        val restorationTester = StateRestorationTester(composeTestRule)
+        restorationTester.setContent {
+            CountryTrackerTheme {
+                NotesDialog(
+                    currentNotes = "Original notes",
+                    onDismiss = {},
+                    onSave = {},
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Unsaved draft")
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithText("Unsaved draft", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h360dp-land")
+    fun `short landscape keeps app bar hero and removal action reachable`() {
+        val landscapeWindowSizeClass = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(
+            widthDp = 900f,
+            heightDp = 360f,
+        )
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides landscapeWindowSizeClass) {
+                    Box(modifier = Modifier.height(360.dp)) {
+                        CountryDetailScreen(
+                            state = CountryDetailState(country = visitedCountry, isLoading = false),
+                            onAction = { actions += it },
+                            onNavigateBack = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        // Mirrors the instrumented short-landscape test: the app bar must stay
+        // visible, while the hero and the removal action must remain reachable
+        // through the scrollable content.
+        val backDescription = ApplicationProvider.getApplicationContext<Context>()
+            .getString(R.string.content_desc_back)
+        composeTestRule.onNodeWithContentDescription(backDescription).assertIsDisplayed()
+        composeTestRule.onNodeWithText(visitedCountry.region).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(string(R.string.mark_as_not_visited)).performScrollTo().assertIsDisplayed()
+    }
+}

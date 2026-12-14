@@ -1,5 +1,6 @@
 package com.tecruz.countrytracker.features.countrydetail.presentation.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.Surface
 
 @Composable
 fun UnvisitedConfirmationDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
@@ -22,12 +22,13 @@ fun UnvisitedConfirmationDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         text = {
             // Long Portuguese copy at 200% font scale stays scrollable so the
             // confirmation and cancellation actions remain reachable.
-            Text(
-                text = stringResource(R.string.confirm_unvisit_message),
+            Column(
                 modifier = Modifier
                     .heightIn(max = 320.dp)
                     .verticalScroll(rememberScrollState()),
-            )
+            ) {
+                Text(stringResource(R.string.confirm_unvisit_message))
+            }
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
@@ -42,6 +43,5 @@ fun UnvisitedConfirmationDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
                 Text(stringResource(R.string.cancel))
             }
         },
-        containerColor = Surface,
     )
 }

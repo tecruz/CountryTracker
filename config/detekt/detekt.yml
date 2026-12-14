@@ -505,7 +505,7 @@ style:
   UnusedPrivateMember:
     active: true
     allowedNames: ''
-    ignoreAnnotated: ['Preview', 'DevicePreviews']
+    ignoreAnnotated: ['Preview', 'DevicePreviews', 'DeviceThemePreviews']
   UnusedPrivateProperty:
     active: true
     allowedNames: '_|ignored|expected|serialVersionUID'

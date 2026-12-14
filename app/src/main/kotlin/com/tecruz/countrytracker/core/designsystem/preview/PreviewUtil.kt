@@ -2,6 +2,7 @@ package com.tecruz.countrytracker.core.designsystem.preview
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
@@ -11,12 +12,20 @@ import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
  * Wraps preview content with the app theme and provides a [WindowSizeClass]
  * derived from the preview's configured dimensions.
  *
+ * The defaults come from the current preview configuration, so medium and
+ * expanded `@Preview` surfaces exercise their own size class instead of
+ * always falling back to a phone-sized one.
+ *
  * @param widthDp The width of the preview surface in dp.
  * @param heightDp The height of the preview surface in dp.
  * @param content The composable preview content.
  */
 @Composable
-fun PreviewWrapper(widthDp: Int = 360, heightDp: Int = 640, content: @Composable () -> Unit) {
+fun PreviewWrapper(
+    widthDp: Int = LocalConfiguration.current.screenWidthDp,
+    heightDp: Int = LocalConfiguration.current.screenHeightDp,
+    content: @Composable () -> Unit,
+) {
     val windowSizeClass = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(
         widthDp = widthDp.toFloat(),
         heightDp = heightDp.toFloat(),
