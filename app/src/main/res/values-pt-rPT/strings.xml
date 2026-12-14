@@ -113,7 +113,10 @@
     <string name="error_parse_map">Não foi possível ler as formas do mapa-múndi</string>
     <string name="action_retry">Tentar novamente</string>
     <string name="error_load_country">Não foi possível carregar os detalhes do país</string>
+    <string name="error_country_not_found">País não encontrado</string>
+    <string name="error_load_catalog">Não foi possível carregar a lista de países. Tente novamente.</string>
     <string name="error_save_failed">Não foi possível guardar as alterações</string>
+    <string name="error_save_notes">Não foi possível guardar as suas notas. Tente novamente.</string>
     <string name="error_notes_too_long">As notas não podem exceder %1$d caracteres</string>
     <string name="error_dismiss">Dispensar</string>
     <string name="error_bad_request">Pedido inválido</string>

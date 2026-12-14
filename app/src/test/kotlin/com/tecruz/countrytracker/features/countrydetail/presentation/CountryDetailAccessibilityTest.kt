@@ -2,6 +2,9 @@ package com.tecruz.countrytracker.features.countrydetail.presentation
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -25,6 +28,8 @@ import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.domain.model.Country
+import com.tecruz.countrytracker.core.presentation.UiText
+import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesDialog
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import com.tecruz.countrytracker.test.ProvideLocale
 import org.junit.After
@@ -35,6 +40,7 @@ import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -211,6 +217,60 @@ class CountryDetailAccessibilityTest {
         composeTestRule.onNodeWithText("Marcar como não visitado").performScrollTo()
             .assertIsDisplayed()
             .assertWidthIsAtLeast(1.dp)
+    }
+
+    @Test
+    fun `saving notes exposes the saving label and blocks dismissal`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                NotesDialog(
+                    currentNotes = "Existing notes",
+                    onDismiss = {},
+                    onSave = {},
+                    isSaving = true,
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithContentDescription("Saving").assertExists()
+        composeTestRule.onNodeWithText("Cancel").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `failed notes save is announced politely`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                NotesDialog(
+                    currentNotes = "Existing notes",
+                    onDismiss = {},
+                    onSave = {},
+                    saveError = UiText.StringResource(R.string.error_save_notes),
+                )
+            }
+        }
+
+        val message = RuntimeEnvironment.getApplication().getString(R.string.error_save_notes)
+        composeTestRule.onNodeWithText(message).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rPT")
+    fun `Portuguese notes failure is localized`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                NotesDialog(
+                    currentNotes = "Notas existentes",
+                    onDismiss = {},
+                    onSave = {},
+                    saveError = UiText.StringResource(R.string.error_save_notes),
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Não foi possível guardar as suas notas. Tente novamente.")
+            .assertExists()
     }
 
     private fun showDetail(

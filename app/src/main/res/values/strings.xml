@@ -108,7 +108,10 @@
     <string name="error_parse_map">Could not read the world map shapes</string>
     <string name="action_retry">Retry</string>
     <string name="error_load_country">Failed to load country details</string>
+    <string name="error_country_not_found">Country not found</string>
+    <string name="error_load_catalog">Could not load the country list. Please try again.</string>
     <string name="error_save_failed">Failed to save changes</string>
+    <string name="error_save_notes">Could not save your notes. Please try again.</string>
     <string name="error_notes_too_long">Notes cannot exceed %1$d characters</string>
     <string name="error_dismiss">Dismiss</string>
     <string name="error_bad_request">Bad request</string>

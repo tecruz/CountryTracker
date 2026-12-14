@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -28,6 +29,7 @@ import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesDialog
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import org.junit.After
@@ -56,6 +58,8 @@ class CountryDetailScreenComposableTest {
     )
 
     private val actions = mutableListOf<CountryDetailAction>()
+
+    private var screenState by mutableStateOf(CountryDetailState())
 
     private fun string(id: Int): String = ApplicationProvider.getApplicationContext<Context>().getString(id)
 
@@ -96,6 +100,21 @@ class CountryDetailScreenComposableTest {
                 CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
                     CountryDetailScreen(
                         state = CountryDetailState(country = country, isLoading = false),
+                        onAction = { actions += it },
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+    }
+
+    private fun showScreenState(initial: CountryDetailState) {
+        screenState = initial
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    CountryDetailScreen(
+                        state = screenState,
                         onAction = { actions += it },
                         onNavigateBack = {},
                     )
@@ -257,6 +276,158 @@ class CountryDetailScreenComposableTest {
         restorationTester.emulateSavedInstanceStateRestore()
 
         composeTestRule.onNodeWithText("Unsaved draft", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `notesDialog remains open while saving`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saving)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithContentDescription(string(R.string.content_desc_saving)).assertExists()
+        composeTestRule.onNode(hasText("Cancel") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `failed notes save keeps exact draft and displays inline error`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("My retained draft")
+
+        screenState = screenState.copy(
+            notesSaveState = NotesSaveState.Failed(UiText.StringResource(R.string.error_save_notes)),
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("My retained draft", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText(string(R.string.error_save_notes), useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `retry saves retained draft and closes only on success`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Retry me")
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+
+        screenState = screenState.copy(
+            notesSaveState = NotesSaveState.Failed(UiText.StringResource(R.string.error_save_notes)),
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+
+        val submitted = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>()
+        assertEquals(2, submitted.size)
+        assertTrue(submitted.all { it.notes == "Retry me" })
+
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(requestId = 2))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `unrelated country emission does not reset draft`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Draft stays")
+
+        screenState = screenState.copy(country = visitedCountry.copy(notes = "Persisted from Room"))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Draft stays", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `successful save without changed persisted text closes dialog`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(requestId = 1))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `failed draft survives state restoration`() {
+        val restorationTester = StateRestorationTester(composeTestRule)
+        restorationTester.setContent {
+            CountryTrackerTheme {
+                NotesDialog(
+                    currentNotes = "Original notes",
+                    onDismiss = {},
+                    onSave = {},
+                    saveError = UiText.StringResource(R.string.error_save_notes),
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Unsaved failed draft")
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithText("Unsaved failed draft", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText(string(R.string.error_save_notes), useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `cancel after failure discards draft`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Discarded failed draft")
+        screenState = screenState.copy(
+            notesSaveState = NotesSaveState.Failed(UiText.StringResource(R.string.error_save_notes)),
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(actions.contains(CountryDetailAction.OnClearNotesSaveState))
+
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Idle)
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNode(hasSetTextAction()).assert(hasText("Amazing trip!"))
+        composeTestRule.onNode(hasSetTextAction()).assert(!hasText("Discarded failed draft"))
+    }
+
+    @Test
+    fun `reopening editor does not consume old save success`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(requestId = 1))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+
+        // The old Saved state is still present in this fixture when the editor is reopened.
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `removed visit closes obsolete editor`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+
+        screenState = screenState.copy(
+            country = visitedCountry.copy(visited = false, visitedDate = null),
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(actions.contains(CountryDetailAction.OnClearNotesSaveState))
     }
 
     @Test
