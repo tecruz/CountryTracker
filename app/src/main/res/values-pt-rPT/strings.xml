@@ -36,6 +36,12 @@
         <item quantity="many">Mapa-múndi com %1$d países visitados</item>
         <item quantity="other">Mapa-múndi com %1$d países visitados</item>
     </plurals>
+    <string name="map_description_partial">Mapa-múndi: %1$s. %2$s.</string>
+    <plurals name="map_highlighted_country_count">
+        <item quantity="one">%1$d país destacado</item>
+        <item quantity="many">%1$d países destacados</item>
+        <item quantity="other">%1$d países destacados</item>
+    </plurals>
     <string name="map_show_country_list">Mostrar lista de países</string>
     <string name="map_hide_country_list">Ocultar lista de países</string>
     <string name="map_country_list_expanded">Lista de países expandida</string>

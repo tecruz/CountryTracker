@@ -35,6 +35,11 @@
         <item quantity="one">World map with %1$d visited country</item>
         <item quantity="other">World map with %1$d visited countries</item>
     </plurals>
+    <string name="map_description_partial">World map: %1$s. %2$s.</string>
+    <plurals name="map_highlighted_country_count">
+        <item quantity="one">%1$d country highlighted</item>
+        <item quantity="other">%1$d countries highlighted</item>
+    </plurals>
     <string name="map_show_country_list">Show country list</string>
     <string name="map_hide_country_list">Hide country list</string>
     <string name="map_country_list_expanded">Country list expanded</string>
