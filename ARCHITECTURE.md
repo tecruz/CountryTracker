@@ -561,7 +561,7 @@ Instrumented tests use `androidx.test.runner.AndroidJUnitRunner`.
 | Library | Purpose |
 |---------|---------|
 | JUnit 4.13.2 | Unit test framework |
-| MockK 1.14.12 | Mocking library |
+| MockK 1.14.13 | Mocking library |
 | Turbine 1.2.1 | Flow testing |
 | Coroutines Test 1.11.0 | Coroutine testing |
 | Arch Core Testing 2.2.0 | Architecture component testing |
