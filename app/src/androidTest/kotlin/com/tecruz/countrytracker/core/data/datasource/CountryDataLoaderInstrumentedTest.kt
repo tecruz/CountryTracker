@@ -5,7 +5,10 @@ import android.content.ContextWrapper
 import android.content.res.AssetManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.IOException
+import java.io.InputStream
 
 /**
  * Instrumented coverage for [CountryDataLoader].
@@ -54,6 +58,9 @@ class CountryDataLoaderInstrumentedTest {
         assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
     }
 
+    // MockK can only mock the final AssetManager on API 28+. The same cases also run on the JVM in
+    // CountryDataLoaderTest, so API 24 is covered there.
+    @SdkSuppress(minSdkVersion = 28)
     @Test
     fun catalogWithValidAndMalformedEntriesReturnsNoPartialResult() {
         val context = contextWithAsset(
@@ -68,6 +75,9 @@ class CountryDataLoaderInstrumentedTest {
         assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
     }
 
+    // MockK can only mock the final AssetManager on API 28+. The same cases also run on the JVM in
+    // CountryDataLoaderTest, so API 24 is covered there.
+    @SdkSuppress(minSdkVersion = 28)
     @Test
     fun blankRequiredMetadataIsRejected() {
         val context = contextWithAsset(
@@ -77,6 +87,9 @@ class CountryDataLoaderInstrumentedTest {
         assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
     }
 
+    // MockK can only mock the final AssetManager on API 28+. The same cases also run on the JVM in
+    // CountryDataLoaderTest, so API 24 is covered there.
+    @SdkSuppress(minSdkVersion = 28)
     @Test
     fun validMetadataKeepsSortedOrderAndEntityDefaults() {
         val context = contextWithAsset(
