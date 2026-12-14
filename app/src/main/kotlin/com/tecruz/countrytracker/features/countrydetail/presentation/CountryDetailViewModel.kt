@@ -15,6 +15,7 @@ import com.tecruz.countrytracker.features.countrydetail.domain.MarkCountryAsVisi
 import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryNotesUseCase
 import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryRatingUseCase
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.toUi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class CountryDetailViewModel(
     getCountryByCodeUseCase: GetCountryByCodeUseCase,
@@ -47,12 +49,13 @@ class CountryDetailViewModel(
         CountryDetailState(
             country = country?.toUi(),
             isLoading = internal.isLoading,
-            isSaving = internal.isSaving,
+            isSaving = internal.pendingWrites > 0,
             error = internal.error ?: if (country == null && !internal.isLoading) {
                 DataError.Local.NOT_FOUND.toUiText()
             } else {
                 null
             },
+            notesSaveState = internal.notesSaveState,
         )
     }.onStart {
         _internalState.update { it.copy(isLoading = false) } // Initially false since flow will emit
@@ -65,115 +68,158 @@ class CountryDetailViewModel(
     private val _events = Channel<CountryDetailEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
+    /**
+     * Accepted writes are processed in action order by a single consumer.
+     * SQL statements remain conditional, so the queue complements rather than
+     * replaces the visited-state guards in the database.
+     */
+    private val writes = Channel<WriteRequest>(Channel.UNLIMITED)
+    private var nextNotesRequestId = 0L
+
+    init {
+        viewModelScope.launch {
+            for (request in writes) {
+                try {
+                    if (isStillAllowed(request)) {
+                        withContext(dispatcherProvider.io) { execute(request) }
+                        if (request is WriteRequest.UpdateNotes) {
+                            _internalState.update {
+                                it.copy(notesSaveState = NotesSaveState.Saved(request.requestId))
+                            }
+                        }
+                    } else if (request is WriteRequest.UpdateNotes) {
+                        _internalState.update { it.copy(notesSaveState = NotesSaveState.Idle) }
+                    }
+                } catch (cancellation: CancellationException) {
+                    if (request is WriteRequest.UpdateNotes) {
+                        _internalState.update { it.copy(notesSaveState = NotesSaveState.Idle) }
+                    }
+                    throw cancellation
+                } catch (failure: Exception) {
+                    handleWriteFailure(request, failure)
+                } finally {
+                    _internalState.update {
+                        it.copy(
+                            pendingWrites = (it.pendingWrites - 1).coerceAtLeast(0),
+                            notesPending = if (request is WriteRequest.UpdateNotes) {
+                                false
+                            } else {
+                                it.notesPending
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun onAction(action: CountryDetailAction) {
         when (action) {
-            is CountryDetailAction.OnMarkAsVisited -> markAsVisited(action.date)
-            is CountryDetailAction.OnUpdateVisitDate -> updateVisitDate(action.date)
-            is CountryDetailAction.OnMarkAsUnvisited -> markAsUnvisited()
-            is CountryDetailAction.OnUpdateNotes -> updateNotes(action.notes)
-            is CountryDetailAction.OnUpdateRating -> updateRating(action.rating)
+            is CountryDetailAction.OnMarkAsVisited -> {
+                if (state.value.country?.visited == false) enqueue(WriteRequest.CreateVisit(countryCode, action.date))
+            }
+            is CountryDetailAction.OnUpdateVisitDate -> {
+                if (state.value.country?.visited == true) {
+                    enqueue(WriteRequest.UpdateVisitDate(countryCode, action.date))
+                }
+            }
+            is CountryDetailAction.OnMarkAsUnvisited -> {
+                if (state.value.country?.visited == true) enqueue(WriteRequest.RemoveVisit(countryCode))
+            }
+            is CountryDetailAction.OnUpdateNotes -> {
+                if (state.value.country?.visited == true) enqueueNotes(action.notes)
+            }
+            is CountryDetailAction.OnUpdateRating -> {
+                if (state.value.country?.visited == true) enqueue(WriteRequest.UpdateRating(countryCode, action.rating))
+            }
             is CountryDetailAction.OnClearError -> _internalState.update { it.copy(error = null) }
+            is CountryDetailAction.OnClearNotesSaveState ->
+                _internalState.update { it.copy(notesSaveState = NotesSaveState.Idle) }
         }
     }
 
-    private fun markAsVisited(date: Long) {
-        if (state.value.country?.visited != false) return
-        viewModelScope.launch(dispatcherProvider.io) {
-            _internalState.update { it.copy(isSaving = true) }
-            try {
-                markCountryAsVisitedUseCase(countryCode, date)
-            } catch (e: Exception) {
-                android.util.Log.e("CountryDetailVM", "Failed to mark as visited", e)
-                _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
-            } finally {
-                _internalState.update { it.copy(isSaving = false) }
-            }
+    private fun enqueueNotes(notes: String) {
+        if (_internalState.value.notesPending) return
+        val requestId = ++nextNotesRequestId
+        _internalState.update {
+            it.copy(
+                notesPending = true,
+                notesSaveState = NotesSaveState.Saving,
+            )
+        }
+        enqueue(WriteRequest.UpdateNotes(countryCode, notes, requestId))
+    }
+
+    private fun enqueue(request: WriteRequest) {
+        _internalState.update { it.copy(pendingWrites = it.pendingWrites + 1) }
+        if (writes.trySend(request).isFailure) {
+            _internalState.update { it.copy(pendingWrites = (it.pendingWrites - 1).coerceAtLeast(0)) }
         }
     }
 
-    private fun updateVisitDate(date: Long) {
-        if (state.value.country?.visited != true) return
-        viewModelScope.launch(dispatcherProvider.io) {
-            _internalState.update { it.copy(isSaving = true) }
-            try {
-                markCountryAsVisitedUseCase.updateDate(countryCode, date)
-            } catch (e: Exception) {
-                android.util.Log.e("CountryDetailVM", "Failed to update visit date", e)
-                _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
-            } finally {
-                _internalState.update { it.copy(isSaving = false) }
-            }
+    private fun isStillAllowed(request: WriteRequest): Boolean {
+        val country = state.value.country ?: return false
+        return when (request) {
+            is WriteRequest.CreateVisit -> !country.visited
+            else -> country.visited
         }
     }
 
-    private fun markAsUnvisited() {
-        if (state.value.country?.visited != true) return
-        viewModelScope.launch(dispatcherProvider.io) {
-            _internalState.update { it.copy(isSaving = true) }
-            try {
-                markCountryAsUnvisitedUseCase(countryCode)
-            } catch (e: Exception) {
-                android.util.Log.e("CountryDetailVM", "Failed to mark as unvisited", e)
-                _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
-            } finally {
-                _internalState.update { it.copy(isSaving = false) }
-            }
+    private suspend fun execute(request: WriteRequest) {
+        when (request) {
+            is WriteRequest.CreateVisit -> markCountryAsVisitedUseCase(request.code, request.date)
+            is WriteRequest.UpdateVisitDate -> markCountryAsVisitedUseCase.updateDate(request.code, request.date)
+            is WriteRequest.UpdateNotes -> updateCountryNotesUseCase(request.code, request.notes)
+            is WriteRequest.UpdateRating -> updateCountryRatingUseCase(request.code, request.rating)
+            is WriteRequest.RemoveVisit -> markCountryAsUnvisitedUseCase(request.code)
         }
     }
 
-    private fun updateNotes(notes: String) {
-        if (state.value.country?.visited != true) return
-        viewModelScope.launch(dispatcherProvider.io) {
-            _internalState.update { it.copy(isSaving = true) }
-            try {
-                updateCountryNotesUseCase(countryCode, notes)
-            } catch (e: IllegalArgumentException) {
-                android.util.Log.e("CountryDetailVM", "Invalid notes", e)
-                _internalState.update {
-                    it.copy(
-                        error = UiText.StringResource(
-                            R.string.error_notes_too_long,
-                            arrayOf(Country.MAX_NOTES_LENGTH),
-                        ),
-                    )
+    private fun handleWriteFailure(request: WriteRequest, failure: Exception) {
+        android.util.Log.e("CountryDetailVM", "Write failed: $request", failure)
+        when (request) {
+            is WriteRequest.UpdateNotes -> {
+                val message = if (failure is IllegalArgumentException) {
+                    UiText.StringResource(R.string.error_notes_too_long, arrayOf(Country.MAX_NOTES_LENGTH))
+                } else {
+                    UiText.StringResource(R.string.error_save_notes)
                 }
-            } catch (e: Exception) {
-                android.util.Log.e("CountryDetailVM", "Failed to update notes", e)
-                _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
-            } finally {
-                _internalState.update { it.copy(isSaving = false) }
+                _internalState.update { it.copy(notesSaveState = NotesSaveState.Failed(message)) }
             }
+            is WriteRequest.UpdateRating -> {
+                val message = if (failure is IllegalArgumentException) {
+                    UiText.StringResource(
+                        R.string.error_invalid_rating,
+                        arrayOf(Country.MIN_RATING, Country.MAX_RATING),
+                    )
+                } else {
+                    UiText.StringResource(R.string.error_save_failed)
+                }
+                _internalState.update { it.copy(error = message) }
+            }
+            else -> _internalState.update { it.copy(error = UiText.StringResource(R.string.error_save_failed)) }
         }
     }
 
-    private fun updateRating(rating: Int) {
-        if (state.value.country?.visited != true) return
-        viewModelScope.launch(dispatcherProvider.io) {
-            _internalState.update { it.copy(isSaving = true) }
-            try {
-                updateCountryRatingUseCase(countryCode, rating)
-            } catch (e: IllegalArgumentException) {
-                android.util.Log.e("CountryDetailVM", "Invalid rating", e)
-                _internalState.update {
-                    it.copy(
-                        error = UiText.StringResource(
-                            R.string.error_invalid_rating,
-                            arrayOf(Country.MIN_RATING, Country.MAX_RATING),
-                        ),
-                    )
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("CountryDetailVM", "Failed to update rating", e)
-                _internalState.update { it.copy(error = DataError.Local.UNKNOWN.toUiText()) }
-            } finally {
-                _internalState.update { it.copy(isSaving = false) }
-            }
-        }
+    private sealed interface WriteRequest {
+        val code: String
+
+        data class CreateVisit(override val code: String, val date: Long) : WriteRequest
+
+        data class UpdateVisitDate(override val code: String, val date: Long) : WriteRequest
+
+        data class UpdateNotes(override val code: String, val notes: String, val requestId: Long) : WriteRequest
+
+        data class UpdateRating(override val code: String, val rating: Int) : WriteRequest
+
+        data class RemoveVisit(override val code: String) : WriteRequest
     }
 
     private data class InternalState(
         val isLoading: Boolean = false,
-        val isSaving: Boolean = false,
+        val pendingWrites: Int = 0,
         val error: UiText? = null,
+        val notesSaveState: NotesSaveState = NotesSaveState.Idle,
+        val notesPending: Boolean = false,
     )
 }

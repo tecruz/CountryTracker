@@ -2,6 +2,7 @@ package com.tecruz.countrytracker.features.countrydetail.presentation
 
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
+import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.domain.model.Country
@@ -14,10 +15,13 @@ import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryNote
 import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryRatingUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
@@ -110,6 +114,23 @@ class CountryDetailViewModelTest {
 
     private fun useVisitedCountry() {
         every { getCountryByCodeUseCase(countryCode) } returns flowOf(visitedCountry)
+    }
+
+    /** Waits for the next state where no write is outstanding. */
+    private suspend fun ReceiveTurbine<CountryDetailState>.awaitIdle(): CountryDetailState {
+        while (true) {
+            val item = awaitItem()
+            if (!item.isSaving) return item
+        }
+    }
+
+    private suspend fun ReceiveTurbine<CountryDetailState>.awaitNotes(
+        predicate: (NotesSaveState) -> Boolean,
+    ): CountryDetailState {
+        while (true) {
+            val item = awaitItem()
+            if (predicate(item.notesSaveState)) return item
+        }
     }
 
     @Test
@@ -213,13 +234,12 @@ class CountryDetailViewModelTest {
         viewModel.state.test {
             awaitItem() // Initial state
 
-            // Trigger action that throws validation error
             viewModel.onAction(CountryDetailAction.OnUpdateNotes(longNotes))
 
-            val errorState = awaitItem()
+            val errorState = awaitNotes { it is NotesSaveState.Failed }
             assertEquals(
                 UiText.StringResource(R.string.error_notes_too_long, arrayOf(Country.MAX_NOTES_LENGTH)),
-                errorState.error,
+                (errorState.notesSaveState as NotesSaveState.Failed).message,
             )
             cancelAndIgnoreRemainingEvents()
         }
@@ -236,10 +256,9 @@ class CountryDetailViewModelTest {
         viewModel.state.test {
             awaitItem() // Initial state
 
-            // Trigger action that throws validation error
             viewModel.onAction(CountryDetailAction.OnUpdateRating(6))
 
-            val errorState = awaitItem()
+            val errorState = awaitIdle()
             assertEquals(
                 UiText.StringResource(
                     R.string.error_invalid_rating,
@@ -262,14 +281,12 @@ class CountryDetailViewModelTest {
         viewModel.state.test {
             awaitItem() // Initial state
 
-            // Trigger an error
             viewModel.onAction(CountryDetailAction.OnUpdateRating(10))
-            val errorState = awaitItem()
+            val errorState = awaitIdle()
             assertNotNull("Error should not be null after action", errorState.error)
 
-            // Clear the error
             viewModel.onAction(CountryDetailAction.OnClearError)
-            val clearedState = awaitItem()
+            val clearedState = awaitIdle()
             assertNull("Error should be null after clear", clearedState.error)
 
             cancelAndIgnoreRemainingEvents()
@@ -353,7 +370,7 @@ class CountryDetailViewModelTest {
 
             viewModel.onAction(CountryDetailAction.OnMarkAsVisited(1L))
 
-            val errorState = awaitItem()
+            val errorState = awaitIdle()
             assertNotNull("Error should not be null", errorState.error)
             assertFalse(errorState.isSaving)
             cancelAndIgnoreRemainingEvents()
@@ -372,7 +389,7 @@ class CountryDetailViewModelTest {
 
             viewModel.onAction(CountryDetailAction.OnMarkAsUnvisited)
 
-            val errorState = awaitItem()
+            val errorState = awaitIdle()
             assertNotNull("Error should not be null", errorState.error)
             assertFalse(errorState.isSaving)
             cancelAndIgnoreRemainingEvents()
@@ -391,9 +408,11 @@ class CountryDetailViewModelTest {
 
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("note"))
 
-            val errorState = awaitItem()
-            assertNotNull("Error should not be null", errorState.error)
-            assertFalse(errorState.isSaving)
+            val errorState = awaitNotes { it is NotesSaveState.Failed }
+            assertEquals(
+                UiText.StringResource(R.string.error_save_notes),
+                (errorState.notesSaveState as NotesSaveState.Failed).message,
+            )
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -410,10 +429,226 @@ class CountryDetailViewModelTest {
 
             viewModel.onAction(CountryDetailAction.OnUpdateRating(3))
 
-            val errorState = awaitItem()
+            val errorState = awaitIdle()
             assertNotNull("Error should not be null", errorState.error)
             assertFalse(errorState.isSaving)
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    // region Ordered writes and notes persistence
+
+    @Test
+    fun `queued rating changes commit in action order`() = runTest {
+        useVisitedCountry()
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(2))
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerifyOrder {
+            updateCountryRatingUseCase(countryCode, 1)
+            updateCountryRatingUseCase(countryCode, 2)
+        }
+    }
+
+    @Test
+    fun `saving remains true until all accepted writes complete`() = runTest {
+        useVisitedCountry()
+        val gates = listOf(CompletableDeferred<Unit>(), CompletableDeferred<Unit>())
+        var call = 0
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers {
+            gates[call++].await()
+        }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(2))
+            assertTrue(viewModel.state.value.isSaving)
+
+            gates[0].complete(Unit)
+            assertTrue("Second write is still outstanding", viewModel.state.value.isSaving)
+
+            gates[1].complete(Unit)
+            assertFalse(viewModel.state.value.isSaving)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `failed write does not cancel subsequent writes`() = runTest {
+        useVisitedCountry()
+        var call = 0
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers {
+            if (call++ == 0) error("disk failure")
+        }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(2))
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify { updateCountryRatingUseCase(countryCode, 2) }
+    }
+
+    @Test
+    fun `notes save failure retains retryable error`() = runTest {
+        useVisitedCountry()
+        var call = 0
+        coEvery { updateCountryNotesUseCase(any(), any()) } coAnswers {
+            if (call++ == 0) error("disk failure")
+        }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            val failed = awaitNotes { it is NotesSaveState.Failed }
+            assertEquals(
+                UiText.StringResource(R.string.error_save_notes),
+                (failed.notesSaveState as NotesSaveState.Failed).message,
+            )
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertTrue(saved.notesSaveState is NotesSaveState.Saved)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `successful notes save emits acknowledgement`() = runTest {
+        useVisitedCountry()
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertTrue((saved.notesSaveState as NotesSaveState.Saved).requestId > 0)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `saving identical notes still acknowledges success`() = runTest {
+        useVisitedCountry()
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes(visitedCountry.notes))
+
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertTrue(saved.notesSaveState is NotesSaveState.Saved)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify { updateCountryNotesUseCase(countryCode, visitedCountry.notes) }
+    }
+
+    @Test
+    fun `duplicate save while pending submits once`() = runTest {
+        useVisitedCountry()
+        val gate = CompletableDeferred<Unit>()
+        coEvery { updateCountryNotesUseCase(any(), any()) } coAnswers { gate.await() }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("first"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("second"))
+            gate.complete(Unit)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify(exactly = 1) { updateCountryNotesUseCase(any(), any()) }
+        coVerify { updateCountryNotesUseCase(countryCode, "first") }
+    }
+
+    @Test
+    fun `note failure does not consume unrelated write errors`() = runTest {
+        useVisitedCountry()
+        coEvery { updateCountryRatingUseCase(any(), any()) } throws IllegalStateException("rating failure")
+        coEvery { updateCountryNotesUseCase(any(), any()) } throws IllegalStateException("notes failure")
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            val ratingError = awaitIdle()
+            assertNotNull(ratingError.error)
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            awaitNotes { it is NotesSaveState.Failed }
+
+            viewModel.onAction(CountryDetailAction.OnClearNotesSaveState)
+            val afterClear = awaitIdle()
+            assertNotNull("Unrelated write error must survive", afterClear.error)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `cancellation is not reported as a save failure`() = runTest {
+        useVisitedCountry()
+        coEvery { updateCountryNotesUseCase(any(), any()) } throws CancellationException("cancelled")
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+
+            val state = awaitNotes { it !is NotesSaveState.Saving }
+            assertTrue(state.notesSaveState is NotesSaveState.Idle)
+            assertNull(state.error)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `write affecting no rows is not acknowledged as saved`() = runTest {
+        useVisitedCountry()
+        coEvery { updateCountryNotesUseCase(any(), any()) } throws
+            IllegalStateException("Expected exactly one updated row but updated 0")
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+
+            val state = awaitNotes { it is NotesSaveState.Failed }
+            assertTrue(state.notesSaveState is NotesSaveState.Failed)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // endregion
 }

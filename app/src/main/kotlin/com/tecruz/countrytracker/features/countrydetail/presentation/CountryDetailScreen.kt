@@ -92,6 +92,7 @@ fun CountryDetailScreen(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var datePickerEditsVisit by rememberSaveable { mutableStateOf(false) }
     var showNotesDialog by rememberSaveable { mutableStateOf(false) }
+    var acknowledgedNotesRequest by rememberSaveable { mutableStateOf<Long?>(null) }
     var showUnvisitedConfirmation by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val errorDismissText = stringResource(R.string.error_dismiss)
@@ -113,6 +114,20 @@ fun CountryDetailScreen(
             if (datePickerEditsVisit) {
                 showDatePicker = false
             }
+            if (showNotesDialog) {
+                showNotesDialog = false
+                onAction(CountryDetailAction.OnClearNotesSaveState)
+            }
+        }
+    }
+
+    // Close the notes editor only for the acknowledgement of its current submission.
+    LaunchedEffect(state.notesSaveState) {
+        val saved = state.notesSaveState as? NotesSaveState.Saved ?: return@LaunchedEffect
+        if (showNotesDialog && saved.requestId != acknowledgedNotesRequest) {
+            acknowledgedNotesRequest = saved.requestId
+            showNotesDialog = false
+            onAction(CountryDetailAction.OnClearNotesSaveState)
         }
     }
 
@@ -244,7 +259,13 @@ fun CountryDetailScreen(
                 // Notes Card
                 NotesCard(
                     notes = country.notes,
-                    onEditNotes = { showNotesDialog = true },
+                    onEditNotes = {
+                        (state.notesSaveState as? NotesSaveState.Saved)?.let {
+                            acknowledgedNotesRequest = it.requestId
+                        }
+                        onAction(CountryDetailAction.OnClearNotesSaveState)
+                        showNotesDialog = true
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
@@ -343,8 +364,13 @@ fun CountryDetailScreen(
     if (showNotesDialog) {
         NotesDialog(
             currentNotes = country.notes,
-            onDismiss = { showNotesDialog = false },
+            onDismiss = {
+                showNotesDialog = false
+                onAction(CountryDetailAction.OnClearNotesSaveState)
+            },
             onSave = { notes -> onAction(CountryDetailAction.OnUpdateNotes(notes)) },
+            isSaving = state.notesSaveState is NotesSaveState.Saving,
+            saveError = (state.notesSaveState as? NotesSaveState.Failed)?.message,
         )
     }
 }

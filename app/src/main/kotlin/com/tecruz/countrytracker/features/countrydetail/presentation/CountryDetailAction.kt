@@ -7,4 +7,5 @@ sealed interface CountryDetailAction {
     data class OnUpdateNotes(val notes: String) : CountryDetailAction
     data class OnUpdateRating(val rating: Int) : CountryDetailAction
     data object OnClearError : CountryDetailAction
+    data object OnClearNotesSaveState : CountryDetailAction
 }

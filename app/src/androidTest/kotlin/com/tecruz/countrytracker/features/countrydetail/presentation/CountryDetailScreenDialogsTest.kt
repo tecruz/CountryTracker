@@ -599,9 +599,8 @@ class CountryDetailScreenDialogsTest {
     }
 
     /**
-     * Verifies NotesDialog is dismissed after tapping "Save".
-     * Regression test: previously onDismiss was an empty lambda, so the internal
-     * onDismiss() call after save did nothing.
+     * Verifies NotesDialog stays open after Save until persistence is acknowledged,
+     * then dismisses on the matching Saved state.
      */
     @Test
     fun countryDetailScreen_notesDialog_dismissesAfterSave() {
@@ -627,11 +626,17 @@ class CountryDetailScreenDialogsTest {
         }
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
 
-        // Tap "Save"
+        // Tap "Save": the dialog remains open until the write is acknowledged.
         composeTestRule.onAllNodesWithText("Save", useUnmergedTree = true)[0].performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
 
-        // Dialog must be dismissed
+        stateFlow.value = stateFlow.value.copy(
+            notesSaveState = NotesSaveState.Saved(requestId = 1),
+        )
+        composeTestRule.waitForIdle()
+
+        // Dialog must be dismissed by the successful acknowledgement.
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
     }
 
