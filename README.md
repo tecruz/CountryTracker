@@ -74,7 +74,7 @@ A modern Android application for tracking countries you've visited around the wo
 | Code Formatting | Spotless + ktlint | 8.11.0 / 1.5.0 |
 | Static Analysis | Detekt | 1.23.8 |
 | Code Coverage | Kover + JaCoCo | 0.9.11 / 0.8.14 |
-| Build System | Gradle (Kotlin DSL) | 9.9.2 |
+| Build System | Gradle (Kotlin DSL) | 9.9.4 |
 | Annotation Processing | KSP | 2.3.13 |
 <!-- versions:tech-stack:end -->
 
