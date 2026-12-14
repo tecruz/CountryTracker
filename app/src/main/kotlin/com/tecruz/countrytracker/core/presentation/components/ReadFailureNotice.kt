@@ -1,4 +1,4 @@
-package com.tecruz.countrytracker.features.countrylist.presentation.components
+package com.tecruz.countrytracker.core.presentation.components
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth

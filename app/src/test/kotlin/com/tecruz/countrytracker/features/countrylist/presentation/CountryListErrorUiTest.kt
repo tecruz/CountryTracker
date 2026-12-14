@@ -18,7 +18,7 @@ import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.data.datasource.WorldMapPathData
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.presentation.UiText
-import com.tecruz.countrytracker.features.countrylist.presentation.components.ReadFailureNotice
+import com.tecruz.countrytracker.core.presentation.components.ReadFailureNotice
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapCanvas
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapCanvasPreview
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.model.CountryPathData

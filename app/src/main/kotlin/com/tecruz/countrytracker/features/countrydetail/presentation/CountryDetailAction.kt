@@ -8,4 +8,5 @@ sealed interface CountryDetailAction {
     data class OnUpdateRating(val rating: Int) : CountryDetailAction
     data object OnClearError : CountryDetailAction
     data object OnClearNotesSaveState : CountryDetailAction
+    data object OnRetry : CountryDetailAction
 }

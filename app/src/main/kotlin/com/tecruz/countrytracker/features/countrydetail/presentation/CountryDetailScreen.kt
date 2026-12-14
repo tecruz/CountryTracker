@@ -54,6 +54,8 @@ import com.tecruz.countrytracker.core.designsystem.preview.DeviceThemePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.ExcludeFromGeneratedCoverageReport
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewCountryDetails
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewWrapper
+import com.tecruz.countrytracker.core.presentation.UiText
+import com.tecruz.countrytracker.core.presentation.components.ReadFailureNotice
 import com.tecruz.countrytracker.core.presentation.localizedCountryName
 import com.tecruz.countrytracker.core.presentation.resolve
 import com.tecruz.countrytracker.core.util.contentPadding
@@ -92,6 +94,7 @@ fun CountryDetailScreen(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var datePickerEditsVisit by rememberSaveable { mutableStateOf(false) }
     var showNotesDialog by rememberSaveable { mutableStateOf(false) }
+    var notesSessionNotes by rememberSaveable { mutableStateOf("") }
     var acknowledgedNotesRequest by rememberSaveable { mutableStateOf<Long?>(null) }
     var showUnvisitedConfirmation by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -107,9 +110,15 @@ fun CountryDetailScreen(
     val errorMessage = state.error?.resolve()
 
     // A restored dialog must not outlive the visited state it was opened for.
-    // Clear it as soon as the country is no longer visited.
-    LaunchedEffect(country?.visited) {
-        if (country?.visited != true) {
+    // A temporary read failure keeps an open notes draft; only a definitive
+    // missing/unvisited country closes the obsolete editors.
+    val visitIsGone = when (state.readStatus) {
+        CountryDetailReadStatus.NotFound -> true
+        CountryDetailReadStatus.Ready -> country?.visited != true
+        else -> false
+    }
+    LaunchedEffect(visitIsGone) {
+        if (visitIsGone) {
             showUnvisitedConfirmation = false
             if (datePickerEditsVisit) {
                 showDatePicker = false
@@ -142,7 +151,76 @@ fun CountryDetailScreen(
         }
     }
 
-    if (state.isLoading) {
+    // Date Picker Dialog
+    if (showDatePicker && country != null) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = country.visitedDate ?: System.currentTimeMillis(),
+        )
+
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { date ->
+                            if (datePickerEditsVisit) {
+                                onAction(CountryDetailAction.OnUpdateVisitDate(date))
+                            } else {
+                                onAction(CountryDetailAction.OnMarkAsVisited(date))
+                            }
+                        }
+                        showDatePicker = false
+                    },
+                ) {
+                    Text(stringResource(R.string.ok), color = PrimaryGreen)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            colors = DatePickerDefaults.colors(
+                containerColor = Surface,
+            ),
+        ) {
+            DatePicker(
+                state = datePickerState,
+                colors = DatePickerDefaults.colors(
+                    selectedDayContainerColor = PrimaryGreen,
+                    todayContentColor = PrimaryGreen,
+                    todayDateBorderColor = PrimaryGreen,
+                ),
+            )
+        }
+    }
+
+    // Unvisited Confirmation Dialog. Only a currently visited country can be removed.
+    if (showUnvisitedConfirmation && country?.visited == true) {
+        UnvisitedConfirmationDialog(
+            onConfirm = {
+                onAction(CountryDetailAction.OnMarkAsUnvisited)
+                showUnvisitedConfirmation = false
+            },
+            onDismiss = { showUnvisitedConfirmation = false },
+        )
+    }
+
+    // Notes Dialog. The draft session is hoisted so a temporary read failure
+    // cannot destroy the editor's saveable state.
+    if (showNotesDialog) {
+        NotesDialog(
+            currentNotes = notesSessionNotes,
+            onDismiss = {
+                showNotesDialog = false
+                onAction(CountryDetailAction.OnClearNotesSaveState)
+            },
+            onSave = { notes -> onAction(CountryDetailAction.OnUpdateNotes(notes)) },
+            isSaving = state.notesSaveState is NotesSaveState.Saving,
+            saveError = (state.notesSaveState as? NotesSaveState.Failed)?.message,
+        )
+    }
+    if (state.readStatus == CountryDetailReadStatus.Loading) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -156,19 +234,28 @@ fun CountryDetailScreen(
     }
 
     if (country == null) {
-        // Accessible failure state instead of an indefinite spinner.
+        // Persistent read outcome instead of an indefinite spinner.
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
                 .padding(cPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(
-                text = errorMessage ?: stringResource(R.string.error_load_country),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (state.readStatus == CountryDetailReadStatus.Unavailable) {
+                ReadFailureNotice(
+                    message = UiText.StringResource(R.string.error_load_country),
+                    onRetry = { onAction(CountryDetailAction.OnRetry) },
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.error_country_not_found),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(modifier = Modifier.height(12.dp))
             Button(onClick = onNavigateBack, colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)) {
                 Text(stringResource(R.string.content_desc_back))
@@ -264,6 +351,7 @@ fun CountryDetailScreen(
                             acknowledgedNotesRequest = it.requestId
                         }
                         onAction(CountryDetailAction.OnClearNotesSaveState)
+                        notesSessionNotes = country.notes
                         showNotesDialog = true
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -303,75 +391,6 @@ fun CountryDetailScreen(
                 }
             }
         }
-    }
-
-    // Date Picker Dialog
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = country.visitedDate ?: System.currentTimeMillis(),
-        )
-
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { date ->
-                            if (datePickerEditsVisit) {
-                                onAction(CountryDetailAction.OnUpdateVisitDate(date))
-                            } else {
-                                onAction(CountryDetailAction.OnMarkAsVisited(date))
-                            }
-                        }
-                        showDatePicker = false
-                    },
-                ) {
-                    Text(stringResource(R.string.ok), color = PrimaryGreen)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-            colors = DatePickerDefaults.colors(
-                containerColor = Surface,
-            ),
-        ) {
-            DatePicker(
-                state = datePickerState,
-                colors = DatePickerDefaults.colors(
-                    selectedDayContainerColor = PrimaryGreen,
-                    todayContentColor = PrimaryGreen,
-                    todayDateBorderColor = PrimaryGreen,
-                ),
-            )
-        }
-    }
-
-    // Unvisited Confirmation Dialog. Only a currently visited country can be removed.
-    if (showUnvisitedConfirmation && country.visited) {
-        UnvisitedConfirmationDialog(
-            onConfirm = {
-                onAction(CountryDetailAction.OnMarkAsUnvisited)
-                showUnvisitedConfirmation = false
-            },
-            onDismiss = { showUnvisitedConfirmation = false },
-        )
-    }
-
-    // Notes Dialog
-    if (showNotesDialog) {
-        NotesDialog(
-            currentNotes = country.notes,
-            onDismiss = {
-                showNotesDialog = false
-                onAction(CountryDetailAction.OnClearNotesSaveState)
-            },
-            onSave = { notes -> onAction(CountryDetailAction.OnUpdateNotes(notes)) },
-            isSaving = state.notesSaveState is NotesSaveState.Saving,
-            saveError = (state.notesSaveState as? NotesSaveState.Failed)?.message,
-        )
     }
 }
 

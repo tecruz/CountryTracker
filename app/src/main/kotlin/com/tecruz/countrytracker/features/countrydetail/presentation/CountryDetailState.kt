@@ -5,6 +5,19 @@ import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 
 /**
+ * Outcome of reading the country route.
+ *
+ * [Ready] with a null country is not possible; a successful null read is [NotFound].
+ * [Unavailable] means the read failed and must not be presented as a missing country.
+ */
+enum class CountryDetailReadStatus {
+    Loading,
+    Ready,
+    NotFound,
+    Unavailable,
+}
+
+/**
  * Persistence lifecycle of the notes editor.
  *
  * [Saved] carries an acknowledgement id so a stale success cannot dismiss a
@@ -24,4 +37,9 @@ data class CountryDetailState(
     val error: UiText? = null,
     val isSaving: Boolean = false,
     val notesSaveState: NotesSaveState = NotesSaveState.Idle,
+    val readStatus: CountryDetailReadStatus = when {
+        isLoading -> CountryDetailReadStatus.Loading
+        country == null -> CountryDetailReadStatus.NotFound
+        else -> CountryDetailReadStatus.Ready
+    },
 )
