@@ -68,14 +68,22 @@ Then:
 Before configuring any signing secrets, protect the GitHub `release`
 environment:
 
-- Restrict deployment branches and tags to trusted branches and protected
-  release tags (for example the `v*` tag convention).
+- Restrict deployment branches and tags to the default branch and protected
+  `v*` release tags (an owner setting; verify it in GitHub rather than assuming
+  it is configured).
 - Enable required reviewers where the repository plan supports them.
 - Keep the signing secrets scoped to the `release` environment rather than
   repository-wide.
 
 Without those restrictions, an untrusted branch or tag could execute modified
 build code with production signing secrets.
+
+> **Release ref trust:** GitHub runs the release workflow from the dispatched or
+> tagged ref, not from the default branch. An older ref that predates the gated
+> `release.yml` would run the ungated workflow and bypass the preflight. Only
+> dispatch or tag default-branch commits that contain the current gate, and
+> require the `release` environment reviewer to verify this before approving
+> access.
 
 Required GitHub environment secrets:
 
@@ -138,17 +146,47 @@ Local signed build. Enter passwords without echoing them so they never reach
 shell history, or inject them from a secret manager:
 
 ```bash
-read -rsp 'Keystore password: ' RELEASE_STORE_PASSWORD; echo
-read -rsp 'Key password: ' RELEASE_KEY_PASSWORD; echo
-export RELEASE_STORE_FILE="$HOME/.android/countrytracker-upload.jks"
-export RELEASE_KEY_ALIAS=countrytracker-upload
-./gradlew bundleRelease
-unset RELEASE_STORE_PASSWORD RELEASE_KEY_PASSWORD
+(
+  set +x
+  set -euo pipefail
+
+  IFS= read -rsp 'Keystore password: ' RELEASE_STORE_PASSWORD
+  printf '\n'
+  IFS= read -rsp 'Key password: ' RELEASE_KEY_PASSWORD
+  printf '\n'
+
+  export RELEASE_STORE_FILE="$HOME/.android/countrytracker-upload.jks"
+  export RELEASE_KEY_ALIAS=countrytracker-upload
+  export RELEASE_STORE_PASSWORD RELEASE_KEY_PASSWORD
+
+  ./gradlew :app:bundleRelease --no-daemon --no-configuration-cache
+
+  aab=app/build/outputs/bundle/release/app-release.aab
+  test -s "$aab"
+
+  status=0
+  output="$(jarsigner -verify -strict \
+    -keystore "$RELEASE_STORE_FILE" \
+    -storepass:env RELEASE_STORE_PASSWORD \
+    "$aab" 2>&1)" || status=$?
+
+  printf '%s\n' "$output"
+  if [ "$status" -ne 0 ] ||
+    ! grep -q 'jar verified' <<< "$output" ||
+    grep -q 'jar is unsigned' <<< "$output"; then
+    echo 'AAB signature verification failed.' >&2
+    exit 1
+  fi
+)
 ```
 
-For scripted runs, read the values from your secret manager (for example
-`RELEASE_STORE_PASSWORD="$(secret-tool lookup ...)"`) instead of writing them
-inline. Signing inputs may also be placed in the user's
+> A successful Gradle build alone does not establish that the AAB is signed. Require successful strict verification and `jar verified`. If verification reports `jar is unsigned`, do not upload the bundle.
+>
+> Signing requires all four settings to be present and nonblank. With no nonblank signing settings, Gradle builds an unsigned bundle without a partial-configuration warning. With only some settings supplied, Gradle warns: `Release signing is partially configured, so the release build will be unsigned.` Check that all four variables are exported and that higher-precedence Gradle properties are not overriding them.
+
+> For scripted runs, have your secret manager inject the four signing settings as environment variables exported to Gradle. Never put passwords directly in command lines or shell history.
+
+Signing inputs may also be placed in the user's
 `~/.gradle/gradle.properties` (never in the repository's `gradle.properties`).
 
 Version overrides:
@@ -157,6 +195,16 @@ Version overrides:
 ./gradlew bundleRelease -PVERSION_CODE=2 -PVERSION_NAME=1.0.1
 VERSION_CODE=3 VERSION_NAME=1.1.0 ./gradlew bundleRelease
 ```
+
+> **CI prerequisite for workflow signing:** Wait for successful push CI on the default branch for the exact commit being released. The commit must remain reachable from that branch. The release workflow checks the latest matching `ci.yml` run and its current attempt before entering the protected `release` environment.
+>
+> Build & Unit Tests, Android Lint, Detekt Analysis, Code Formatting, both Instrumented Tests entries (API 24 and API 37.0), and Release Validation must all succeed. Documentation Versions may be skipped because it runs only on non-Dependabot pull requests.
+>
+> A successful pull-request run does not qualify. A rebase merge can produce a different commit SHA, so wait for the post-merge push run. CI cancels superseded runs on the same ref. Missing, cancelled, incomplete or unsuccessful evidence blocks signing, even if a later commit passed CI.
+>
+> If necessary, rerun all CI jobs for the exact push commit where available, wait for success, then retry the release for that commit. If qualifying evidence cannot be obtained, select a fully validated release commit. The signing job checks out the verified SHA, so moving a branch or tag cannot change the code selected by preflight.
+>
+> The workflow produces signed artifacts; publication remains owner-controlled.
 
 The signed release workflow (`.github/workflows/release.yml`,
 `Build Signed Release AAB`) supports manual dispatch with `version_code` and
@@ -304,9 +352,9 @@ Suggested rollout for eligible production updates:
 | 50% | 24–48 hours |
 | 100% | After final review |
 
-Percentage-based staged rollout may not be available for the first production
-release. In that case, use internal/closed testing and applicable availability
-controls before the approved initial launch.
+Percentage-based staged rollout is for eligible production updates. For first
+publication, control exposure through internal and closed testing tracks and the
+selected country/region availability before the approved production launch.
 
 Monitor Android vitals crash and ANR rates, startup failures, device/API-specific
 regressions, installation and upgrade failures, data-loss reports, tester
@@ -334,6 +382,7 @@ version.
 | Evidence | Value |
 |---|---|
 | Release commit/tag | Pending |
+| CI push run ID / attempt / verified SHA | Pending |
 | Version code/name | Pending |
 | AAB SHA-256 | Pending |
 | Upload certificate fingerprint | Pending |

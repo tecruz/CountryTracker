@@ -24,6 +24,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      - name: Test release CI gate
+        run: python3 scripts/ci/verify-release-ci.py --self-test
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
