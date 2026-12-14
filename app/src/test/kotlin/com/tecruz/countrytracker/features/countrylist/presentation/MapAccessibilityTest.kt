@@ -2,10 +2,13 @@ package com.tecruz.countrytracker.features.countrylist.presentation
 
 import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasText
@@ -24,6 +27,7 @@ import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
+import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.model.CountryPathData
 import com.tecruz.countrytracker.test.ProvideLocale
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,6 +59,22 @@ class MapAccessibilityTest {
         "\uD83C\uDDFA\uD83C\uDDF8",
     )
     private val france = CountryListItem("FR", "France", "Europe", true, "\uD83C\uDDEB\uD83C\uDDF7")
+    private val um = CountryListItem(
+        "UM",
+        "U.S. Minor Outlying Islands",
+        "Oceania",
+        false,
+        "\uD83C\uDDFA\uD83C\uDDF2",
+    )
+
+    private fun mappedPath(code: String): CountryPathData {
+        val bounds = Rect(0f, 0f, 10f, 10f)
+        val path = Path().apply { addRect(bounds) }
+        return CountryPathData(code, path, bounds)
+    }
+
+    private val mappedPaths: List<CountryPathData>
+        get() = listOf(mappedPath("US"), mappedPath("FR"))
 
     @After
     fun tearDown() {
@@ -88,6 +108,99 @@ class MapAccessibilityTest {
 
         composeTestRule.onNodeWithContentDescription("World map with 2 visited countries")
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `empty map summary is localized in Portuguese`() {
+        showMap(visitedCodes = emptySet(), locale = Locale.forLanguageTag("pt-PT"))
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals("Mapa-múndi sem países visitados")
+    }
+
+    @Test
+    fun `two mapped visits are announced in Portuguese`() {
+        showMap(visitedCodes = setOf("US", "FR"), locale = Locale.forLanguageTag("pt-PT"))
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals("Mapa-múndi com 2 países visitados")
+    }
+
+    @Test
+    fun `unmapped visit is announced separately from highlights`() {
+        showMap(
+            visitedCodes = setOf("UM"),
+            countries = emptyList(),
+            allCountries = listOf(um),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals(
+                "World map: 1 country visited. 0 countries highlighted.",
+            )
+    }
+
+    @Test
+    fun `unmapped visit is announced separately from highlights in Portuguese`() {
+        showMap(
+            visitedCodes = setOf("UM"),
+            countries = emptyList(),
+            allCountries = listOf(um),
+            locale = Locale.forLanguageTag("pt-PT"),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals("Mapa-múndi: 1 país visitado. 0 países destacados.")
+    }
+
+    @Test
+    fun `mapped and unmapped visits announce both counts`() {
+        showMap(
+            visitedCodes = setOf("US", "UM"),
+            allCountries = listOf(unitedStates, um),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals(
+                "World map: 2 countries visited. 1 country highlighted.",
+            )
+    }
+
+    @Test
+    fun `mapped and unmapped visits announce both counts in Portuguese`() {
+        showMap(
+            visitedCodes = setOf("US", "UM"),
+            allCountries = listOf(unitedStates, um),
+            locale = Locale.forLanguageTag("pt-PT"),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals("Mapa-múndi: 2 países visitados. 1 país destacado.")
+    }
+
+    @Test
+    fun `two mapped and one unmapped visit announce both counts`() {
+        showMap(
+            visitedCodes = setOf("US", "FR", "UM"),
+            allCountries = listOf(unitedStates, france, um),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals(
+                "World map: 3 countries visited. 2 countries highlighted.",
+            )
+    }
+
+    @Test
+    fun `two mapped and one unmapped visit announce both counts in Portuguese`() {
+        showMap(
+            visitedCodes = setOf("US", "FR", "UM"),
+            allCountries = listOf(unitedStates, france, um),
+            locale = Locale.forLanguageTag("pt-PT"),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals("Mapa-múndi: 3 países visitados. 2 países destacados.")
     }
 
     @Test
@@ -174,13 +287,6 @@ class MapAccessibilityTest {
 
     @Test
     fun `tracked country without an outline is still listed with an explanation`() {
-        val um = CountryListItem(
-            "UM",
-            "U.S. Minor Outlying Islands",
-            "Oceania",
-            false,
-            "\uD83C\uDDFA\uD83C\uDDF2",
-        )
         showMap(
             visitedCodes = emptySet(),
             countries = emptyList(),
@@ -191,6 +297,43 @@ class MapAccessibilityTest {
 
         composeTestRule.onNodeWithTag("map_country_UM").assertExists()
         composeTestRule.onNodeWithText("This country has no outline on the map").assertExists()
+    }
+
+    @Test
+    fun `ready map with empty geometry reports a tracked visit as zero highlights`() {
+        showMap(
+            visitedCodes = setOf("US"),
+            mapState = WorldMapState(status = DataReadStatus.Ready, paths = emptyList()),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals(
+                "World map: 1 country visited. 0 countries highlighted.",
+            )
+    }
+
+    @Test
+    fun `visited country without an outline remains represented outside the canvas`() {
+        showMap(
+            visitedCodes = setOf("UM"),
+            countries = emptyList(),
+            allCountries = listOf(unitedStates, france, um),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals(
+                "World map: 1 country visited. 0 countries highlighted.",
+            )
+
+        composeTestRule.onNodeWithText("Show country list").performClick()
+
+        composeTestRule.onNodeWithTag("map_country_UM")
+            .assert(hasText("Visited", substring = true))
+        composeTestRule.onNodeWithText("This country has no outline on the map").assertExists()
+        composeTestRule.onNodeWithContentDescription("1 country visited")
+            .performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("3 countries total")
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -277,7 +420,10 @@ class MapAccessibilityTest {
         countries: List<CountryListItem> = listOf(france),
         allCountries: List<CountryListItem> = listOf(unitedStates, france),
         visitedCodesStatus: DataReadStatus = DataReadStatus.Ready,
-        mapState: WorldMapState = WorldMapState(status = DataReadStatus.Ready),
+        mapState: WorldMapState = WorldMapState(
+            status = DataReadStatus.Ready,
+            paths = mappedPaths,
+        ),
         countriesStatus: DataReadStatus = DataReadStatus.Ready,
         locale: Locale = Locale.ENGLISH,
         fontScale: Float = 1f,

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -73,15 +74,33 @@ fun WorldMapCanvas(
     unvisitedColor: Color = LandColor,
     borderColor: Color = MapBorder,
 ) {
-    // Localized summary; never dump ISO codes or rely on color alone.
-    val visitedDescription = if (visitedCountryCodes.isEmpty()) {
-        stringResource(R.string.map_description_empty)
-    } else {
-        pluralStringResource(
+    val outlineCodes = remember(countryPaths) {
+        countryPaths.mapTo(mutableSetOf()) { it.code }
+    }
+    val visitedCount = visitedCountryCodes.size
+    val highlightedCount = visitedCountryCodes.count { it in outlineCodes }
+    // Localized summary; never dump ISO codes or rely on color alone. Tracked
+    // visits without an outline are announced apart from visible highlights.
+    val visitedDescription = when {
+        visitedCount == 0 -> stringResource(R.string.map_description_empty)
+        visitedCount == highlightedCount -> pluralStringResource(
             R.plurals.map_description_visited,
-            visitedCountryCodes.size,
-            visitedCountryCodes.size,
+            visitedCount,
+            visitedCount,
         )
+        else -> {
+            val visited = pluralStringResource(
+                R.plurals.visited_country_count,
+                visitedCount,
+                visitedCount,
+            )
+            val highlighted = pluralStringResource(
+                R.plurals.map_highlighted_country_count,
+                highlightedCount,
+                highlightedCount,
+            )
+            stringResource(R.string.map_description_partial, visited, highlighted)
+        }
     }
 
     Box(
