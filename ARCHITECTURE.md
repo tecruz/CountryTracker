@@ -25,15 +25,15 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 
 ## Toolchain compatibility
 
-The version table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. The only catalog edit is Material 3 Adaptive, raised from 1.2.0 to 1.3.0 so the declaration matches Compose BOM `2026.09.00` (`2026.11.01` also selects 1.3.0). Gradle was already selecting 1.3.0. Newer releases were not applied only because they exist.
+The version table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`.
 
 | Requirement | Declared | Compatibility |
 |-------------|----------|----------------|
-| Android Gradle Plugin | 9.5.0 | Minimum Gradle 9.6.0, minimum JDK 17, maximum API level 37 |
-| Gradle wrapper | 9.8.2 | Newer than the AGP 9.5 minimum. CI and local builds use the wrapper |
+| Android Gradle Plugin | 9.5.3 | Applied through the Android application plugin alias in the version catalog. |
+| Gradle wrapper | 9.9.4 | CI and local builds use the Gradle wrapper. |
 | JDK | 17 | Bytecode target is Java 17. CI uses Temurin 17. AGP 9.5 runs on JDK 17 or newer |
-| Kotlin / KSP | 2.4.21 / 2.3.12 | KSP 2.3.x is the plugin line that supports Kotlin 2.4. Room's compiler runs on this KSP version |
-| Compose BOM | 2026.11.01 | Stable BOM. It selects Material 3 1.5.0 and Material 3 Adaptive 1.3.0, so the `1.5.0-rc01` Material 3 pin resolves to 1.5.0. The sections below that discuss the beta describe BOM 2026.09.00 |
+| Kotlin / KSP | 2.5.0 / 2.3.13 | Room's compiler is configured through KSP. |
+| Compose BOM | 2026.11.01 | Selects Material 3 1.5.0 and Material 3 Adaptive 1.3.0. The Material 3 catalog declaration is `1.5.0-rc01`. |
 | compileSdk / targetSdk | 37.1 / 37 | `compileSdk` is API 37.1, the Android 17 platform minor release required by Compose foundation 1.13.0 from BOM 2026.11.01. `targetSdk` stays on API 37 (37.0 behavior). AGP 9.5 supports API 37 |
 | minSdk | 24 | Unchanged |
 
@@ -45,38 +45,31 @@ Behavior changes that apply when an app targets API 37 were reviewed against thi
 
 - The app has no widgets, custom notification `RemoteViews`, SMS handling, local-network discovery, Bluetooth sockets, audio playback, or reflection on `MessageQueue` or `static final` fields.
 - `AndroidManifest.xml` does not set `screenOrientation`, `resizeableActivity`, or aspect-ratio constraints. Android 17 ignores those opt-outs on large screens (smallest width above 600dp) for apps targeting API 37. Layouts already follow `WindowSizeClass`, and instrumented tests cover compact, medium, tablet, foldable, and orientation changes.
-- The only permission is `INTERNET`. Country data is pre-populated; the app does not open its own network connections.
+- The app's source manifest declares no permissions. The [merged-manifest audit](docs/play-data-safety.md) records only the AndroidX Core signature-level permission `com.tecruz.countrytracker.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` in the debug and release applications. Neither includes `android.permission.INTERNET`. Country data is bundled locally.
 
-CI runs the instrumented suite on API 24 (minimum) and API 37.0 emulators (`.github/workflows/ci.yml`). API 24 uses the `default` x86_64 system image and API 37.0 uses `system-images;android-37.0;google_apis;x86_64` with a Pixel hardware profile. `sdkmanager --list` on the stable channel reports that image at revision 8, so the target entry matches the app's API 37 target instead of falling back to API 36. An API 37.0 system image was not booted for this check. With OpenJDK 17.0.20 and Android SDK Platform 37.0, `assembleDebug`, `testDebugUnitTest` (214 tests), `lintDebug`, `detekt`, `spotlessCheck`, and `bundleRelease` succeeded before the bump to Platform 37.1; CI verifies the build against 37.1. `bundleRelease` wrote an unsigned `app-release.aab`. Release signing is optional and requires all four signing settings described in the [release runbook](docs/release.md).
+CI runs the instrumented suite on API 24 (minimum) and API 37.0 emulators (`.github/workflows/ci.yml`). API 24 uses the `default` x86_64 system image and API 37.0 uses `system-images;android-37.0;google_apis;x86_64` with a Pixel hardware profile.
 
-### Material 3 Expressive beta
+### Release signing
 
-`androidx.compose.material3:material3` stays on **1.5.0-beta02**. That pin is intentional.
+Release APKs and bundles are unsigned by default. `app/build.gradle.kts` enables signing when `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD` are all nonblank. Gradle properties take precedence over environment variables. Partial configuration produces a warning and leaves the release unsigned.
 
-Compose BOM `2026.09.00` manages stable Material 3 **1.4.0**. In 1.4.0, `MaterialExpressiveTheme` is not public, and `LoadingIndicator` / `ContainedLoadingIndicator` do not exist. `CountryTrackerTheme`, `CountryListScreen`, and `CountryDetailScreen` call those APIs. Stable 1.5.0 is not published. The newest pre-release on 4 November 2026 is `1.5.0-rc01`. It was not adopted: the beta already resolves, and the release candidate's fixes are slider and toggle-button bugs this app does not use.
+CI validates unsigned release artifacts. The separate `.github/workflows/release.yml` workflow builds and verifies a signed AAB using the `release` environment. See the [release runbook](docs/release.md) for signing, versioning and publication procedures.
 
-Update for Compose BOM `2026.11.01`: the BOM now manages stable Material 3 **1.5.0**, so the `1.5.0-rc01` catalog pin resolves to 1.5.0 and the paragraphs in this section describe BOM `2026.09.00`. Removing the pin is a follow-up.
+### Material 3 Expressive
 
-Shipping the beta has these limits:
+The version catalog requests `1.5.0-rc01` for both `material3` and `material3-window-size-class`. Compose BOM `2026.11.01` selects stable Material 3 `1.5.0` and Material 3 Adaptive `1.3.0`. The generated version tables report catalog declarations rather than resolved dependency versions.
 
-- `LoadingIndicator` and `ContainedLoadingIndicator` still need `@OptIn(ExperimentalMaterial3ExpressiveApi)`. Those APIs can change before 1.5.0 stable.
-- `MaterialExpressiveTheme` is public in 1.5.0-beta02, but the artifact is a pre-release. Dependabot updates dependencies that are already pre-release, so it can propose `1.5.0-rc01` or stable `1.5.0` later.
-- The `androidx.compose.material3` atomic group moves `material3-window-size-class` to the same `1.5.0-beta02`. The catalog pins that artifact explicitly so the request matches resolution. Compose UI stays on the stable BOM (`ui` 1.12.1).
-- Material 3 Adaptive is the stable `1.3.0` from BOM `2026.09.00` and `2026.11.01`. An older catalog pin of `1.2.0` did not stick: Gradle conflict resolution selected `1.3.0`.
-
-`CountryListScreenComposableTest` and `CountryDetailScreenDialogsTest.countryDetailScreen_showsLoadingIndicator_whenUnvisitedAndSaving` cover the loading indicators. Screen tests run under `CountryTrackerTheme`.
-
-Replace `1.5.0-beta02` with stable `1.5.0` when that release exists. Returning to BOM-managed 1.4.0 requires removing the expressive calls.
+`CountryTrackerTheme` uses `MaterialExpressiveTheme`. `CountryListScreen` and `CountryDetailScreen` use expressive loading indicators. These components opt in to `ExperimentalMaterial3ExpressiveApi`.
 
 ### Detekt
 
-Detekt **1.23.8** is the latest stable release and is built against Kotlin 2.0.21. Detekt 2.0 is still alpha (`2.0.0-alpha.6` tracks Kotlin 2.4). This project's `detekt` task passes with `maxIssues: 0`, so the alpha was not adopted. If 1.23.8 starts failing on Kotlin 2.4 metadata, move to a stable Detekt 2.0.
+Detekt `1.23.8` is configured through the version catalog. CI runs `./gradlew detekt` with `maxIssues: 0`.
 
 ### Dependabot
 
-`.github/dependabot.yml` updates Gradle and GitHub Actions every Monday, with at most five open pull requests per ecosystem. Labels and commit prefixes match the existing history (`deps` / `ci`). There is no ignore rule for the Material 3 pre-release, so a later stable 1.5.0 can arrive as a normal Dependabot pull request.
+`.github/dependabot.yml` updates Gradle and GitHub Actions every Monday, with at most five open pull requests per ecosystem. Labels and commit prefixes match the existing history (`deps` / `ci`).
 
-Dependabot does not edit these documents. `scripts/sync-docs-versions.py` regenerates the version tables. Pull requests from people run that script with `--check`. Dependabot pull requests skip the check because they only change the catalog. After those merges, `.github/workflows/docs-sync.yml` opens a follow-up pull request. It does not push to `master`: repository rules require a pull request. The 2 November 2026 run (`41546768522`) failed with `GH013` for that reason, which left the AGP row at 9.4.1 after the 9.5.0 merge.
+Non-Dependabot pull requests run `scripts/sync-docs-versions.py --check`. On pushes to `main`, `master`, or `develop`, `.github/workflows/docs-sync.yml` opens or updates a follow-up pull request when generated documentation versions drift.
 
 ### Project Structure
 
@@ -88,6 +81,7 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 ├── core/                               # Shared infrastructure
 │   ├── data/
 │   │   ├── database/
+│   │   │   ├── CountryCatalogSynchronizer.kt # Catalog sync that preserves visit data
 │   │   │   ├── CountryDao.kt          # Room Data Access Object
 │   │   │   ├── CountryDatabase.kt     # Room Database configuration
 │   │   │   └── CountryEntity.kt       # Database entity
@@ -117,7 +111,10 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 │   │   └── CorePresentationModule.kt  # MainViewModel
 │   ├── domain/
 │   │   ├── model/
-│   │   │   └── Country.kt             # Shared country model
+│   │   │   ├── Country.kt             # Shared country model
+│   │   │   ├── CountryMapOutline.kt   # Raw SVG outline per country
+│   │   │   ├── Region.kt              # Stable region identifiers
+│   │   │   └── WorldMapViewport.kt    # Shared world-map view box
 │   │   ├── repository/
 │   │   │   ├── CountryRepository.kt
 │   │   │   └── MapRepository.kt
@@ -128,11 +125,14 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 │   │   ├── CountryTrackerNavHost.kt
 │   │   └── Screen.kt                  # Type-safe navigation routes
 │   ├── presentation/
+│   │   ├── CountryLocalization.kt     # Locale-aware country names and values
 │   │   ├── DataErrorExt.kt            # Error-to-UiText mapping
 │   │   ├── MainViewModel.kt           # Splash / map initialization
+│   │   ├── RegionResources.kt         # Region label resources
 │   │   └── UiText.kt                  # String resource abstraction
 │   └── util/
 │       ├── DispatcherProvider.kt      # Coroutine dispatcher abstraction
+│       ├── MapPathParser.kt           # SVG path parsing interface
 │       ├── SvgPathParser.kt           # SVG path parsing for map
 │       └── WindowSizeClassExt.kt      # WindowSizeClass extension functions
 │
@@ -150,14 +150,17 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 │   │   │   └── GetVisitedCountryCodesUseCase.kt
 │   │   └── presentation/
 │   │       ├── components/
-│   │       │   ├── worldmap/              # World map rendering package
-│   │       │   │   ├── WorldMapCanvas.kt  # SVG-based world map composable
+│   │       │   ├── worldmap/
+│   │       │   │   ├── WorldMapCanvas.kt          # Static map rendering
+│   │       │   │   ├── WorldMapFailure.kt         # Asset and path parsing failures
+│   │       │   │   ├── WorldMapGeometryLoader.kt  # Off-main-thread parsing and parsed-path cache
 │   │       │   │   └── model/
-│   │       │   │       ├── CountryPathData.kt      # Parsed path with bounds
-│   │       │   │       ├── TransformedCountry.kt   # Scaled fill/shadow paths
-│   │       │   │       └── WorldMapPathCache.kt    # Process-level SVG cache
+│   │       │   │       ├── CountryPathData.kt     # Parsed path with bounds
+│   │       │   │       └── TransformedCountry.kt  # Scaled fill/shadow paths
 │   │       │   ├── CountryListItem.kt
 │   │       │   ├── FilterChips.kt
+│   │       │   ├── MapCountryList.kt
+│   │       │   ├── ReadFailureNotice.kt
 │   │       │   ├── SearchBar.kt
 │   │       │   └── StatsCard.kt
 │   │       ├── model/
@@ -166,10 +169,13 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 │   │       │   └── CountryListPresentationModule.kt
 │   │       ├── CountryListAction.kt
 │   │       ├── CountryListEvent.kt
+│   │       ├── CountryListLocalization.kt  # Locale-aware search and display index
 │   │       ├── CountryListScreen.kt
 │   │       ├── CountryListState.kt
 │   │       ├── CountryListUiState.kt
-│   │       └── CountryListViewModel.kt
+│   │       ├── CountryListViewModel.kt
+│   │       ├── DataReadStatus.kt           # Loading/ready/unavailable read status
+│   │       └── WorldMapState.kt            # Map geometry and error state
 │   │
 │   └── countrydetail/                  # Country Detail feature
 │       ├── domain/
@@ -199,6 +205,8 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 │           ├── CountryDetailUiState.kt
 │           └── CountryDetailViewModel.kt
 ```
+
+`MapRepositoryImpl` retains raw outlines; `WorldMapGeometryLoader` caches successfully parsed paths. The canvas draws those paths and caches their transformations.
 
 ## Layer Responsibilities
 
@@ -248,7 +256,7 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 Each feature (Country List, Country Detail) has its own:
 - Screen composable with UI components
 - ViewModel with state management
-- UI state sealed classes for loading, success, and error states
+- Screen state data classes exposed through StateFlow
 
 **Android Best Practices**:
 - **Edge-to-Edge Display**: Content renders behind system bars for immersive UI
@@ -275,7 +283,7 @@ Presentation → Domain ← Data
 1. **CoreDataModule**: Provides the Room database, DAO, `DispatcherProvider`, `CountryRepository`, and `MapRepository`.
 2. **CorePresentationModule**: Provides `MainViewModel`.
 3. **CountryListDomainModule**: Provides list use cases.
-4. **CountryListPresentationModule**: Provides the list ViewModel.
+4. **CountryListPresentationModule**: Provides the list ViewModel and registers `MapPathParser` and `WorldMapGeometryLoader` as singletons.
 5. **CountryDetailDomainModule**: Provides detail use cases.
 6. **CountryDetailPresentationModule**: Provides the detail ViewModel.
 
@@ -317,7 +325,7 @@ User Action → ViewModel → Use Case → Repository → Database
 
 1. **User taps "Mark as Visited"** (Presentation Layer)
    ```kotlin
-   CountryDetailScreen: onClick -> viewModel.markAsVisited(...)
+   CountryDetailScreen: date confirmation -> onAction(CountryDetailAction.OnMarkAsVisited(date, "", 0))
    ```
 
 2. **ViewModel processes event** (Presentation Layer)
@@ -342,7 +350,7 @@ User Action → ViewModel → Use Case → Repository → Database
 
 6. **Flow emits new data** (Data Layer)
    ```kotlin
-   Database change → Flow<Country> emits
+   Database change → Flow<Country?> emits
    ```
 
 7. **ViewModel collects and updates state** (Presentation Layer)
@@ -374,7 +382,7 @@ State is preserved across process death using:
 
 1. **SavedStateHandle in ViewModels**:
    ```kotlin
-   private val _searchQuery = savedStateHandle.getStateFlow(KEY_SEARCH_QUERY, "")
+   private val searchQuery = savedStateHandle.getStateFlow(KEY_SEARCH_QUERY, "")
    ```
 
 2. **rememberSaveable in Composables**:
@@ -384,20 +392,18 @@ State is preserved across process death using:
 
 ### Adaptive Layouts
 `WindowSizeClass` is provided via `CompositionLocal` for responsive design across three breakpoints:
-- **Compact** (0-599dp): Phone - single column, bottom navigation, 48dp touch targets
-- **Medium** (600-839dp): Tablet portrait / foldable - two-column grid, navigation rail, 52dp touch targets
-- **Expanded** (840dp+): Tablet landscape / desktop - three-column grid, navigation rail, 56dp touch targets
+- **Compact** (0-599dp): Phone - single column
+- **Medium** (600-839dp): Tablet portrait / foldable - two-column grid
+- **Expanded** (840dp+): Tablet landscape / desktop - three-column grid
+
+The country-list screen uses `PrimaryTabRow` and `HorizontalPager` across widths.
 
 ```kotlin
 val LocalWindowSizeClass = staticCompositionLocalOf<WindowSizeClass> { ... }
 
 // In screens
 val windowSizeClass = LocalWindowSizeClass.current
-when (windowSizeClass.windowWidthSizeClass) {
-    WindowWidthSizeClass.COMPACT -> // Phone layout
-    WindowWidthSizeClass.MEDIUM -> // Tablet portrait
-    WindowWidthSizeClass.EXPANDED -> // Tablet landscape / Desktop
-}
+val columns = windowSizeClass.gridColumns()
 ```
 
 #### Reusable Adaptive Components
@@ -414,7 +420,7 @@ State is preserved across fold/unfold transitions via:
 
 ### Compose Previews
 
-All public UI components include `@Preview` annotations rendered at the three supported screen sizes (Phone 360dp, Foldable 700dp, Tablet 1100dp).
+Selected UI components include `@Preview` annotations rendered at the three supported screen sizes (Phone 360dp, Foldable 700dp, Tablet 1100dp).
 
 #### Preview Infrastructure (`core/designsystem/preview/`)
 - **`@DevicePreviews`** - Multi-preview annotation generating Phone, Foldable, and Tablet previews
@@ -462,10 +468,11 @@ All public UI components include `@Preview` annotations rendered at the three su
 ### Test Structure
 
 ```
-app/src/test/kotlin/com/tecruz/countrytracker/     # Unit tests (29 files)
+app/src/test/kotlin/com/tecruz/countrytracker/     # Selected JVM tests and test helpers
 ├── core/
 │   ├── data/repository/
-│   │   └── CountryRepositoryImplTest.kt
+│   │   ├── CountryRepositoryImplTest.kt
+│   │   └── MapRepositoryImplTest.kt
 │   ├── designsystem/component/
 │   │   ├── AdaptiveGridTest.kt
 │   │   ├── AdaptiveScaffoldTest.kt
@@ -491,10 +498,14 @@ app/src/test/kotlin/com/tecruz/countrytracker/     # Unit tests (29 files)
 │   │   │       ├── CountryListItemTest.kt
 │   │   │       └── CountryStatisticsTest.kt
 │   │   └── presentation/
+│   │       ├── components/
+│   │       │   └── worldmap/
+│   │       │       └── WorldMapGeometryLoaderTest.kt
 │   │       ├── CountryListScreenComposableTest.kt  # Composable UI tests (Robolectric)
 │   │       ├── CountryListRowResponsiveTest.kt
 │   │       ├── CountryListUiStateTest.kt
-│   │       └── CountryListViewModelTest.kt
+│   │       ├── CountryListViewModelTest.kt
+│   │       └── MapAccessibilityTest.kt
 │   └── countrydetail/
 │       ├── domain/
 │       │   ├── GetCountryByCodeUseCaseTest.kt
@@ -509,7 +520,7 @@ app/src/test/kotlin/com/tecruz/countrytracker/     # Unit tests (29 files)
     ├── KoinResetRule.kt
     └── KoinTestHelper.kt
 
-app/src/androidTest/kotlin/com/tecruz/countrytracker/ # Instrumented tests (25 files)
+app/src/androidTest/kotlin/com/tecruz/countrytracker/ # Selected instrumented tests
 ├── core/
 │   ├── data/
 │   │   ├── database/
@@ -527,13 +538,15 @@ app/src/androidTest/kotlin/com/tecruz/countrytracker/ # Instrumented tests (25 f
 │   │   ├── data/
 │   │   │   ├── datasource/
 │   │   │   │   └── WorldMapPathDataTest.kt
-│   │   │   └── repository/
-│   │   │       └── CountryListRepositoryIntegrationTest.kt
+│   │   │   ├── repository/
+│   │   │   │   └── CountryListRepositoryIntegrationTest.kt
+│   │   │   └── MapLoadFailureInstrumentedTest.kt
 │   │   └── presentation/
 │   │       ├── CountryListScreenCompactTest.kt
 │   │       ├── CountryListScreenMediumTest.kt
 │   │       ├── CountryListScreenStatesInstrumentedTest.kt
 │   │       ├── WorldMapCanvasCompactTest.kt
+│   │       ├── WorldMapCanvasPreviewTest.kt
 │   │       └── WorldMapCanvasTabletTest.kt
 │   └── countrydetail/
 │       ├── data/repository/
@@ -629,7 +642,7 @@ Report locations:
 
 Screenshot testing is not implemented in #137: no screens are changed, no approved reference images exist, and adding a screenshot engine introduces a separate compatibility and review burden. Roborazzi is the recommended follow-up because the project already uses Robolectric 4.17, Compose UI testing, JUnit 4 and shared preview/adaptive-window infrastructure.
 
-A follow-up should verify compatibility with AGP 9.5.2, Kotlin 2.4.21 and the current Compose BOM; add the plugin and test dependencies through the version catalog; capture deterministic states from the existing test data; commit reviewed golden images; compare screenshots on pull requests; and upload expected, actual and difference images on failure. Suggested initial cases are the country list at 360dp and 1100dp, country detail (unvisited at 360dp, visited at 1100dp) and the world map at 360dp with a known visited-country selection. Pin locale, density, font scale, theme, SDK, animation behavior and test data. The intended future commands are `./gradlew recordRoborazziDebug` and `./gradlew verifyRoborazziDebug`; they are not expected to work yet. Existing semantic Compose assertions remain in place but are not visual regression tests.
+A follow-up should verify compatibility with the AGP, Kotlin and Compose BOM versions listed in Technology Versions; add the plugin and test dependencies through the version catalog; capture deterministic states from the existing test data; commit reviewed golden images; compare screenshots on pull requests; and upload expected, actual and difference images on failure. Suggested initial cases are the country list at 360dp and 1100dp, country detail (unvisited at 360dp, visited at 1100dp) and the world map at 360dp with a known visited-country selection. Pin locale, density, font scale, theme, SDK, animation behavior and test data. The intended future commands are `./gradlew recordRoborazziDebug` and `./gradlew verifyRoborazziDebug`; they are not expected to work yet. Existing semantic Compose assertions remain in place but are not visual regression tests.
 
 ### CI Pipeline
 

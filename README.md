@@ -23,7 +23,7 @@ A modern Android application for tracking countries you've visited around the wo
 
 ## Features
 
-- **Interactive World Map** - SVG-based world map canvas with visited countries highlighted in green
+- **Static World Map** - SVG-based world map highlighting visited countries in green with contrasting outlines and hatching
 - **Statistics Dashboard** - View visited count, total countries, and completion percentage
 - **Search & Filter** - Find countries by name, filter by region and visited status
 - **Visit Tracking** - Mark countries as visited with date picker
@@ -83,9 +83,9 @@ A modern Android application for tracking countries you've visited around the wo
 The table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. `python3 scripts/sync-docs-versions.py --check` fails a pull request when the tables drift. [ARCHITECTURE.md](ARCHITECTURE.md) records the compatibility evidence.
 
 - **JDK 17.** Source and target compatibility are Java 17. CI runs on Temurin 17. Android Gradle Plugin 9.5 runs on JDK 17 or newer.
-- **Gradle 9.8.2.** AGP 9.5 requires Gradle 9.6.0 or newer. The wrapper satisfies that.
+- **Gradle wrapper.** CI and local builds use the wrapper version shown in the Tech Stack table above.
 - **API 37.1.** `compileSdk` is API 37.1, the Android 17 platform minor release required by Compose foundation 1.13.0 from BOM 2026.11.01. `targetSdk` stays at 37 (37.0 behavior) and `minSdk` stays at 24. Google Play requires new apps and updates to target API 36 or higher, so API 37 is an accepted target.
-- **Material 3 Expressive `1.5.0-beta02`.** The stable BOM would select Material 3 1.4.0, which does not publish `MaterialExpressiveTheme`, `LoadingIndicator`, or `ContainedLoadingIndicator`. Stable 1.5.0 is not published, so the beta stays. The loading indicators are still experimental. `1.5.0-rc01` exists; the beta stays because it already resolves, and that release candidate fixes slider and toggle-button bugs this app does not use. The same beta version is pinned for `material3-window-size-class`, because the Material 3 atomic group selects one version for the group. Move to stable 1.5.0 when it ships. Update for Compose BOM `2026.11.01`: the BOM now selects stable Material 3 1.5.0, so the pin resolves to 1.5.0 and the text above describes BOM `2026.09.00`.
+- **Material 3 Expressive.** The catalog requests `1.5.0-rc01` for `material3` and `material3-window-size-class`. Compose BOM `2026.11.01` selects stable Material 3 `1.5.0`. The generated table shows the catalog declaration.
 - **Material 3 Adaptive `1.3.0`.** This matches Compose BOM `2026.09.00` and `2026.11.01`. The previous catalog pin of `1.2.0` was upgraded to `1.3.0` during resolution.
 
 ## Project Structure
@@ -160,7 +160,7 @@ Lint runs with `abortOnError = true` against the reviewed baseline in `app/lint-
 # Combined coverage (JaCoCo - unit + instrumented, requires a device)
 ./gradlew jacocoCombinedReport
 
-# Build the unsigned release bundle and APK
+# Build the release bundle and APK (unsigned unless signing is configured)
 ./gradlew bundleRelease assembleRelease
 ```
 
@@ -191,7 +191,7 @@ The CI pipeline runs on pushes and pull requests targeting `main`, `master`, or 
 | **Code Formatting** | Verifies code style with Spotless + ktlint |
 | **Android Lint** | Runs blocking Android lint checks against a reviewed baseline |
 | **Detekt Analysis** | Static code analysis with `maxIssues: 0` |
-| **Instrumented Tests** | Runs the full instrumented suite on API 24 and API 37.0 emulators (`google_apis`); the API 37.0 entry also produces JaCoCo coverage and uploads it to Codecov |
+| **Instrumented Tests** | Runs the full instrumented suite on `API 24` (default) and `API 37.0` (`google_apis`) emulators; the API 37.0 entry also produces JaCoCo coverage and uploads it to Codecov |
 | **Documentation Versions** | Checks README and ARCHITECTURE against the version catalog (skipped for Dependabot) |
 | **Release Validation** | On PRs to main/master and pushes to main/master: runs release lint, R8 release build, validates the unsigned AAB with bundletool, and runs the minified-release runtime smoke test. Unsigned APK/AAB artifacts are retained only for successful main/master pushes |
 
@@ -199,8 +199,8 @@ Unit tests, instrumented tests and coverage reports are uploaded as separate art
 
 ## Build Variants
 
-- **Debug** - Full logging, test coverage enabled
-- **Release** - Minification with R8/ProGuard
+- **Debug** - Unit and instrumented test coverage enabled
+- **Release** - R8 minification with optional release signing. See the [release runbook](docs/release.md).
 
 ## License
 
