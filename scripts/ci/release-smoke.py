@@ -7,6 +7,13 @@ writes a sanitized JUnit XML plus a short text log to the report directory.
 
 It deliberately avoids fixed screen coordinates, long sleeps, Compose test tags
 (which external UI Automator cannot see) and full UI hierarchy dumps.
+
+Country rows merge their content into a single accessibility description
+(``<name>, <region>, <visit status>``), so country names are read from the
+``content-desc`` attribute rather than from text nodes.
+
+Pass ``--self-test`` to run the offline parser checks against a synthetic UI
+Automator hierarchy; no emulator or adb is needed for that.
 """
 
 from __future__ import annotations
@@ -59,6 +66,10 @@ IGNORED_TEXTS = CHROME_TEXTS | REGION_TEXTS
 MAP_ERROR_TEXTS = ("Could not load the world map", "Could not read the world map shapes")
 
 BOUNDS_PATTERN = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+# Regional-indicator pairs that make up a flag emoji. Row descriptions may
+# start with one even though the current CountryListItem does not include it.
+FLAG_PATTERN = re.compile("[\U0001F1E6-\U0001F1FF]+")
+SEARCH_LABEL_PREFIX = "Search countries"
 
 
 class SmokeFailure(RuntimeError):
@@ -163,6 +174,40 @@ def text_nodes(root: ET.Element):
             yield node, text
 
 
+def description_nodes(root: ET.Element):
+    for node in root.iter("node"):
+        description = " ".join((node.get("content-desc") or "").split())
+        if description:
+            yield node, description
+
+
+def country_name_from_description(description: str) -> str | None:
+    """Extract a country name from a merged row content description.
+
+    ``CountryListItem`` uses ``clearAndSetSemantics`` with
+    ``"<name>, <region>, <visit status>"`` (the flag may precede the name), so
+    the name is the first comma-separated segment. The region and visit status
+    are localized and are deliberately ignored. Descriptions without a comma
+    are standalone labels (search field, tabs, statistics), not country rows.
+    """
+    segments = [segment.strip() for segment in description.split(",")]
+    if len(segments) < 2:
+        return None
+    for segment in segments:
+        candidate = FLAG_PATTERN.sub("", segment).strip()
+        if not candidate:
+            continue
+        if candidate in IGNORED_TEXTS:
+            return None
+        if len(candidate) < 2 or not any(character.isalpha() for character in candidate):
+            return None
+        # Statistics and dates ("3 countries visited", "12%") are not names.
+        if candidate[0].isdigit() or candidate.endswith("%"):
+            return None
+        return candidate
+    return None
+
+
 def find_text(root: ET.Element, expected: str, *, exact: bool = True) -> ET.Element | None:
     for node, text in text_nodes(root):
         if (text == expected) if exact else (expected in text):
@@ -188,6 +233,12 @@ def find_matching_text(root: ET.Element, expected: str) -> ET.Element | None:
     for node, text in text_nodes(root):
         if name_matches(text, expected):
             return node
+    # Country rows expose their name only through content-desc after
+    # clearAndSetSemantics, so match the parsed name there as well.
+    for node, description in description_nodes(root):
+        name = country_name_from_description(description)
+        if name is not None and name_matches(name, expected):
+            return node
     return None
 
 
@@ -199,10 +250,17 @@ def find_description(root: ET.Element, expected: str) -> ET.Element | None:
 
 
 def search_field(root: ET.Element) -> ET.Element | None:
-    for node in root.iter("node"):
-        class_name = node.get("class") or ""
+    nodes = list(root.iter("node"))
+    # The text field itself is the most reliable match; its content-desc is
+    # the localized "Search countries" label, and the placeholder text uses
+    # the same prefix.
+    for node in nodes:
+        if "EditText" in (node.get("class") or ""):
+            return node
+    for node in nodes:
         text = node.get("text") or ""
-        if "EditText" in class_name or text.startswith("Search countries"):
+        description = node.get("content-desc") or ""
+        if text.startswith(SEARCH_LABEL_PREFIX) or description.startswith(SEARCH_LABEL_PREFIX):
             return node
     return None
 
@@ -215,20 +273,14 @@ def first_country(root: ET.Element) -> tuple[ET.Element, str] | None:
     if search_bounds is None:
         return None
 
-    for node, text in text_nodes(root):
+    for node, description in description_nodes(root):
         bounds = parse_bounds(node.get("bounds"))
         if bounds is None or bounds.top <= search_bounds.bottom:
             continue
-        if text in IGNORED_TEXTS or text.endswith("%") or text.isdigit():
+        name = country_name_from_description(description)
+        if name is None:
             continue
-        # A list row starts with its flag emoji, which is a text node made only
-        # of regional-indicator symbols. Require a real letter so the country
-        # name (not the flag) is selected.
-        if not any(character.isalpha() for character in text):
-            continue
-        if len(text) < 2:
-            continue
-        return node, text
+        return node, name
     return None
 
 
@@ -343,9 +395,9 @@ class SmokeRunner:
         def predicate(root: ET.Element):
             if find_description(root, "Navigate back") is None:
                 return None
-            # The top bar title is exactly the country name; do not accept a
-            # partial match that could be satisfied by another row.
-            if find_text(root, country) is None:
+            # The top bar title is the country name; matching also covers
+            # content-desc because list rows expose their name that way.
+            if find_matching_text(root, country) is None:
                 return None
             # Application data was cleared, so this country is unvisited and
             # the detail screen must offer the exact visit action.
@@ -444,6 +496,116 @@ def write_reports(results: list[StepResult], output_dir: str, started: datetime)
         log.write(f"finished with {failures} failure(s)\n")
 
 
+SELF_TEST_HIERARCHY = """<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
+<hierarchy rotation="0">
+  <node index="0" text="" class="android.widget.FrameLayout" package="com.tecruz.countrytracker" content-desc="" bounds="[0,0][1080,2400]">
+    <node index="0" text="Country Tracker" class="android.widget.TextView" content-desc="" bounds="[0,0][1080,150]" />
+    <node index="1" text="" class="android.widget.EditText" content-desc="Search countries" bounds="[48,192][1032,336]" />
+    <node index="2" text="VISITED" class="android.widget.TextView" content-desc="" bounds="[48,400][400,500]" />
+    <node index="3" text="" class="android.widget.Button" content-desc="\U0001F1E6\U0001F1E9 Andorra, Europe, Not visited" bounds="[48,560][1032,760]" />
+    <node index="4" text="" class="android.widget.Button" content-desc="Albania, Europe, Not visited" bounds="[48,800][1032,1000]" />
+    <node index="5" text="" class="android.widget.Button" content-desc="Côte d'Ivoire, Africa, Visited" bounds="[48,1040][1032,1240]" />
+    <node index="6" text="" class="android.view.View" content-desc="VISITED 0" bounds="[48,1300][400,1400]" />
+    <node index="7" text="" class="android.view.View" content-desc="Filter countries" bounds="[48,1440][500,1540]" />
+  </node>
+</hierarchy>
+"""
+
+
+def run_self_test() -> int:
+    """Run offline parser checks against a synthetic UI Automator hierarchy."""
+    import unittest
+
+    class ReleaseSmokeSelfTest(unittest.TestCase):
+        def setUp(self) -> None:
+            self.root = ET.fromstring(SELF_TEST_HIERARCHY)
+
+        def test_search_field_prefers_edit_text(self) -> None:
+            node = search_field(self.root)
+            self.assertIsNotNone(node)
+            self.assertIn("EditText", node.get("class") or "")
+
+        def test_search_field_falls_back_to_content_desc(self) -> None:
+            root = ET.fromstring(
+                '<hierarchy><node class="android.view.View" '
+                'content-desc="Search countries" bounds="[0,0][100,100]" /></hierarchy>',
+            )
+            self.assertIsNotNone(search_field(root))
+
+        def test_first_country_uses_row_description(self) -> None:
+            candidate = first_country(self.root)
+            self.assertIsNotNone(candidate)
+            node, name = candidate
+            self.assertEqual(name, "Andorra")
+            self.assertEqual(
+                node.get("content-desc"),
+                "\U0001F1E6\U0001F1E9 Andorra, Europe, Not visited",
+            )
+
+        def test_first_country_ignores_chrome_and_statistics(self) -> None:
+            root = ET.fromstring(
+                '<hierarchy>'
+                '<node class="android.widget.EditText" text="Search countries\u2026" bounds="[0,0][100,100]" />'
+                '<node class="android.view.View" content-desc="VISITED 0" bounds="[0,110][100,200]" />'
+                '<node class="android.view.View" content-desc="Filter countries" bounds="[0,210][100,300]" />'
+                '</hierarchy>',
+            )
+            self.assertIsNone(first_country(root))
+
+        def test_find_matching_text_considers_content_desc(self) -> None:
+            self.assertIsNotNone(find_matching_text(self.root, "Albania"))
+            self.assertIsNotNone(find_matching_text(self.root, "Côte d'Ivoire"))
+            self.assertIsNone(find_matching_text(self.root, "France"))
+
+        def test_list_detail_back_flow(self) -> None:
+            # Country list renders and a row can be selected by its description.
+            self.assertIsNotNone(find_text(self.root, "Country Tracker"))
+            self.assertIsNotNone(search_field(self.root))
+            candidate = first_country(self.root)
+            self.assertIsNotNone(candidate)
+            country = candidate[1]
+
+            # Detail screen exposes the title, back button and visit action.
+            detail = ET.fromstring(
+                '<hierarchy>'
+                '<node class="android.widget.ImageButton" content-desc="Navigate back" bounds="[0,0][100,100]" />'
+                '<node class="android.widget.TextView" text="Andorra" bounds="[0,100][500,200]" />'
+                '<node class="android.widget.Button" text="Mark as Visited" bounds="[0,200][500,300]" />'
+                '</hierarchy>',
+            )
+            self.assertIsNotNone(find_description(detail, "Navigate back"))
+            self.assertIsNotNone(find_matching_text(detail, country))
+            self.assertIsNotNone(find_text(detail, "Mark as Visited"))
+
+            # Back on the list the restored row is still matched by content-desc.
+            self.assertIsNotNone(find_matching_text(self.root, country))
+            self.assertIsNotNone(first_country(self.root))
+
+        def test_country_name_from_description(self) -> None:
+            cases = {
+                "Andorra, Europe, Not visited": "Andorra",
+                "\U0001F1E6\U0001F1E9 Andorra, Europe, Not visited": "Andorra",
+                "Côte d'Ivoire, Africa, Visited": "Côte d'Ivoire",
+                "Andorra, Europa, Não visitada": "Andorra",
+                "Search countries": None,
+                "Navigate back": None,
+                "VISITED 0": None,
+                "Europe, Not visited": None,
+                "3 countries visited, 2%": None,
+            }
+            for description, expected in cases.items():
+                with self.subTest(description=description):
+                    self.assertEqual(country_name_from_description(description), expected)
+
+        def test_name_matches_still_handles_merged_region(self) -> None:
+            self.assertTrue(name_matches("Andorra, Europe, Not visited", "Andorra"))
+            self.assertFalse(name_matches("Andorra, Europe, Not visited", "Albania"))
+
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(ReleaseSmokeSelfTest)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if result.wasSuccessful() else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", default=DEFAULT_PACKAGE)
@@ -452,7 +614,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--country", default=None, help="optional country name to select instead of the first visible one")
     parser.add_argument("--timeout", type=float, default=60.0, help="per-step timeout in seconds")
     parser.add_argument("--output-dir", default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument("--self-test", action="store_true", help="run offline parser checks and exit")
     args = parser.parse_args(argv)
+
+    if args.self_test:
+        return run_self_test()
 
     started = datetime.now(timezone.utc)
     runner = SmokeRunner(Adb(args.serial), args.package, args.activity, args.timeout, args.country)
