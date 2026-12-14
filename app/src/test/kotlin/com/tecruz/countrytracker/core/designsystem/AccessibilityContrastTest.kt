@@ -1,6 +1,10 @@
 package com.tecruz.countrytracker.core.designsystem
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
@@ -68,6 +72,92 @@ class AccessibilityContrastTest {
     fun `map and retry actions stay readable on the app background`() {
         assertContrast(OnSurface, Background, minimum = 4.5)
         assertContrast(OnSurfaceVariant, Background, minimum = 4.5)
+    }
+
+    @Test
+    fun `light scheme dialog roles reach their contrast targets`() {
+        assertProductionDialogRoles(LightColorScheme)
+    }
+
+    @Test
+    fun `dark scheme dialog roles reach their contrast targets`() {
+        assertProductionDialogRoles(DarkColorScheme)
+    }
+
+    @Test
+    fun `resolver preserves a passing preferred foreground`() {
+        val preferred = Color(0xFF1B5E20)
+        assertEquals(
+            preferred,
+            resolveContrastingColor(Color.White, NORMAL_TEXT_CONTRAST, listOf(preferred, Color(0xFF9E9E9E))),
+        )
+    }
+
+    @Test
+    fun `resolver substitutes an insufficient foreground`() {
+        val fallback = Color(0xFF1B5E20)
+        assertEquals(
+            fallback,
+            resolveContrastingColor(Color.White, NORMAL_TEXT_CONTRAST, listOf(Color(0xFFFFF176), fallback)),
+        )
+    }
+
+    @Test
+    fun `resolver falls back to black or white when every candidate fails`() {
+        val background = Color(0xFF808080)
+        val resolved = resolveContrastingColor(
+            background,
+            NORMAL_TEXT_CONTRAST,
+            listOf(Color(0xFF999999), Color(0xFF777777)),
+        )
+
+        assertTrue(resolved == Color.Black || resolved == Color.White)
+        assertContrast(resolved, background, minimum = NORMAL_TEXT_CONTRAST)
+    }
+
+    @Test
+    fun `roles recover from a deliberately poor light scheme`() {
+        assertDialogRoles(
+            lightColorScheme(
+                primary = Color(0xFFFFFDE7),
+                onSurface = Color(0xFFEEEEEE),
+                surface = Color.White,
+                error = Color(0xFFFFEBEE),
+                outline = Color(0xFFF5F5F5),
+            ),
+        )
+    }
+
+    @Test
+    fun `roles recover from a deliberately poor dark scheme`() {
+        assertDialogRoles(
+            darkColorScheme(
+                primary = Color(0xFF101010),
+                onSurface = Color(0xFF202020),
+                surface = Color(0xFF191919),
+                error = Color(0xFF200000),
+                outline = Color(0xFF252525),
+            ),
+        )
+    }
+
+    private fun assertProductionDialogRoles(scheme: ColorScheme) {
+        val surface = scheme.surface
+        // Title and entered text.
+        assertContrast(scheme.onSurface, surface, minimum = NORMAL_TEXT_CONTRAST)
+        // Label, placeholder, counter and disabled Save.
+        assertContrast(scheme.onSurfaceVariant, surface, minimum = NORMAL_TEXT_CONTRAST)
+        assertDialogRoles(scheme)
+    }
+
+    private fun assertDialogRoles(scheme: ColorScheme) {
+        val surface = scheme.surface
+        // Enabled actions, focused border and cursor.
+        assertContrast(scheme.actionOnSurface, surface, minimum = NORMAL_TEXT_CONTRAST)
+        // Validation message, error label, error border and error cursor.
+        assertContrast(scheme.errorOnSurface, surface, minimum = NORMAL_TEXT_CONTRAST)
+        // Unfocused border.
+        assertContrast(scheme.outlineOnSurface, surface, minimum = GRAPHIC_CONTRAST)
     }
 
     private fun assertContrast(foreground: Color, background: Color, minimum: Double) {

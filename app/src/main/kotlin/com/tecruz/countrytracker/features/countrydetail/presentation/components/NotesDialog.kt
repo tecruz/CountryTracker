@@ -1,20 +1,26 @@
 package com.tecruz.countrytracker.features.countrydetail.presentation.components
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,18 +29,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.OnSurfaceVariant
-import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
-import com.tecruz.countrytracker.core.designsystem.Surface
+import com.tecruz.countrytracker.core.designsystem.actionOnSurface
+import com.tecruz.countrytracker.core.designsystem.errorOnSurface
+import com.tecruz.countrytracker.core.designsystem.outlineOnSurface
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.presentation.resolve
@@ -53,6 +59,8 @@ fun NotesDialog(
     // of the persisted notes cannot replace an open draft. A caller that hoists the
     // draft (to keep it across a temporary read failure) passes both [draft] and
     // [onDraftChange] and owns the state instead.
+    //
+    // Kept outside the dialog window so the draft survives configuration changes.
     var internalDraft by rememberSaveable { mutableStateOf(currentNotes) }
     val controlledDraft = draft?.takeIf { onDraftChange != null }
     val effectiveDraft = controlledDraft ?: internalDraft
@@ -63,87 +71,198 @@ fun NotesDialog(
             internalDraft = newValue
         }
     }
+
+    BasicAlertDialog(onDismissRequest = { if (!isSaving) onDismiss() }) {
+        NotesDialogContent(
+            notes = effectiveDraft,
+            onNotesChange = updateDraft,
+            onDismiss = onDismiss,
+            onSave = { onSave(effectiveDraft) },
+            isSaving = isSaving,
+            saveError = saveError,
+        )
+    }
+}
+
+/**
+ * Dialog body extracted so JVM tests can constrain its available size directly
+ * instead of relying on a separate dialog window.
+ */
+@Composable
+internal fun NotesDialogContent(
+    notes: String,
+    onNotesChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+    isSaving: Boolean = false,
+    saveError: UiText? = null,
+) {
     val maxLength = Country.MAX_NOTES_LENGTH
-    val isOverLimit = effectiveDraft.length > maxLength
+    val isOverLimit = notes.length > maxLength
     val countDescription = stringResource(
         R.string.notes_character_count_description,
-        effectiveDraft.length,
+        notes.length,
         maxLength,
     )
-    val savingLabel = stringResource(R.string.content_desc_saving)
-    val isCompactHeight = LocalConfiguration.current.screenHeightDp < 480
-    val minLines = if (isCompactHeight) 3 else 5
-    val maxLines = if (isCompactHeight) 6 else 10
+    val colorScheme = MaterialTheme.colorScheme
 
-    AlertDialog(
-        onDismissRequest = { if (!isSaving) onDismiss() },
-        modifier = Modifier.imePadding(),
-        title = { Text(stringResource(R.string.edit_notes), color = OnSurface) },
-        text = {
-            // The text area scrolls so the title, counter and actions stay reachable
-            // when the keyboard shrinks the dialog window.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = if (isCompactHeight) 220.dp else 400.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                OutlinedTextField(
-                    value = effectiveDraft,
-                    onValueChange = updateDraft,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 150.dp),
-                    enabled = !isSaving,
-                    label = { Text(stringResource(R.string.notes_field_label)) },
-                    placeholder = { Text(stringResource(R.string.notes_placeholder)) },
-                    minLines = minLines,
-                    maxLines = maxLines,
-                    shape = RoundedCornerShape(12.dp),
-                    isError = isOverLimit,
-                    supportingText = {
-                        Text(
-                            text = if (isOverLimit) {
-                                stringResource(R.string.error_notes_too_long, maxLength)
-                            } else {
-                                stringResource(R.string.notes_character_count, effectiveDraft.length, maxLength)
-                            },
-                            color = if (isOverLimit) MaterialTheme.colorScheme.error else OnSurfaceVariant,
-                            modifier = Modifier.semantics { contentDescription = countDescription },
-                        )
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            // safeDrawing already includes the IME, so insets are applied once.
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        shape = RoundedCornerShape(28.dp),
+        color = colorScheme.surface,
+        tonalElevation = 0.dp,
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            NotesDialogLayout(
+                notes = notes,
+                onNotesChange = onNotesChange,
+                validation = NotesValidation(
+                    maxLength = maxLength,
+                    isOverLimit = isOverLimit,
+                    countDescription = countDescription,
+                ),
+                onDismiss = onDismiss,
+                onSave = onSave,
+                availableHeight = maxHeight,
+                saveStatus = NotesSaveStatus(isSaving = isSaving, saveError = saveError),
+            )
+        }
+    }
+}
+
+private data class NotesValidation(val maxLength: Int, val isOverLimit: Boolean, val countDescription: String)
+
+private data class NotesSaveStatus(val isSaving: Boolean, val saveError: UiText?)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NotesDialogLayout(
+    notes: String,
+    onNotesChange: (String) -> Unit,
+    validation: NotesValidation,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    availableHeight: Dp,
+    saveStatus: NotesSaveStatus,
+) {
+    val isSaving = saveStatus.isSaving
+    val saveError = saveStatus.saveError
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    val savingLabel = stringResource(R.string.content_desc_saving)
+
+    val horizontalPadding = 24.dp
+    val verticalPadding = 24.dp
+    val spacing = 8.dp
+    val fieldChrome = 32.dp
+    val titleHeight = with(density) { typography.headlineSmall.lineHeight.toDp() }
+    val supportingHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
+    val actionHeight = maxOf(48.dp, with(density) { typography.labelLarge.lineHeight.toDp() } + 16.dp)
+    val lineHeight = with(density) { typography.bodyLarge.lineHeight.toDp() }
+
+    val reservedHeight = verticalPadding * 2 + titleHeight + supportingHeight + actionHeight + spacing * 4
+    val editorSpace = (availableHeight - reservedHeight).coerceAtLeast(0.dp)
+    val lineCount = ((editorSpace - fieldChrome) / lineHeight).toInt().coerceIn(1, 10)
+
+    val actionColor = colorScheme.actionOnSurface
+    val errorColor = colorScheme.errorOnSurface
+    val outlineColor = colorScheme.outlineOnSurface
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            // Always scrollable: the one-line estimate below can be exceeded by
+            // wrapped titles, validation messages, save errors and stacked
+            // actions, so only the actual measured overflow should decide what
+            // is reachable.
+            // The editor keeps its own bounded scroll because maxLines caps it.
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing),
+    ) {
+        Text(
+            text = stringResource(R.string.edit_notes),
+            style = typography.headlineSmall,
+            color = colorScheme.onSurface,
+        )
+        OutlinedTextField(
+            value = notes,
+            onValueChange = onNotesChange,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !isSaving,
+            label = { Text(stringResource(R.string.notes_field_label)) },
+            placeholder = { Text(stringResource(R.string.notes_placeholder)) },
+            minLines = 1,
+            maxLines = lineCount,
+            shape = RoundedCornerShape(12.dp),
+            isError = validation.isOverLimit,
+            supportingText = {
+                Text(
+                    text = if (validation.isOverLimit) {
+                        stringResource(R.string.error_notes_too_long, validation.maxLength)
+                    } else {
+                        stringResource(R.string.notes_character_count, notes.length, validation.maxLength)
                     },
-                    // The dialog surface is light in both themes, so text and
-                    // supporting colors are pinned rather than inherited.
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = if (isOverLimit) MaterialTheme.colorScheme.error else PrimaryGreen,
-                        errorBorderColor = MaterialTheme.colorScheme.error,
-                        focusedTextColor = OnSurface,
-                        unfocusedTextColor = OnSurface,
-                        disabledTextColor = OnSurfaceVariant,
-                        cursorColor = PrimaryGreen,
-                        focusedLabelColor = OnSurfaceVariant,
-                        unfocusedLabelColor = OnSurfaceVariant,
-                        focusedPlaceholderColor = OnSurfaceVariant,
-                        unfocusedPlaceholderColor = OnSurfaceVariant,
-                        focusedSupportingTextColor = OnSurfaceVariant,
-                        unfocusedSupportingTextColor = OnSurfaceVariant,
-                    ),
+                    color = if (validation.isOverLimit) errorColor else colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { contentDescription = validation.countDescription },
                 )
-                if (saveError != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = saveError.resolve(),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
-        },
-        confirmButton = {
+            },
+            // Every Material state is pinned explicitly: leaving one to the
+            // defaults could reintroduce a low-contrast combination.
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colorScheme.onSurface,
+                unfocusedTextColor = colorScheme.onSurface,
+                disabledTextColor = colorScheme.onSurface,
+                errorTextColor = colorScheme.onSurface,
+                cursorColor = actionColor,
+                errorCursorColor = errorColor,
+                focusedBorderColor = actionColor,
+                unfocusedBorderColor = outlineColor,
+                disabledBorderColor = outlineColor,
+                errorBorderColor = errorColor,
+                focusedLabelColor = colorScheme.onSurfaceVariant,
+                unfocusedLabelColor = colorScheme.onSurfaceVariant,
+                disabledLabelColor = colorScheme.onSurfaceVariant,
+                errorLabelColor = errorColor,
+                focusedPlaceholderColor = colorScheme.onSurfaceVariant,
+                unfocusedPlaceholderColor = colorScheme.onSurfaceVariant,
+                disabledPlaceholderColor = colorScheme.onSurfaceVariant,
+                errorPlaceholderColor = colorScheme.onSurfaceVariant,
+                focusedSupportingTextColor = colorScheme.onSurfaceVariant,
+                unfocusedSupportingTextColor = colorScheme.onSurfaceVariant,
+                disabledSupportingTextColor = colorScheme.onSurfaceVariant,
+                errorSupportingTextColor = errorColor,
+            ),
+        )
+        if (saveError != null) {
+            Text(
+                text = saveError.resolve(),
+                color = errorColor,
+                style = typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalArrangement = Arrangement.spacedBy(spacing),
+        ) {
             TextButton(
-                onClick = { onSave(effectiveDraft) },
-                enabled = !isOverLimit && !isSaving,
+                onClick = onDismiss,
+                enabled = !isSaving,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.cancel), color = actionColor)
+            }
+            TextButton(
+                onClick = onSave,
+                enabled = !validation.isOverLimit && !isSaving,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(
@@ -151,21 +270,17 @@ fun NotesDialog(
                             .size(20.dp)
                             .semantics { contentDescription = savingLabel },
                         strokeWidth = 2.dp,
-                        color = PrimaryGreen,
+                        // actionOnSurface is resolved against the dialog surface,
+                        // so the indicator keeps at least 3:1 there.
+                        color = actionColor,
                     )
                 } else {
                     Text(
                         stringResource(R.string.save),
-                        color = if (isOverLimit) OnSurfaceVariant else PrimaryGreen,
+                        color = if (validation.isOverLimit) colorScheme.onSurfaceVariant else actionColor,
                     )
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text(stringResource(R.string.cancel), color = PrimaryGreen)
-            }
-        },
-        containerColor = Surface,
-    )
+        }
+    }
 }
