@@ -17,7 +17,7 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 | Koin | 4.2.2 |
 | Navigation Compose | 2.10.2 |
 | Coroutines | 1.11.0 |
-| AGP | 9.5.2 |
+| AGP | 9.5.3 |
 | KSP | 2.3.13 |
 | Target SDK | 37 |
 | Min SDK | 24 |
