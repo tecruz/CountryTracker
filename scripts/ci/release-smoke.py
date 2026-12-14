@@ -65,6 +65,18 @@ REGION_TEXTS = {
 IGNORED_TEXTS = CHROME_TEXTS | REGION_TEXTS
 MAP_ERROR_TEXTS = ("Could not load the world map", "Could not read the world map shapes")
 
+# Statistics descriptions rendered by StatsCard. Each value is exposed with
+# clearAndSetSemantics, so UI Automator only sees them in content-desc. The
+# wording mirrors app/src/main/res/values/strings.xml:
+#   visited_country_count -> "%1$d country visited" / "%1$d countries visited"
+#   total_country_count   -> "%1$d country total" / "%1$d countries total"
+#   stats_complete_percentage -> "%1$s complete" (the percentage is "20%")
+# The patterns search instead of matching the whole description so a merged
+# accessibility node is still accepted.
+STATS_VISITED_DESCRIPTION = re.compile(r"\b\d+ countr(?:y|ies) visited\b")
+STATS_TOTAL_DESCRIPTION = re.compile(r"\b\d+ countr(?:y|ies) total\b")
+STATS_COMPLETE_DESCRIPTION = re.compile(r"\b\d+\s*%\s+complete\b")
+
 BOUNDS_PATTERN = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 # Regional-indicator pairs that make up a flag emoji. Row descriptions may
 # start with one even though the current CountryListItem does not include it.
@@ -249,6 +261,38 @@ def find_description(root: ET.Element, expected: str) -> ET.Element | None:
     return None
 
 
+def find_map_tab(root: ET.Element) -> ET.Element | None:
+    """Find the Map tab by its label or its merged accessibility description.
+
+    The tabs are Material3 ``Tab`` items in a ``PrimaryTabRow`` (not the
+    ``FilterChips`` row), so they still expose the visible labels "Countries"
+    and "Map"; only the content of the Map page changed.
+    """
+    node = find_text(root, "Map")
+    if node is not None:
+        return node
+    return find_description(root, "Map")
+
+
+def has_statistics(root: ET.Element) -> bool:
+    """Return whether the statistics card is present.
+
+    Accepts both the pre-#133 text nodes ("VISITED"/"TOTAL") and the current
+    content descriptions from StatsCard. The percentage or the visited count
+    is enough together with the total, matching the card's three values.
+    """
+    has_visited_text = find_text(root, "VISITED", exact=False) is not None
+    has_total_text = find_text(root, "TOTAL", exact=False) is not None
+    if has_visited_text and has_total_text:
+        return True
+
+    descriptions = [description for _, description in description_nodes(root)]
+    has_visited = any(STATS_VISITED_DESCRIPTION.search(text) for text in descriptions)
+    has_total = any(STATS_TOTAL_DESCRIPTION.search(text) for text in descriptions)
+    has_complete = any(STATS_COMPLETE_DESCRIPTION.search(text) for text in descriptions)
+    return has_total and (has_visited or has_complete)
+
+
 def search_field(root: ET.Element) -> ET.Element | None:
     nodes = list(root.iter("node"))
     # The text field itself is the most reliable match; its content-desc is
@@ -419,11 +463,7 @@ class SmokeRunner:
 
     def _open_map_tab(self) -> None:
         root = self.adb.dump_ui()
-        # ElementTree elements are falsy when they have no children, so an
-        # `or` fallback would discard a valid leaf node.
-        node = find_text(root, "Map")
-        if node is None:
-            node = find_description(root, "Map")
+        node = find_map_tab(root)
         if node is None:
             raise SmokeFailure("Map tab was not visible")
         bounds = parse_bounds(node.get("bounds"))
@@ -437,9 +477,7 @@ class SmokeRunner:
             for error in MAP_ERROR_TEXTS:
                 if find_text(hierarchy, error, exact=False) is not None:
                     return error
-            has_visited = find_text(hierarchy, "VISITED", exact=False) is not None
-            has_total = find_text(hierarchy, "TOTAL", exact=False) is not None
-            return True if has_visited and has_total else None
+            return True if has_statistics(hierarchy) else None
 
         result = wait_for(self.adb, predicate, "the map statistics", self.timeout)
         if result in MAP_ERROR_TEXTS:
@@ -507,6 +545,10 @@ SELF_TEST_HIERARCHY = """<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
     <node index="5" text="" class="android.widget.Button" content-desc="Côte d'Ivoire, Africa, Visited" bounds="[48,1040][1032,1240]" />
     <node index="6" text="" class="android.view.View" content-desc="VISITED 0" bounds="[48,1300][400,1400]" />
     <node index="7" text="" class="android.view.View" content-desc="Filter countries" bounds="[48,1440][500,1540]" />
+    <node index="8" text="" class="android.view.View" content-desc="0 countries visited" bounds="[48,1600][400,1700]" />
+    <node index="9" text="" class="android.view.View" content-desc="75 countries total" bounds="[48,1750][400,1850]" />
+    <node index="10" text="" class="android.view.View" content-desc="0% complete" bounds="[48,1900][400,2000]" />
+    <node index="11" text="Map" class="android.widget.TextView" content-desc="" bounds="[540,2100][1080,2200]" />
   </node>
 </hierarchy>
 """
@@ -551,6 +593,46 @@ def run_self_test() -> int:
                 '</hierarchy>',
             )
             self.assertIsNone(first_country(root))
+
+        def test_map_statistics_from_content_desc(self) -> None:
+            # StatsCard clears its child semantics, so the values only exist as
+            # content descriptions in the synthetic hierarchy.
+            descriptions = [description for _, description in description_nodes(self.root)]
+            self.assertIn("75 countries total", descriptions)
+            self.assertIn("0% complete", descriptions)
+            self.assertTrue(has_statistics(self.root))
+
+        def test_map_statistics_accepts_singular_and_legacy_text(self) -> None:
+            singular = ET.fromstring(
+                '<hierarchy>'
+                '<node class="android.view.View" content-desc="1 country visited" />'
+                '<node class="android.view.View" content-desc="1 country total" />'
+                '<node class="android.view.View" content-desc="1% complete" />'
+                '</hierarchy>',
+            )
+            self.assertTrue(has_statistics(singular))
+
+            legacy = ET.fromstring(
+                '<hierarchy>'
+                '<node class="android.widget.TextView" text="VISITED" />'
+                '<node class="android.widget.TextView" text="TOTAL" />'
+                '</hierarchy>',
+            )
+            self.assertTrue(has_statistics(legacy))
+
+            incomplete = ET.fromstring(
+                '<hierarchy><node class="android.view.View" content-desc="75 countries total" /></hierarchy>',
+            )
+            self.assertFalse(has_statistics(incomplete))
+
+        def test_map_tab_is_found_by_label_or_description(self) -> None:
+            node = find_map_tab(self.root)
+            self.assertIsNotNone(node)
+            self.assertEqual("Map", " ".join((node.get("text") or "").split()))
+            by_description = ET.fromstring(
+                '<hierarchy><node class="android.widget.Button" content-desc="Map" /></hierarchy>',
+            )
+            self.assertIsNotNone(find_map_tab(by_description))
 
         def test_find_matching_text_considers_content_desc(self) -> None:
             self.assertIsNotNone(find_matching_text(self.root, "Albania"))
