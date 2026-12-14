@@ -5,7 +5,6 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -48,8 +47,71 @@ interface CountryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCountries(countries: List<CountryEntity>)
 
-    @Update
-    suspend fun updateCountry(country: CountryEntity)
+    @Query(
+        """
+        UPDATE countries
+        SET notes = :notes
+        WHERE code = :code AND visited = 1
+        """,
+    )
+    suspend fun updateNotes(code: String, notes: String): Int
+
+    @Query(
+        """
+        UPDATE countries
+        SET rating = :rating
+        WHERE code = :code AND visited = 1
+        """,
+    )
+    suspend fun updateRating(code: String, rating: Int): Int
+
+    /**
+     * Creates a visit only when the country is not already visited.
+     * A stale creation request can never overwrite an existing visit.
+     */
+    @Query(
+        """
+        UPDATE countries
+        SET visited = 1, visitedDate = :date
+        WHERE code = :code AND visited = 0
+        """,
+    )
+    suspend fun markAsVisited(code: String, date: Long): Int
+
+    /**
+     * Creates a visit with explicit personal values only when the country is not
+     * already visited. Intended for an intentional initial visit, never for edits.
+     */
+    @Query(
+        """
+        UPDATE countries
+        SET visited = 1, visitedDate = :date, notes = :notes, rating = :rating
+        WHERE code = :code AND visited = 0
+        """,
+    )
+    suspend fun markAsVisited(code: String, date: Long, notes: String, rating: Int): Int
+
+    @Query(
+        """
+        UPDATE countries
+        SET visitedDate = :date
+        WHERE code = :code AND visited = 1
+        """,
+    )
+    suspend fun updateVisitDate(code: String, date: Long): Int
+
+    /**
+     * Removes a visit and clears every personal field atomically.
+     * A delayed edit afterwards affects zero rows and cannot restore the visit.
+     */
+    @Query(
+        """
+        UPDATE countries
+        SET visited = 0, visitedDate = NULL, notes = '', rating = 0
+        WHERE code = :code AND visited = 1
+        """,
+    )
+    suspend fun markAsUnvisited(code: String): Int
 
     @Delete
     suspend fun deleteCountry(country: CountryEntity)

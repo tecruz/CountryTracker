@@ -7,15 +7,33 @@ import com.tecruz.countrytracker.core.domain.repository.CountryRepository
  * Use case for marking a country as visited.
  */
 class MarkCountryAsVisitedUseCase(private val repository: CountryRepository) {
-    suspend operator fun invoke(country: Country, date: Long, notes: String = "", rating: Int = 0) {
-        require(date > 0) { "Visited date must be positive" }
+
+    suspend operator fun invoke(code: String, date: Long) {
+        requirePositiveDate(date)
+        repository.markAsVisited(code, date)
+    }
+
+    /**
+     * Intentional initial visit with explicit personal values.
+     * Never use this to edit an already visited country.
+     */
+    suspend operator fun invoke(code: String, date: Long, notes: String, rating: Int) {
+        requirePositiveDate(date)
         require(notes.length <= Country.MAX_NOTES_LENGTH) {
             "Notes cannot exceed ${Country.MAX_NOTES_LENGTH} characters"
         }
         require(rating in Country.MIN_RATING..Country.MAX_RATING) {
             "Rating must be between ${Country.MIN_RATING} and ${Country.MAX_RATING}"
         }
+        repository.markAsVisited(code, date, notes, rating)
+    }
 
-        repository.markAsVisited(country, date, notes, rating)
+    suspend fun updateDate(code: String, date: Long) {
+        requirePositiveDate(date)
+        repository.updateVisitDate(code, date)
+    }
+
+    private fun requirePositiveDate(date: Long) {
+        require(date > 0) { "Visited date must be positive" }
     }
 }

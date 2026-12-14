@@ -3,8 +3,6 @@ package com.tecruz.countrytracker.core.data.repository
 import app.cash.turbine.test
 import com.tecruz.countrytracker.core.data.database.CountryDao
 import com.tecruz.countrytracker.core.data.database.CountryEntity
-import com.tecruz.countrytracker.core.data.mapper.toEntity
-import com.tecruz.countrytracker.core.domain.model.Country
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -12,8 +10,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -126,52 +124,78 @@ class CountryRepositoryImplTest {
     }
 
     @Test
-    fun `updateCountry should call dao`() = runTest {
-        val country = Country("PT", "Portugal", "Europe", false, flagEmoji = "🇵🇹")
+    fun `updateNotes delegates to the dao field update`() = runTest {
+        coEvery { dao.updateNotes("PT", "Nice place") } returns 1
 
-        repository.updateCountry(country)
+        repository.updateNotes("PT", "Nice place")
 
-        coVerify { dao.updateCountry(country.toEntity()) }
+        coVerify(exactly = 1) { dao.updateNotes("PT", "Nice place") }
     }
 
     @Test
-    fun `markAsVisited should update country with visited data`() = runTest {
-        val country = Country("PT", "Portugal", "Europe", false, flagEmoji = "🇵🇹")
-        val date = 123456789L
-        val notes = "Nice place"
-        val rating = 4
+    fun `updateRating delegates to the dao field update`() = runTest {
+        coEvery { dao.updateRating("PT", 4) } returns 1
 
-        repository.markAsVisited(country, date, notes, rating)
+        repository.updateRating("PT", 4)
 
-        coVerify {
-            dao.updateCountry(
-                match {
-                    it.code == "PT" && it.visited && it.visitedDate == date && it.notes == notes && it.rating == rating
-                },
-            )
+        coVerify(exactly = 1) { dao.updateRating("PT", 4) }
+    }
+
+    @Test
+    fun `markAsVisited delegates to the creation query`() = runTest {
+        coEvery { dao.markAsVisited("PT", 123456789L) } returns 1
+
+        repository.markAsVisited("PT", 123456789L)
+
+        coVerify(exactly = 1) { dao.markAsVisited("PT", 123456789L) }
+    }
+
+    @Test
+    fun `markAsVisited with explicit values delegates to the initial visit query`() = runTest {
+        coEvery { dao.markAsVisited("PT", 123456789L, "Nice place", 4) } returns 1
+
+        repository.markAsVisited("PT", 123456789L, "Nice place", 4)
+
+        coVerify(exactly = 1) { dao.markAsVisited("PT", 123456789L, "Nice place", 4) }
+    }
+
+    @Test
+    fun `updateVisitDate delegates to the date-only update`() = runTest {
+        coEvery { dao.updateVisitDate("PT", 123456789L) } returns 1
+
+        repository.updateVisitDate("PT", 123456789L)
+
+        coVerify(exactly = 1) { dao.updateVisitDate("PT", 123456789L) }
+    }
+
+    @Test
+    fun `markAsUnvisited delegates to the atomic removal query`() = runTest {
+        coEvery { dao.markAsUnvisited("FR") } returns 1
+
+        repository.markAsUnvisited("FR")
+
+        coVerify(exactly = 1) { dao.markAsUnvisited("FR") }
+        coVerify(exactly = 0) { dao.deleteCountry(any()) }
+        coVerify(exactly = 0) { dao.deleteAllCountries() }
+    }
+
+    @Test
+    fun `a field update affecting no rows is a failed operation`() = runTest {
+        coEvery { dao.updateNotes("XX", "notes") } returns 0
+
+        assertThrows(IllegalStateException::class.java) {
+            kotlinx.coroutines.runBlocking { repository.updateNotes("XX", "notes") }
         }
     }
 
     @Test
-    fun `markAsUnvisited should reset visited fields`() = runTest {
-        val country = Country("FR", "France", "Europe", true, 12345L, "Notes", 5, "🇫🇷")
-        val captured = mutableListOf<CountryEntity>()
-        coEvery { dao.updateCountry(capture(captured)) } returns Unit
+    fun `database exceptions from field updates are propagated`() = runTest {
+        coEvery { dao.updateRating("PT", 4) } throws RuntimeException("Database error")
 
-        repository.markAsUnvisited(country)
+        val error = assertThrows(RuntimeException::class.java) {
+            kotlinx.coroutines.runBlocking { repository.updateRating("PT", 4) }
+        }
 
-        assertEquals(1, captured.size)
-        val updated = captured.single()
-        assertFalse(updated.visited)
-        assertNull(updated.visitedDate)
-        assertEquals("", updated.notes)
-        assertEquals(0, updated.rating)
-        assertEquals("FR", updated.code)
-        assertEquals("France", updated.name)
-        assertEquals("Europe", updated.region)
-        assertEquals("🇫🇷", updated.flagEmoji)
-        coVerify(exactly = 1) { dao.updateCountry(any()) }
-        coVerify(exactly = 0) { dao.deleteCountry(any()) }
-        coVerify(exactly = 0) { dao.deleteAllCountries() }
+        assertEquals("Database error", error.message)
     }
 }

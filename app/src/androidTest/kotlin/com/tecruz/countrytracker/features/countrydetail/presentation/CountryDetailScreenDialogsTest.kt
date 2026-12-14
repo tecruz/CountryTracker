@@ -233,12 +233,11 @@ class CountryDetailScreenDialogsTest {
     }
 
     /**
-     * Covers line 230: `viewModel.markAsVisited(date, country.notes, country.rating)`
      * When a visited country's date is edited via the DatePicker and confirmed with "OK",
-     * markAsVisited is called preserving the existing notes and rating.
+     * the date-only edit action is dispatched instead of a full country snapshot.
      */
     @Test
-    fun countryDetailScreen_datePickerConfirm_callsMarkAsVisitedWithExistingNotesAndRating() {
+    fun countryDetailScreen_datePickerConfirm_dispatchesDateOnlyEdit() {
         val (viewModel, stateFlow) = createState(visitedCountry)
 
         composeTestRule.setContent {
@@ -267,10 +266,8 @@ class CountryDetailScreenDialogsTest {
         // Tap "OK" to confirm the date selection
         composeTestRule.onNodeWithText("OK", useUnmergedTree = true).performClick()
 
-        // Verify markAsVisited was called with the existing notes and rating
-        val action = viewModel.actions.single() as CountryDetailAction.OnMarkAsVisited
-        assertEquals("Amazing trip!", action.notes)
-        assertEquals(4, action.rating)
+        // Verify only the date was dispatched; notes and rating are untouched.
+        val action = viewModel.actions.single() as CountryDetailAction.OnUpdateVisitDate
         assertTrue(action.date > 0L)
     }
 

@@ -222,35 +222,23 @@ class CountryDaoTest {
     }
 
     @Test
-    fun updateCountry_should_update_entity() = runTest {
+    fun updateNotesAndRating_should_update_only_personal_fields() = runTest {
         dao.insertCountry(testCountry1)
+        assertEquals(1, dao.markAsVisited("US", 1L))
 
-        val updatedCountry = testCountry1.copy(
-            notes = "Updated notes",
-            rating = 4,
-        )
-
-        dao.updateCountry(updatedCountry)
+        assertEquals(1, dao.updateNotes("US", "Updated notes"))
+        assertEquals(1, dao.updateRating("US", 4))
 
         val result = dao.getCountryByCode("US")
         assertEquals("Updated notes", result?.notes)
         assertEquals(4, result?.rating)
+        assertEquals("United States", result?.name)
+        assertEquals("North America", result?.region)
     }
 
     @Test
-    fun updateCountry_on_non_existent_entity_should_not_crash() = runTest {
-        val nonExistentCountry = CountryEntity(
-            code = "XX",
-            name = "Non-existent",
-            region = "Nowhere",
-            visited = false,
-            visitedDate = null,
-            notes = "",
-            rating = 0,
-            flagEmoji = "",
-        )
-
-        dao.updateCountry(nonExistentCountry)
+    fun updateNotes_on_non_existent_code_should_affect_no_rows() = runTest {
+        assertEquals(0, dao.updateNotes("XX", "notes"))
 
         val result = dao.getCountryByCode("XX")
         assertEquals(null, result)
@@ -313,16 +301,17 @@ class CountryDaoTest {
     @Test
     fun Flow_should_re_emit_when_entity_is_updated() = runTest {
         dao.insertCountry(testCountry1)
+        dao.markAsVisited("US", 1L)
 
         dao.getAllCountries().test {
             val firstResult = awaitItem()
             assertEquals("United States", firstResult[0].name)
 
-            val updatedCountry = testCountry1.copy(name = "United States of America")
-            dao.updateCountry(updatedCountry)
+            dao.updateNotes("US", "Updated notes")
 
             val secondResult = awaitItem()
-            assertEquals("United States of America", secondResult[0].name)
+            assertEquals("Updated notes", secondResult[0].notes)
+            assertEquals("United States", secondResult[0].name)
 
             cancelAndIgnoreRemainingEvents()
         }

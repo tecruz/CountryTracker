@@ -14,16 +14,8 @@ class MarkCountryAsVisitedUseCaseTest {
     private lateinit var repository: CountryRepository
     private lateinit var useCase: MarkCountryAsVisitedUseCase
 
-    private val testCountry = Country(
-        code = "US",
-        name = "United States",
-        region = "North America",
-        visited = false,
-        visitedDate = null,
-        notes = "",
-        rating = 0,
-        flagEmoji = "🇺🇸",
-    )
+    private val countryCode = "US"
+    private val date = 1704067200000L
 
     @Before
     fun setup() {
@@ -32,82 +24,54 @@ class MarkCountryAsVisitedUseCaseTest {
     }
 
     @Test
-    fun `invoke should call repository markAsVisited with correct parameters`() = runTest {
-        val date = 1704067200000L
+    fun `invoke should create a visit for the requested code`() = runTest {
+        useCase(countryCode, date)
+
+        coVerify(exactly = 1) { repository.markAsVisited(countryCode, date) }
+    }
+
+    @Test
+    fun `invoke with explicit values should delegate to the initial visit query`() = runTest {
         val notes = "Great trip!"
         val rating = 5
 
-        useCase(testCountry, date, notes, rating)
+        useCase(countryCode, date, notes, rating)
 
-        coVerify {
-            repository.markAsVisited(testCountry, date, notes, rating)
-        }
+        coVerify(exactly = 1) { repository.markAsVisited(countryCode, date, notes, rating) }
     }
 
     @Test
-    fun `invoke should use default values for notes and rating`() = runTest {
-        val date = 1704067200000L
+    fun `invoke should accept empty notes and zero rating`() = runTest {
+        useCase(countryCode, date, "", 0)
 
-        useCase(testCountry, date)
-
-        coVerify {
-            repository.markAsVisited(testCountry, date, "", 0)
-        }
-    }
-
-    @Test
-    fun `invoke should pass empty notes when provided`() = runTest {
-        val date = 1704067200000L
-
-        useCase(testCountry, date, "", 3)
-
-        coVerify {
-            repository.markAsVisited(testCountry, date, "", 3)
-        }
+        coVerify(exactly = 1) { repository.markAsVisited(countryCode, date, "", 0) }
     }
 
     @Test
     fun `invoke should handle long notes at max length`() = runTest {
-        val date = 1704067200000L
         val longNotes = "A".repeat(Country.MAX_NOTES_LENGTH)
 
-        useCase(testCountry, date, longNotes, 4)
+        useCase(countryCode, date, longNotes, 4)
 
-        coVerify {
-            repository.markAsVisited(testCountry, date, longNotes, 4)
-        }
-    }
-
-    @Test
-    fun `invoke should handle zero rating`() = runTest {
-        val date = 1704067200000L
-
-        useCase(testCountry, date, "Some notes", 0)
-
-        coVerify {
-            repository.markAsVisited(testCountry, date, "Some notes", 0)
-        }
+        coVerify(exactly = 1) { repository.markAsVisited(countryCode, date, longNotes, 4) }
     }
 
     @Test
     fun `invoke should handle maximum rating`() = runTest {
-        val date = 1704067200000L
+        useCase(countryCode, date, "Perfect!", Country.MAX_RATING)
 
-        useCase(testCountry, date, "Perfect!", 5)
-
-        coVerify {
-            repository.markAsVisited(testCountry, date, "Perfect!", 5)
+        coVerify(exactly = 1) {
+            repository.markAsVisited(countryCode, date, "Perfect!", Country.MAX_RATING)
         }
     }
 
     @Test
     fun `invoke should reject notes exceeding max length`() = runTest {
-        val date = 1704067200000L
         val tooLongNotes = "A".repeat(Country.MAX_NOTES_LENGTH + 1)
 
         assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking {
-                useCase(testCountry, date, tooLongNotes, 3)
+                useCase(countryCode, date, tooLongNotes, 3)
             }
         }
 
@@ -116,11 +80,9 @@ class MarkCountryAsVisitedUseCaseTest {
 
     @Test
     fun `invoke should reject rating above max`() = runTest {
-        val date = 1704067200000L
-
         assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking {
-                useCase(testCountry, date, "Notes", Country.MAX_RATING + 1)
+                useCase(countryCode, date, "Notes", Country.MAX_RATING + 1)
             }
         }
 
@@ -129,11 +91,9 @@ class MarkCountryAsVisitedUseCaseTest {
 
     @Test
     fun `invoke should reject negative rating`() = runTest {
-        val date = 1704067200000L
-
         assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking {
-                useCase(testCountry, date, "Notes", -1)
+                useCase(countryCode, date, "Notes", -1)
             }
         }
 
@@ -144,7 +104,18 @@ class MarkCountryAsVisitedUseCaseTest {
     fun `invoke should reject zero date`() = runTest {
         assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking {
-                useCase(testCountry, 0L, "Notes", 3)
+                useCase(countryCode, 0L)
+            }
+        }
+
+        coVerify(exactly = 0) { repository.markAsVisited(any(), any()) }
+    }
+
+    @Test
+    fun `invoke should reject negative date`() = runTest {
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                useCase(countryCode, -1L, "Notes", 3)
             }
         }
 
@@ -152,13 +123,18 @@ class MarkCountryAsVisitedUseCaseTest {
     }
 
     @Test
-    fun `invoke should reject negative date`() = runTest {
+    fun `updateDate should delegate to the date-only update`() = runTest {
+        useCase.updateDate(countryCode, date)
+
+        coVerify(exactly = 1) { repository.updateVisitDate(countryCode, date) }
+    }
+
+    @Test
+    fun `updateDate should reject a non-positive date`() = runTest {
         assertThrows(IllegalArgumentException::class.java) {
-            kotlinx.coroutines.runBlocking {
-                useCase(testCountry, -1L, "Notes", 3)
-            }
+            kotlinx.coroutines.runBlocking { useCase.updateDate(countryCode, 0L) }
         }
 
-        coVerify(exactly = 0) { repository.markAsVisited(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.updateVisitDate(any(), any()) }
     }
 }

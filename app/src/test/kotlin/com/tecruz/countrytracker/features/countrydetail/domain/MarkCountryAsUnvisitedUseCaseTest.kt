@@ -1,6 +1,5 @@
 package com.tecruz.countrytracker.features.countrydetail.domain
 
-import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.domain.repository.CountryRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -16,20 +15,7 @@ class MarkCountryAsUnvisitedUseCaseTest {
     private lateinit var repository: CountryRepository
     private lateinit var useCase: MarkCountryAsUnvisitedUseCase
 
-    companion object {
-        private const val TEST_VISITED_DATE = 1704067200000L
-    }
-
-    private val testCountry = Country(
-        code = "FR",
-        name = "France",
-        region = "Europe",
-        visited = true,
-        visitedDate = TEST_VISITED_DATE,
-        notes = "Great trip!",
-        rating = 5,
-        flagEmoji = "🇫🇷",
-    )
+    private val countryCode = "FR"
 
     @Before
     fun setup() {
@@ -38,11 +24,12 @@ class MarkCountryAsUnvisitedUseCaseTest {
     }
 
     @Test
-    fun `invoke should delegate to repository markAsUnvisited`() = runTest {
-        coEvery { repository.markAsUnvisited(any()) } returns Unit
-        useCase(testCountry)
+    fun `invoke should delegate to repository markAsUnvisited with the country code`() = runTest {
+        coEvery { repository.markAsUnvisited(countryCode) } returns Unit
 
-        coVerify { repository.markAsUnvisited(testCountry) }
+        useCase(countryCode)
+
+        coVerify(exactly = 1) { repository.markAsUnvisited(countryCode) }
     }
 
     @Test
@@ -51,7 +38,7 @@ class MarkCountryAsUnvisitedUseCaseTest {
 
         var exception: Throwable? = null
         try {
-            useCase(testCountry)
+            useCase(countryCode)
         } catch (e: RuntimeException) {
             exception = e
         }

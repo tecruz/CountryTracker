@@ -61,9 +61,7 @@ class CountryCatalogSynchronizerTest {
     @Test
     fun newCatalogEntryIsInserted() = runTest {
         CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha")))
-        dao.updateCountry(
-            dao.getCountryByCode("AA")!!.copy(visited = true, visitedDate = 1234L, notes = "kept", rating = 3),
-        )
+        dao.markAsVisited("AA", 1234L, "kept", 3)
 
         CountryCatalogSynchronizer.synchronize(
             sqlite,
@@ -88,14 +86,7 @@ class CountryCatalogSynchronizerTest {
         CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Old name", "Europe", "🏳️")))
         val visitDate = 1704067200123L
         val notes = "Café in São Paulo\nSecond visit — traveler's notes 🌎"
-        dao.updateCountry(
-            dao.getCountryByCode("AA")!!.copy(
-                visited = true,
-                visitedDate = visitDate,
-                notes = notes,
-                rating = 5,
-            ),
-        )
+        dao.markAsVisited("AA", visitDate, notes, 5)
 
         CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "New name", "Asia", "🇯🇵")))
 
@@ -125,7 +116,7 @@ class CountryCatalogSynchronizerTest {
     @Test
     fun missingCatalogEntryIsRetained() = runTest {
         CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha"), country("BB", "Beta")))
-        dao.updateCountry(dao.getCountryByCode("BB")!!.copy(visited = true, visitedDate = 99L, notes = "keep me"))
+        dao.markAsVisited("BB", 99L, "keep me", 0)
 
         CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha")))
 
@@ -197,7 +188,7 @@ class CountryCatalogSynchronizerTest {
         assertEquals("", inserted.notes)
         assertEquals(0, inserted.rating)
 
-        dao.updateCountry(inserted.copy(visited = true, visitedDate = 999L, notes = "real", rating = 4))
+        dao.markAsVisited("AA", 999L, "real", 4)
         CountryCatalogSynchronizer.synchronize(
             sqlite,
             listOf(

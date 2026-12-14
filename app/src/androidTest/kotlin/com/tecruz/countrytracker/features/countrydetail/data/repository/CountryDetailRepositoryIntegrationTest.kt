@@ -77,12 +77,11 @@ class CountryDetailRepositoryIntegrationTest {
     }
 
     @Test
-    fun updateCountry_should_persist_single_field_change() = runTest {
+    fun updateNotes_should_persist_single_field_change() = runTest {
         dao.insertCountry(testEntity)
-        val country = repository.getCountryByCode("US")!!
+        dao.markAsVisited("US", 1L)
 
-        val updatedCountry = country.copy(notes = "New notes")
-        repository.updateCountry(updatedCountry)
+        repository.updateNotes("US", "New notes")
 
         val result = repository.getCountryByCode("US")
         assertEquals("New notes", result?.notes)
@@ -91,33 +90,28 @@ class CountryDetailRepositoryIntegrationTest {
     }
 
     @Test
-    fun updateCountry_should_persist_multiple_field_changes() = runTest {
+    fun markAsVisited_should_persist_multiple_field_changes() = runTest {
         dao.insertCountry(testEntity)
-        val country = repository.getCountryByCode("US")!!
+        val date = 1704067200000L
 
-        val updatedCountry = country.copy(
-            notes = "Updated notes",
-            rating = 5,
-            visited = true,
-        )
-        repository.updateCountry(updatedCountry)
+        repository.markAsVisited("US", date, "Updated notes", 5)
 
         val result = repository.getCountryByCode("US")
         assertEquals("Updated notes", result?.notes)
         assertEquals(5, result?.rating)
         assertTrue(result?.visited ?: false)
+        assertEquals(date, result?.visitedDate)
         assertEquals("United States", result?.name)
     }
 
     @Test
     fun markAsVisited_with_explicit_params_should_set_all_fields_correctly() = runTest {
         dao.insertCountry(testEntity)
-        val country = repository.getCountryByCode("US")!!
         val date = 1704067200000L
         val notes = "Great trip!"
         val rating = 5
 
-        repository.markAsVisited(country, date, notes, rating)
+        repository.markAsVisited("US", date, notes, rating)
 
         val result = repository.getCountryByCode("US")
         assertTrue(result?.visited ?: false)
@@ -129,10 +123,9 @@ class CountryDetailRepositoryIntegrationTest {
     @Test
     fun markAsVisited_with_default_params_should_apply_defaults() = runTest {
         dao.insertCountry(testEntity)
-        val country = repository.getCountryByCode("US")!!
         val date = 1704067200000L
 
-        repository.markAsVisited(country, date)
+        repository.markAsVisited("US", date)
 
         val result = repository.getCountryByCode("US")
         assertTrue(result?.visited ?: false)
@@ -164,7 +157,7 @@ class CountryDetailRepositoryIntegrationTest {
         assertEquals(2, dao.getVisitedCount().first())
         assertEquals(2, dao.getTotalCount().first())
 
-        repository.markAsUnvisited(repository.getCountryByCode("US")!!)
+        repository.markAsUnvisited("US")
 
         val firstResult = repository.getCountryByCode("US")
         assertFalse(firstResult?.visited ?: true)
@@ -214,24 +207,25 @@ class CountryDetailRepositoryIntegrationTest {
     }
 
     @Test
-    fun updateCountry_should_replace_existing_entity_via_OnConflictStrategy() = runTest {
+    fun personalUpdates_preserve_newer_catalog_metadata() = runTest {
         dao.insertCountry(testEntity)
-        val originalCountry = repository.getCountryByCode("US")!!
-
-        val updatedCountry = originalCountry.copy(
+        val newerMetadata = testEntity.copy(
             name = "United States of America",
-            visited = true,
-            visitedDate = 1704067200000L,
-            notes = "Updated via upsert",
-            rating = 5,
+            region = "New region",
+            flagEmoji = "🏳️",
         )
-        repository.updateCountry(updatedCountry)
+        // Explicit replacement at the DAO insert boundary simulates a catalog refresh.
+        dao.insertCountry(newerMetadata)
+
+        repository.markAsVisited("US", 1704067200000L, "Updated notes", 5)
 
         val result = repository.getCountryByCode("US")
         assertEquals("United States of America", result?.name)
+        assertEquals("New region", result?.region)
+        assertEquals("🏳️", result?.flagEmoji)
         assertTrue(result?.visited ?: false)
         assertEquals(1704067200000L, result?.visitedDate)
-        assertEquals("Updated via upsert", result?.notes)
+        assertEquals("Updated notes", result?.notes)
         assertEquals(5, result?.rating)
     }
 }

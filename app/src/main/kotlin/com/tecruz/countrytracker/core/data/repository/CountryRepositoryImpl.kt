@@ -2,7 +2,6 @@ package com.tecruz.countrytracker.core.data.repository
 
 import com.tecruz.countrytracker.core.data.database.CountryDao
 import com.tecruz.countrytracker.core.data.mapper.toCountry
-import com.tecruz.countrytracker.core.data.mapper.toEntity
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.domain.repository.CountryRepository
 import kotlinx.coroutines.flow.Flow
@@ -35,27 +34,35 @@ class CountryRepositoryImpl(private val countryDao: CountryDao) : CountryReposit
     override fun getCountryByCodeFlow(code: String): Flow<Country?> =
         countryDao.getCountryByCodeFlow(code).map { it?.toCountry() }
 
-    override suspend fun updateCountry(country: Country) {
-        countryDao.updateCountry(country.toEntity())
+    override suspend fun updateNotes(code: String, notes: String) {
+        requireUpdatedRow(countryDao.updateNotes(code, notes))
     }
 
-    override suspend fun markAsVisited(country: Country, date: Long, notes: String, rating: Int) {
-        val updatedCountry = country.copy(
-            visited = true,
-            visitedDate = date,
-            notes = notes,
-            rating = rating,
-        )
-        countryDao.updateCountry(updatedCountry.toEntity())
+    override suspend fun updateRating(code: String, rating: Int) {
+        requireUpdatedRow(countryDao.updateRating(code, rating))
     }
 
-    override suspend fun markAsUnvisited(country: Country) {
-        val updatedCountry = country.copy(
-            visited = false,
-            visitedDate = null,
-            notes = "",
-            rating = 0,
-        )
-        countryDao.updateCountry(updatedCountry.toEntity())
+    override suspend fun markAsVisited(code: String, date: Long) {
+        requireUpdatedRow(countryDao.markAsVisited(code, date))
+    }
+
+    override suspend fun markAsVisited(code: String, date: Long, notes: String, rating: Int) {
+        requireUpdatedRow(countryDao.markAsVisited(code, date, notes, rating))
+    }
+
+    override suspend fun updateVisitDate(code: String, date: Long) {
+        requireUpdatedRow(countryDao.updateVisitDate(code, date))
+    }
+
+    override suspend fun markAsUnvisited(code: String) {
+        requireUpdatedRow(countryDao.markAsUnvisited(code))
+    }
+
+    /**
+     * A conditional field update that matches no row means the country is missing or
+     * no longer in the expected visit state; it must not be reported as a successful save.
+     */
+    private fun requireUpdatedRow(affectedRows: Int) {
+        check(affectedRows == 1) { "Expected exactly one updated row but updated $affectedRows" }
     }
 }
