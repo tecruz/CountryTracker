@@ -86,7 +86,7 @@ class CountryDetailWriteQueueTest {
             every { unconfined } returns testDispatcher
         }
 
-        every { getCountryByCodeUseCase(countryCode) } returns flowOf(visitedCountry)
+        every { getCountryByCodeUseCase(countryCode, any()) } returns flowOf(visitedCountry)
     }
 
     @After

@@ -23,4 +23,7 @@ class GetAllCountriesUseCase(private val repository: CountryRepository) {
     operator fun invoke(query: String, region: String, showOnlyVisited: Boolean): Flow<List<CountryListItem>> =
         repository.getFilteredCountries(query, region, showOnlyVisited)
             .map { countries -> countries.map { it.toCountryListItem() } }
+
+    /** Ensures the catalog is usable, retrying initialization when explicitly requested. */
+    suspend fun ensureCatalogAvailable(retry: Boolean = false): Boolean = repository.ensureCatalogAvailable(retry)
 }

@@ -2,11 +2,16 @@ package com.tecruz.countrytracker.features.countrylist.presentation
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,10 +20,12 @@ import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.data.datasource.WorldMapPathData
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.presentation.components.ReadFailureNotice
+import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapCanvas
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapCanvasPreview
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.model.CountryPathData
@@ -30,6 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class CountryListErrorUiTest {
@@ -200,6 +208,92 @@ class CountryListErrorUiTest {
         composeTestRule.onNodeWithText("Retry").performClick()
         assertEquals(1, retries)
     }
+
+    @Test
+    fun `unavailable catalog shows one recoverable notice`() {
+        setScreen(catalogUnavailableState())
+
+        composeTestRule.onNodeWithText("Could not load the country list. Please try again.")
+            .assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Retry").assertCountEquals(1)
+        composeTestRule.onNodeWithText("No countries found").assertDoesNotExist()
+    }
+
+    @Test
+    fun `catalog retry dispatches existing retry action`() {
+        var retries = 0
+        setScreen(catalogUnavailableState(), onAction = { if (it is CountryListAction.OnRetry) retries++ })
+
+        composeTestRule.onNodeWithText("Retry").performClick()
+
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun `catalog failure hides empty results statistics and map`() {
+        setScreen(catalogUnavailableState(), mapState = WorldMapState(status = DataReadStatus.Ready))
+
+        composeTestRule.onNodeWithText("No countries found").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Map").performClick()
+        composeTestRule.onNodeWithContentDescription("0 countries visited").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("world_map").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Could not load the country list. Please try again.")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `recovered catalog displays country content`() {
+        var state by mutableStateOf(catalogUnavailableState())
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides compactWindow) {
+                    CountryListScreen(state = state, onAction = {}, mapState = WorldMapState())
+                }
+            }
+        }
+        composeTestRule.onNodeWithText("Could not load the country list. Please try again.")
+            .assertIsDisplayed()
+
+        state = CountryListState(
+            isLoading = false,
+            catalogStatus = DataReadStatus.Ready,
+            countriesStatus = DataReadStatus.Ready,
+            statisticsStatus = DataReadStatus.Ready,
+            visitedCodesStatus = DataReadStatus.Ready,
+            regionsStatus = DataReadStatus.Ready,
+            countries = listOf(CountryListItem("FR", "France", "Europe", true, "🇫🇷")),
+            allCountries = listOf(CountryListItem("FR", "France", "Europe", true, "🇫🇷")),
+            visitedCountryCodes = setOf("FR"),
+            visitedCount = 1,
+            totalCount = 1,
+            percentage = 100,
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("France", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Could not load the country list. Please try again.")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rPT")
+    fun `Portuguese catalog failure exposes localized retry`() {
+        setScreen(catalogUnavailableState())
+
+        composeTestRule.onNodeWithText("Não foi possível carregar a lista de países. Tente novamente.")
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Tentar novamente").assertIsDisplayed()
+    }
+
+    private fun catalogUnavailableState() = CountryListState(
+        isLoading = false,
+        catalogStatus = DataReadStatus.Unavailable,
+        countriesStatus = DataReadStatus.Unavailable,
+        statisticsStatus = DataReadStatus.Unavailable,
+        visitedCodesStatus = DataReadStatus.Unavailable,
+        regionsStatus = DataReadStatus.Unavailable,
+        error = UiText.StringResource(R.string.error_load_catalog),
+    )
 
     @Test
     fun `failure notice uses its default modifier`() {

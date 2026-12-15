@@ -18,6 +18,16 @@ import com.tecruz.countrytracker.core.data.datasource.CountryDataLoader
 abstract class CountryDatabase : RoomDatabase() {
     abstract fun countryDao(): CountryDao
 
+    @Volatile
+    private var catalogInitializer: CountryCatalogInitializer? = null
+
+    internal fun attachCatalogInitializer(initializer: CountryCatalogInitializer) {
+        catalogInitializer = initializer
+    }
+
+    internal fun catalogInitializer(): CountryCatalogInitializer =
+        checkNotNull(catalogInitializer) { "Catalog initializer is not attached" }
+
     companion object {
         const val DATABASE_NAME = "country_database"
 
@@ -26,13 +36,22 @@ abstract class CountryDatabase : RoomDatabase() {
         /**
          * Builds the database with the production catalog callback.
          *
-         * The name overload exists so tests can exercise the callback against an isolated
-         * database instead of opening the real application database.
+         * The name and loader overload exists so tests can exercise the callback against an
+         * isolated database or an injected catalog instead of the real application data.
          */
-        internal fun build(context: Context, databaseName: String): CountryDatabase =
-            Room.databaseBuilder(context, CountryDatabase::class.java, databaseName)
-                .addCallback(catalogCallback(context))
+        internal fun build(
+            context: Context,
+            databaseName: String,
+            loadCountries: () -> List<CountryEntity> = {
+                CountryDataLoader.loadCountriesFromAssets(context)
+            },
+        ): CountryDatabase {
+            val initializer = CountryCatalogInitializer(loadCountries)
+            return Room.databaseBuilder(context, CountryDatabase::class.java, databaseName)
+                .addCallback(catalogCallback(initializer))
                 .build()
+                .also { it.attachCatalogInitializer(initializer) }
+        }
 
         /**
          * Refreshes catalog-owned columns whenever the database is opened.
@@ -40,12 +59,12 @@ abstract class CountryDatabase : RoomDatabase() {
          * Runs synchronously on Room's opening thread: no coroutine is launched and no DAO is
          * called, which avoids initialization races or a recursive database open.
          */
-        internal fun catalogCallback(context: Context): RoomDatabase.Callback = object : RoomDatabase.Callback() {
-            override fun onOpen(db: SupportSQLiteDatabase) {
-                super.onOpen(db)
-                val countries = CountryDataLoader.loadCountriesFromAssets(context)
-                CountryCatalogSynchronizer.synchronize(db, countries)
+        internal fun catalogCallback(initializer: CountryCatalogInitializer): RoomDatabase.Callback =
+            object : RoomDatabase.Callback() {
+                override fun onOpen(db: SupportSQLiteDatabase) {
+                    super.onOpen(db)
+                    initializer.onOpen(db)
+                }
             }
-        }
     }
 }
