@@ -1,5 +1,6 @@
 package com.tecruz.countrytracker.features.countrydetail.presentation.components
 
+import android.content.ContentResolver
 import android.provider.Settings
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -45,34 +46,12 @@ import com.tecruz.countrytracker.core.presentation.localizedCountryName
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 
 @Composable
-fun HeroCard(country: CountryDetailUi, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val animationsEnabled = remember {
-        try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-            ) != 0f
-        } catch (_: Settings.SettingNotFoundException) {
-            true
-        }
-    }
-
-    val pulseAlpha = if (animationsEnabled) {
-        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-        val animatedAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.3f,
-            targetValue = 0.2f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(4000, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "pulseAlpha",
-        )
-        animatedAlpha
-    } else {
-        0.25f
-    }
+fun HeroCard(
+    country: CountryDetailUi,
+    modifier: Modifier = Modifier,
+    animationsEnabled: Boolean = rememberHeroCardAnimationsEnabled(),
+) {
+    val pulseAlpha = rememberHeroCardPulseAlpha(animationsEnabled)
 
     val displayName = localizedCountryName(country.code, country.name)
     val regionLabel = Region.fromDatabaseValue(country.region)?.label() ?: country.region
@@ -134,4 +113,47 @@ fun HeroCard(country: CountryDetailUi, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * Reads the global animator duration scale for [contentResolver].
+ *
+ * A zero scale disables the pulse animation, a nonzero scale enables it and a
+ * missing setting keeps the historical enabled default.
+ */
+internal fun heroCardAnimationsEnabled(contentResolver: ContentResolver): Boolean = try {
+    Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE) != 0f
+} catch (_: Settings.SettingNotFoundException) {
+    true
+}
+
+/** Default animation policy for [HeroCard], re-read when the content resolver changes. */
+@Composable
+internal fun rememberHeroCardAnimationsEnabled(): Boolean {
+    val contentResolver = LocalContext.current.contentResolver
+    return remember(contentResolver) { heroCardAnimationsEnabled(contentResolver) }
+}
+
+/**
+ * Pulse alpha used by the decorative HeroCard gradient.
+ *
+ * Enabled: an infinite reversing 4,000 ms tween between 0.3 and 0.2.
+ * Disabled: a static 0.25.
+ */
+@Composable
+internal fun rememberHeroCardPulseAlpha(animationsEnabled: Boolean): Float {
+    if (!animationsEnabled) {
+        return 0.25f
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val animatedAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 0.2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(4000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "pulseAlpha",
+    )
+    return animatedAlpha
 }
