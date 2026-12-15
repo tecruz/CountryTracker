@@ -69,7 +69,7 @@ Detekt `1.23.8` is configured through the version catalog. CI runs `./gradlew de
 
 `.github/dependabot.yml` updates Gradle and GitHub Actions every Monday, with at most five open pull requests per ecosystem. Labels and commit prefixes match the existing history (`deps` / `ci`).
 
-Non-Dependabot pull requests run `scripts/sync-docs-versions.py --check`. On pushes to `main`, `master`, or `develop`, `.github/workflows/docs-sync.yml` opens or updates a follow-up pull request when generated documentation versions drift.
+Non-Dependabot pull requests run `scripts/sync-docs-versions.py --check`. Check mode only reports drift (exit 1) and never rewrites files; running the script without `--check` writes the changed documents. On pushes to `main`, `master`, or `develop`, `.github/workflows/docs-sync.yml` opens or updates a follow-up pull request when generated documentation versions drift.
 
 ### Project Structure
 
@@ -81,6 +81,7 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 ├── core/                               # Shared infrastructure
 │   ├── data/
 │   │   ├── database/
+│   │   │   ├── CountryCatalogInitializer.kt # Per-database catalog readiness and retry
 │   │   │   ├── CountryCatalogSynchronizer.kt # Catalog sync that preserves visit data
 │   │   │   ├── CountryDao.kt          # Room Data Access Object
 │   │   │   ├── CountryDatabase.kt     # Room Database configuration
@@ -242,6 +243,15 @@ app/src/main/kotlin/com/tecruz/countrytracker/
   database open
 - Preserves visits, visit dates, notes and ratings during catalog updates; see
   [data protection and catalog coverage](docs/data-protection.md)
+- `CountryCatalogInitializer` records the open-time synchronization outcome per database
+  instance. A first read reports that outcome without a hidden second attempt; an explicit retry
+  re-reads the asset and resynchronizes against the same open database. An invalid catalog or a
+  failed transaction falls back to `ExistingData` only when usable persisted rows exist, and is
+  otherwise `Unavailable` so the UI can show a recoverable error.
+- Personal edits use restricted SQL statements (`notes`, `rating`, visit creation, date edit,
+  removal) rather than whole-row snapshots, so a stale UI state cannot overwrite another field or
+  catalog metadata. Each statement is guarded by the expected visited state, and the repository
+  treats a zero-row result as a failed save.
 
 ### 3. Presentation Layer
 **Purpose**: UI and user interaction
@@ -325,27 +335,27 @@ User Action → ViewModel → Use Case → Repository → Database
 
 1. **User taps "Mark as Visited"** (Presentation Layer)
    ```kotlin
-   CountryDetailScreen: date confirmation -> onAction(CountryDetailAction.OnMarkAsVisited(date, "", 0))
+   CountryDetailScreen: date confirmation -> onAction(CountryDetailAction.OnMarkAsVisited(date))
    ```
 
 2. **ViewModel processes event** (Presentation Layer)
    ```kotlin
-   CountryDetailViewModel: calls use case
+   CountryDetailViewModel: queues the write, then calls the use case in order
    ```
 
 3. **Use case executes business logic** (Domain Layer)
    ```kotlin
-   MarkCountryAsVisitedUseCase: validates and calls repository
+   MarkCountryAsVisitedUseCase: validates and calls repository.markAsVisited(code, date)
    ```
 
 4. **Repository updates data** (Data Layer)
    ```kotlin
-   CountryRepositoryImpl: updates via DAO
+   CountryRepositoryImpl: delegates to a conditional DAO statement and requires one row
    ```
 
 5. **DAO persists to database** (Data Layer)
    ```kotlin
-   CountryDao: Room saves to SQLite
+   CountryDao: Room saves to SQLite, guarded by the expected visited state
    ```
 
 6. **Flow emits new data** (Data Layer)
@@ -357,6 +367,20 @@ User Action → ViewModel → Use Case → Repository → Database
    ```kotlin
    StateFlow updates → UI recomposes
    ```
+
+### Detail reads, writes and notes:
+
+- The detail read has an explicit status: `Loading`, `Ready`, `NotFound` or `Unavailable`.
+  A successful `null` is `NotFound`. An exception is `Unavailable` with Retry and Back, never a
+  missing country. Retry starts a new read generation; a failure ends only that attempt.
+- `error` on `CountryDetailState` is reserved for transient write failures. Read failures are
+  persistent render states and are not dismissed by `OnClearError`.
+- Accepted writes (visit creation, date edit, notes, rating, removal) are processed by a
+  single FIFO consumer. Pending-write accounting keeps `isSaving` true until every accepted
+  write finishes, and a failure does not cancel later writes.
+- Notes are acknowledged explicitly (`NotesSaveState.Saving/Failed/Saved(requestId)`). The
+  dialog keeps its draft open on failure and dismisses only for the acknowledgement of the
+  current submission, so a stale success cannot close a newly opened editor.
 
 ## Android Guidelines Implementation
 
@@ -470,9 +494,12 @@ Selected UI components include `@Preview` annotations rendered at the three supp
 ```
 app/src/test/kotlin/com/tecruz/countrytracker/     # Selected JVM tests and test helpers
 ├── core/
-│   ├── data/repository/
-│   │   ├── CountryRepositoryImplTest.kt
-│   │   └── MapRepositoryImplTest.kt
+│   ├── data/
+│   │   ├── database/
+│   │   │   └── CountryFieldUpdatesTest.kt  # Real Room field-update regressions
+│   │   └── repository/
+│   │       ├── CountryRepositoryImplTest.kt
+│   │       └── MapRepositoryImplTest.kt
 │   ├── designsystem/component/
 │   │   ├── AdaptiveGridTest.kt
 │   │   ├── AdaptiveScaffoldTest.kt
@@ -515,7 +542,8 @@ app/src/test/kotlin/com/tecruz/countrytracker/     # Selected JVM tests and test
 │       │   └── UpdateCountryRatingUseCaseTest.kt
 │       └── presentation/
 │           ├── CountryDetailUiStateTest.kt
-│           └── CountryDetailViewModelTest.kt
+│           ├── CountryDetailViewModelTest.kt
+│           └── CountryDetailWriteQueueTest.kt
 └── test/
     ├── KoinResetRule.kt
     └── KoinTestHelper.kt
@@ -586,6 +614,9 @@ Instrumented tests use `androidx.test.runner.AndroidJUnitRunner`.
 ### Running Tests
 
 ```bash
+# Documentation version script regression tests (Python 3.11+)
+python3 -B -m unittest discover -s scripts/tests -p 'test_*.py' -v
+
 # Unit tests
 ./gradlew testDebugUnitTest
 

@@ -80,7 +80,7 @@ A modern Android application for tracking countries you've visited around the wo
 
 ## Toolchain and release policy
 
-The table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. `python3 scripts/sync-docs-versions.py --check` fails a pull request when the tables drift. [ARCHITECTURE.md](ARCHITECTURE.md) records the compatibility evidence.
+The table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. `python3 scripts/sync-docs-versions.py --check` reports drift without rewriting any file and fails a pull request when the tables are stale; run the script without `--check` to update them. [ARCHITECTURE.md](ARCHITECTURE.md) records the compatibility evidence.
 
 - **JDK 17.** Source and target compatibility are Java 17. CI runs on Temurin 17. Android Gradle Plugin 9.5 runs on JDK 17 or newer.
 - **Gradle wrapper.** CI and local builds use the wrapper version shown in the Tech Stack table above.
@@ -142,6 +142,9 @@ Lint runs with `abortOnError = true` against the reviewed baseline in `app/lint-
 ### Testing
 
 ```bash
+# Documentation version script regression tests (Python 3.11+)
+python3 -B -m unittest discover -s scripts/tests -p 'test_*.py' -v
+
 # Unit tests
 ./gradlew testDebugUnitTest
 
@@ -168,9 +171,9 @@ Lint runs with `abortOnError = true` against the reviewed baseline in `app/lint-
 
 | Layer | Tests |
 |-------|-------|
-| **Data** | `CountryRepositoryImplTest` |
+| **Data** | `CountryRepositoryImplTest`, `CountryFieldUpdatesTest` |
 | **Domain** | `GetAllCountriesUseCaseTest`, `GetCountryStatisticsUseCaseTest`, `MarkCountryAsVisitedUseCaseTest`, `MarkCountryAsUnvisitedUseCaseTest`, `UpdateCountryNotesUseCaseTest`, `UpdateCountryRatingUseCaseTest`, `GetCountryByCodeUseCaseTest` |
-| **Presentation** | `CountryListViewModelTest`, `CountryDetailViewModelTest`, `CountryListScreenComposableTest`, `CountryListRowResponsiveTest` |
+| **Presentation** | `CountryListViewModelTest`, `CountryDetailViewModelTest`, `CountryDetailWriteQueueTest`, `CountryListScreenComposableTest`, `CountryListRowResponsiveTest` |
 | **Design System** | `AdaptiveScaffoldTest`, `AdaptiveGridTest`, `ResponsiveCardTest`, `WindowSizeClassExtTest` |
 | **UI (Instrumented)** | `CountryListScreenTest`, `CountryListScreenCompactTest`, `CountryListScreenMediumTest`, `CountryDetailScreenTest`, `CountryDetailScreenCompactTest`, `CountryDetailScreenTabletTest`, `CountryDetailScreenDialogsTest` |
 | **World Map** | `WorldMapColoringTest`, `WorldMapCanvasCompactTest`, `WorldMapCanvasTabletTest`, `WorldMapPathDataTest` |
