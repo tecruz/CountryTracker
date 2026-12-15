@@ -50,6 +50,20 @@ if [[ -f $plan ]]; then
 fi
 [[ -n $action ]] || action=success
 
+# Wait (bounded) until the matching capture has published its first line, so a
+# fast action cannot race fake-adb startup. One ready line is appended per
+# capture, and this invocation's index is the Gradle invocation count.
+ready_deadline=$((SECONDS + 5))
+while :; do
+  ready_lines=0
+  if [[ -f $state_dir/capture-ready.log ]]; then
+    ready_lines=$(wc -l < "$state_dir/capture-ready.log")
+  fi
+  (( ready_lines >= count )) && break
+  (( SECONDS >= ready_deadline )) && break
+  sleep 0.02
+done
+
 installer_exception() {
   cat >&2 <<'EOF'
 ConnectedDevice > Installing APK [emulator-5554]
@@ -180,7 +194,31 @@ case "$action" in
     exit 1
     ;;
   installer-failure-no-provenance)
+    echo "> Task :app:connectedDebugAndroidTest FAILED" >&2
     echo "java.lang.RuntimeException: Failed to install APK /tmp/sandbox/app-debug.apk: Error" >&2
+    exit 1
+    ;;
+  installer-failure-tests-completed)
+    echo "1 tests completed, 1 failed" >&2
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-instrumentation-status)
+    echo "INSTRUMENTATION_STATUS: test=passes" >&2
+    echo "INSTRUMENTATION_RESULT: stream=" >&2
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-failing-tests)
+    echo "There were failing tests." >&2
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-testsuites-xml)
+    mkdir -p app/build/outputs/androidTest-results/connected
+    printf '%s\n' '<testsuites tests="1" failures="1"/>' \
+      > app/build/outputs/androidTest-results/connected/TEST-aggregate.xml
+    installer_exception
     exit 1
     ;;
   installer-lookalike)
@@ -254,6 +292,23 @@ case "$action" in
     # descriptor. With a tee pipeline this would keep the wrapper waiting.
     setsid bash -c 'echo $$ > "$FAKE_STATE_DIR/resistant-pid"; trap "" TERM; sleep 30' &
     exec sleep 60
+    ;;
+  hang-with-testcase-xml-and-install)
+    write_result testcase
+    echo "Installing APK app-debug.apk"
+    exec sleep 60
+    ;;
+  success-mismatched-xml)
+    mkdir -p app/build/reports/androidTests/connected
+    mkdir -p app/build/outputs/androidTest-results/connected
+    cat > app/build/outputs/androidTest-results/connected/TEST-example.OtherTest.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="example.OtherTest" tests="1" failures="0" errors="0">
+  <testcase classname="example.OtherTest" name="nope" time="0.01"/>
+</testsuite>
+XML
+    echo "BUILD SUCCESSFUL"
+    exit 0
     ;;
   sleep-then-installer-failure)
     sleep "${FAKE_GRADLE_SLEEP:-3}"
@@ -334,11 +389,17 @@ case "${1:-}" in
       fi
       exit 0
     fi
+    if [[ -n ${FAKE_LOGCAT_START_DELAY:-} ]]; then
+      sleep "$FAKE_LOGCAT_START_DELAY"
+    fi
     echo "$$" >> "$state_dir/logcat-pids.log"
     echo "12-15 00:00:05.000  100  200 I ActivityManager: start proc com.tecruz.countrytracker"
     if [[ -f $state_dir/logcat-plan ]]; then
       cat "$state_dir/logcat-plan"
     fi
+    # Publish readiness only after the initial output (and planned lines) are
+    # on disk, so fake Gradle can wait instead of racing capture startup.
+    echo ready >> "$state_dir/capture-ready.log"
     if [[ -f $state_dir/logcat-exit-immediately ]]; then
       exit 1
     fi
@@ -349,6 +410,19 @@ case "${1:-}" in
     exit 0
     ;;
 esac
+"""
+
+FAKE_RM = r"""#!/usr/bin/env bash
+set -u
+if [[ -n ${FAKE_RM_SLEEP:-} ]]; then
+  for arg in "$@"; do
+    if [[ $arg == *androidTest-results/connected* ]]; then
+      sleep "$FAKE_RM_SLEEP"
+      break
+    fi
+  done
+fi
+exec /bin/rm "$@"
 """
 
 SAMPLE_TEST = """package example
@@ -404,6 +478,7 @@ class Sandbox:
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         self._write_executable(bin_dir / "adb", FAKE_ADB)
+        self._write_executable(bin_dir / "rm", FAKE_RM)
         self._write_executable(self.root / "gradlew", FAKE_GRADLEW)
 
         source = self.root / "app" / "src" / "androidTest" / "kotlin" / "example" / "SampleTest.kt"
@@ -910,6 +985,10 @@ def installer_message_without_connected_provenance_is_not_authorization() -> Non
         require(result.returncode == 1, f"expected original failure, got {result.returncode}")
         require(box.invocations() == 1, f"missing provenance must not retry, got {box.invocations()}")
         require_field(box.failure_text(), "retry_reason", "no explicit installer exception")
+        require(
+            "> Task :app:connectedDebugAndroidTest FAILED" in box.failure_text("gradle.log"),
+            "the negative fixture must contain the ordinary task banner",
+        )
 
 
 @scenario
@@ -1141,6 +1220,180 @@ def background_capture_cleaned_up_after_interruption() -> None:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+# --- second review round regressions --------------------------------------
+
+def require_vetoed(box: Sandbox, reason: str) -> None:
+    require_field(box.failure_text(), "retry", "no")
+    require_field(box.failure_text(), "retry_reason", reason)
+
+
+@scenario
+def installer_exception_with_completed_test_summary_vetoes_retry() -> None:
+    with sandbox(plan=("installer-failure-tests-completed", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"test summary must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "execution_evidence", "true")
+        require_vetoed(box, "test execution evidence observed")
+
+
+@scenario
+def installer_exception_with_instrumentation_progress_vetoes_retry() -> None:
+    with sandbox(
+        plan=("installer-failure-instrumentation-status", "success"),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"instrumentation progress must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "execution_evidence", "true")
+        require_vetoed(box, "test execution evidence observed")
+
+
+@scenario
+def installer_exception_with_failing_tests_summary_vetoes_retry() -> None:
+    with sandbox(plan=("installer-failure-failing-tests", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"failing-tests summary must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "execution_evidence", "true")
+        require_vetoed(box, "test execution evidence observed")
+
+
+@scenario
+def installer_exception_with_assertion_in_streamed_logcat_vetoes_retry() -> None:
+    marker = "12-15 00:00:05.000  100  200 E AndroidRuntime: java.lang.AssertionError: boom"
+    with sandbox(
+        plan=("installer-failure", "success"),
+        logcat_plan=(marker,),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"assertion evidence must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "execution_evidence", "true")
+        require_vetoed(box, "test execution evidence observed")
+
+
+@scenario
+def installer_exception_with_invalid_apk_in_streamed_logcat_vetoes_retry() -> None:
+    marker = (
+        "12-15 00:00:05.000  100  200 E PackageManager: "
+        "Failure [INSTALL_FAILED_INVALID_APK: Package couldn't be installed]"
+    )
+    with sandbox(
+        plan=("installer-failure", "success"),
+        logcat_plan=(marker,),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"streamed rejection must veto retry, got {box.invocations()}")
+        require_vetoed(box, "deterministic APK rejection")
+
+
+@scenario
+def diagnostics_write_failure_preserves_gradle_status() -> None:
+    with sandbox(plan=("installer-failure-exit-139", "success"), retry_min=1, timeout="60s") as box:
+        diagnostics = box.diagnostics()
+        diagnostics.parent.mkdir(parents=True, exist_ok=True)
+        diagnostics.write_text("not a directory", encoding="utf-8")
+        result = box.run()
+        require(
+            result.returncode == 139,
+            f"diagnostic write failure replaced Gradle status: {result.returncode}",
+        )
+
+
+@scenario
+def installer_exception_with_aggregate_testsuites_counts_vetoes_retry() -> None:
+    with sandbox(plan=("installer-failure-testsuites-xml", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"aggregate counts must veto retry, got {box.invocations()}")
+        require_vetoed(box, "ambiguous result evidence")
+
+
+@scenario
+def installer_exception_with_nonregular_xml_file_is_bounded_and_vetoed() -> None:
+    started = time.monotonic()
+    with sandbox(plan=("installer-failure", "success"), retry_min=1, timeout="60s") as box:
+        results = box.connected_results()
+        results.mkdir(parents=True)
+        os.mkfifo(results / "TEST-pipe.xml")
+        result = box.run()
+        elapsed = time.monotonic() - started
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"non-regular XML must veto retry, got {box.invocations()}")
+        require_vetoed(box, "ambiguous result evidence")
+        require(elapsed < 30, f"XML inspection was not bounded: {elapsed:.1f}s")
+
+
+@scenario
+def retry_is_cancelled_when_preparation_exceeds_budget() -> None:
+    with sandbox(
+        plan=("installer-failure", "success"),
+        timeout="12s",
+        retry_min=6,
+        env_extra={"FAKE_RM_SLEEP": "8"},
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"second attempt must not start, got {box.invocations()}")
+        require_field(box.failure_text("attempt-1/failure.txt"), "retry", "yes")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "insufficient remaining budget")
+
+
+@scenario
+def watchdog_with_testcase_xml_is_a_runtime_hang() -> None:
+    with sandbox(plan=("hang-with-testcase-xml-and-install",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "testcase_xml_present", "true")
+        require_field(box.failure_text(), "classification", "runtime/test hang")
+
+
+@scenario
+def verification_failure_reports_current_attempt_evidence() -> None:
+    marker = "12-15 00:00:05.000  100  200 I TestRunner: started: passes(example.SampleTest)"
+    with sandbox(
+        plan=("success-mismatched-xml",),
+        logcat_plan=(marker,),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode != 0, f"expected verification failure, got {result.returncode}")
+        require_field(box.failure_text(), "classification", "result-verification failure")
+        require_field(box.failure_text(), "connected_xml", "testcase")
+        require_field(box.failure_text(), "testcase_xml_present", "true")
+        require_field(box.failure_text(), "test_start_detected", "true")
+        require_vetoed(box, "result-verification failure")
+
+
+@scenario
+def capture_startup_delay_does_not_veto_recovery() -> None:
+    with sandbox(
+        plan=("installer-failure", "success"),
+        retry_min=1,
+        timeout="60s",
+        env_extra={"FAKE_LOGCAT_START_DELAY": "0.3"},
+    ) as box:
+        result = box.run()
+        output = result.stdout + result.stderr
+        require(result.returncode == 0, f"expected recovery, got {result.returncode}\n{output}")
+        require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
+        require_field(
+            box.failure_text("attempt-1/failure.txt"),
+            "logcat_capture_healthy",
+            "true",
+        )
 
 
 # --- runner ---------------------------------------------------------------
