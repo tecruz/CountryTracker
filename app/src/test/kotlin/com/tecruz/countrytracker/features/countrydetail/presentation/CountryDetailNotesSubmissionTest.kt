@@ -23,8 +23,11 @@ import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -166,5 +169,78 @@ class CountryDetailNotesSubmissionTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `dismissal queued before Saving is published is blocked and failure keeps the draft for retry`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Draft kept after dismiss attempt")
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val first = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().single()
+
+        // Saving has not been published yet, so the ViewModel state still looks idle.
+        // The synchronous in-flight guard must already block the dismissal instead of
+        // clearing the pending token while the write continues.
+        composeTestRule.onNode(hasText("Cancel") and hasClickAction()).performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Draft kept after dismiss attempt", useUnmergedTree = true).assertExists()
+
+        // Failure arrives: the editor stays open with the exact draft and unlocks.
+        screenState = screenState.copy(
+            notesSaveState = NotesSaveState.Failed(
+                first.submissionId,
+                UiText.StringResource(R.string.error_save_notes),
+            ),
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Draft kept after dismiss attempt", useUnmergedTree = true).assertExists()
+
+        // The retained draft can be submitted again under a fresh token.
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val second = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().last()
+        assertEquals("Draft kept after dismiss attempt", second.notes)
+        assertTrue(first.submissionId != second.submissionId)
+    }
+
+    @Test
+    fun `rejection during read failure releases the in-flight guard after recovery`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Draft across rejected save")
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val submission = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().single().submissionId
+
+        // The read fails before the submission is accepted, so the editor is hidden.
+        screenState = CountryDetailState(
+            country = null,
+            isLoading = false,
+            readStatus = CountryDetailReadStatus.Unavailable,
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+
+        // The write is answered with a rejection while the read is unavailable.
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Rejected(submission))
+        composeTestRule.waitForIdle()
+
+        screenState = CountryDetailState(
+            country = visitedCountry,
+            isLoading = false,
+            readStatus = CountryDetailReadStatus.Ready,
+        )
+        composeTestRule.waitForIdle()
+
+        // Recovery restores the editor unlocked with its draft, so a retry is possible.
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Draft across rejected save", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val retry = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().last()
+        assertEquals("Draft across rejected save", retry.notes)
+        assertTrue(submission != retry.submissionId)
     }
 }

@@ -11,7 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -477,9 +479,17 @@ class CountryDetailScreenComposableTest {
         showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
         openNotesDialog()
 
-        // Both clicks happen before the Saving state can reach composition.
+        // The first click locks the editor synchronously, so the Save label is
+        // already replaced by the saving indicator before the ViewModel's Saving
+        // state reaches composition. A second click on that same confirm button
+        // must still be ignored by the in-flight guard.
         composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
-        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        composeTestRule.onNode(
+            hasClickAction() and hasAnyDescendant(
+                hasContentDescription(string(R.string.content_desc_saving)),
+            ),
+            useUnmergedTree = true,
+        ).performClick()
         composeTestRule.waitForIdle()
 
         val submissions = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>()
