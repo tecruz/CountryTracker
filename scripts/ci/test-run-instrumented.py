@@ -214,6 +214,11 @@ case "$action" in
     installer_exception
     exit 1
     ;;
+  installer-failure-individual-result)
+    echo "${FAKE_TEST_RESULT_LINE:-example.SampleTest > passes[emulator-5554 - 24] FAILED}" >&2
+    installer_exception
+    exit 1
+    ;;
   installer-failure-testsuites-xml)
     mkdir -p app/build/outputs/androidTest-results/connected
     printf '%s\n' '<testsuites tests="1" failures="1"/>' \
@@ -710,21 +715,9 @@ def require_dead_stall_monitors(box: Sandbox) -> None:
     for path in pid_files:
         pid = int(read(path).strip() or "0")
         require(pid > 0, f"invalid monitor pid in {path}")
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            continue
-        except PermissionError:
-            continue
-        cmdline = ""
-        try:
-            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace")
-        except OSError:
-            pass
-        require(
-            "run-instrumented.sh" not in cmdline,
-            f"stall monitor process {pid} survived: {cmdline!r}",
-        )
+        # The monitor runs as `bash -c ...`, so its command line does not name
+        # run-instrumented.sh; liveness itself is the only reliable check.
+        require(not process_is_alive(pid), f"stall monitor process {pid} survived")
 
 
 def process_is_alive(pid: int) -> bool:
@@ -736,13 +729,9 @@ def process_is_alive(pid: int) -> bool:
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
-def require_processes_dead(pids: list[int], timeout: float = 5.0) -> None:
-    remaining = list(pids)
-    deadline = time.monotonic() + timeout
-    while remaining and time.monotonic() < deadline:
-        remaining = [pid for pid in remaining if process_is_alive(pid)]
-        if remaining:
-            time.sleep(0.05)
+def require_processes_dead(pids: list[int]) -> None:
+    # No grace period: wrapper completion must already mean group termination.
+    remaining = [pid for pid in pids if process_is_alive(pid)]
     require(not remaining, f"dump descendants survived: {remaining}")
 
 
@@ -1744,7 +1733,17 @@ def stopping_the_stall_monitor_kills_active_dump_descendants() -> None:
             if line.strip().isdigit()
         ]
         require(pids, "the dump never started its adb/sleep descendants")
+        # Asserted with no grace period: wrapper completion must already mean
+        # the whole monitor process group was terminated.
         require_processes_dead(pids)
+        require(
+            count_adb_calls(box, "shell run-as") == 0,
+            f"the dump kept probing after termination: {adb_calls(box)}",
+        )
+        require(
+            count_adb_calls(box, "shell dumpsys") == 0,
+            f"the dump kept probing after termination: {adb_calls(box)}",
+        )
         require_dead_stall_monitors(box)
 
 
@@ -1913,6 +1912,77 @@ exec {real_mktemp} "$@"
             not list((box.root / "runner-temp").glob("instrumented-stall-monitor.*.pid")),
             "the monitor should be disabled for the attempt",
         )
+
+
+# --- fourth review round regressions -------------------------------------
+
+
+@scenario
+def individual_connected_test_result_vetoes_retry() -> None:
+    for outcome in ("FAILED", "PASSED"):
+        line = (
+            "CountryDetailScreenTest > heroCard_displaysCountryInfo"
+            f"[emulator-5554 - 24] {outcome}"
+        )
+        with sandbox(
+            plan=("installer-failure-individual-result", "success"),
+            retry_min=1,
+            timeout="60s",
+            env_extra={"FAKE_TEST_RESULT_LINE": line},
+        ) as box:
+            result = box.run()
+            require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+            require(
+                box.invocations() == 1,
+                f"individual {outcome} result must veto retry, got {box.invocations()}",
+            )
+            require_field(box.failure_text(), "execution_evidence", "true")
+            require_vetoed(box, "test execution evidence observed")
+
+
+@scenario
+def gradle_task_failure_banner_is_not_execution_evidence() -> None:
+    with sandbox(plan=("installer-failure-no-provenance", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require_field(box.failure_text(), "execution_evidence", "false")
+        require_vetoed(box, "no explicit installer exception")
+
+
+@scenario
+def empty_testrunner_marker_keeps_the_original_status() -> None:
+    empty_marker = "12-15 00:00:05.000  100  200 I TestRunner: started: "
+    for plan, timeout, expected in (
+        (("installer-failure-exit-139", "success"), "60s", 139),
+        (("hang",), "2s", 124),
+    ):
+        with sandbox(
+            plan=plan,
+            logcat_plan=(empty_marker,),
+            retry_min=1,
+            timeout=timeout,
+        ) as box:
+            result = box.run()
+            require(
+                result.returncode == expected,
+                f"empty marker replaced status {expected} with {result.returncode}",
+            )
+            require(box.invocations() == 1, f"empty marker must veto retry, got {box.invocations()}")
+            require_field(box.failure_text(), "last_started_test", "none")
+            require_field(box.failure_text(), "retry", "no")
+
+    # Even for an ordinary Gradle failure the malformed line remains a veto.
+    with sandbox(
+        plan=("installer-failure", "success"),
+        logcat_plan=(empty_marker,),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"empty marker must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "last_started_test", "none")
+        require_vetoed(box, "TestRunner execution marker observed")
 
 
 # --- runner ---------------------------------------------------------------
