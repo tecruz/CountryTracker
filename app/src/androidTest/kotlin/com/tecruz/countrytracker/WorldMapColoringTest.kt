@@ -1,14 +1,25 @@
 package com.tecruz.countrytracker
 
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.util.Log
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
-import org.junit.After
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Test for verifying that countries are correctly colored on the world map
@@ -24,13 +35,12 @@ class WorldMapColoringTest {
     @get:Rule(order = 1)
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
-    fun setup() {
+    private companion object {
+        const val TAG = "WorldMapColoringTest"
+        const val ROTATION_TIMEOUT_SECONDS = 15L
     }
 
-    @After
-    fun tearDown() {
-        // Reset orientation to portrait after each test
-        composeTestRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    fun setup() {
     }
 
     @Test
@@ -44,6 +54,9 @@ class WorldMapColoringTest {
         // Switch to Map tab (Countries is now the default tab)
         composeTestRule.onNodeWithText("Map").performClick()
 
+        // A real rotation only happens from portrait.
+        assertPortraitConfiguration()
+
         // Verify the world map is displayed in portrait
         composeTestRule.waitUntil(timeoutMillis = 3000) {
             composeTestRule.onAllNodesWithTag("world_map")
@@ -51,19 +64,20 @@ class WorldMapColoringTest {
         }
         composeTestRule.onNodeWithTag("world_map").assertIsDisplayed()
 
-        // Rotate to landscape orientation
-        composeTestRule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        // Rotate for real. Compose is only queried again once the replacement
+        // landscape activity is resumed and its window has been laid out.
+        rotateToLandscapeAndRun {
+            // Wait for the map to be restored automatically; the Map tab is not
+            // clicked again after rotation.
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                composeTestRule.onAllNodesWithTag("world_map")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithTag("world_map").assertIsDisplayed()
 
-        // Wait for rotation to complete and map to be displayed again
-        composeTestRule.waitForIdle()
-        composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithTag("world_map")
-                .fetchSemanticsNodes().isNotEmpty()
+            // Verify statistics are also accessible (may need to scroll)
+            composeTestRule.onNodeWithContentDescription("complete", substring = true).assertExists()
         }
-        composeTestRule.onNodeWithTag("world_map").assertIsDisplayed()
-
-        // Verify statistics are also accessible (may need to scroll)
-        composeTestRule.onNodeWithContentDescription("complete", substring = true).assertExists()
     }
 
     @Test
@@ -142,6 +156,232 @@ class WorldMapColoringTest {
             composeTestRule.onNodeWithTag("map_country_list").performScrollToNode(hasTestTag("map_country_$code"))
             composeTestRule.onNodeWithTag("map_country_$code")
                 .assertTextContains("Visited", substring = true)
+        }
+    }
+
+    /**
+     * Runs [block] against a real landscape recreation of [MainActivity].
+     *
+     * The original requested orientation is restored afterwards through the
+     * same lifecycle-aware barrier. A restoration failure is suppressed when
+     * [block] already failed so that it cannot hide the primary test failure.
+     */
+    private fun rotateToLandscapeAndRun(block: () -> Unit) {
+        var originalRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            originalRequestedOrientation = activity.requestedOrientation
+        }
+
+        var primaryFailure: Throwable? = null
+        try {
+            requestOrientationAndAwaitRecreation(
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+                expectedOrientation = Configuration.ORIENTATION_LANDSCAPE,
+            )
+            block()
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+        } finally {
+            try {
+                requestOrientationAndAwaitRecreation(
+                    requestedOrientation = originalRequestedOrientation,
+                    expectedOrientation = Configuration.ORIENTATION_PORTRAIT,
+                )
+            } catch (restoreFailure: Throwable) {
+                val primary = primaryFailure
+                if (primary == null) {
+                    primaryFailure = restoreFailure
+                } else {
+                    primary.addSuppressed(restoreFailure)
+                }
+            }
+        }
+        primaryFailure?.let { throw it }
+    }
+
+    /**
+     * Requests [requestedOrientation] on the current [MainActivity] and blocks
+     * until a replacement instance is RESUMED in [expectedOrientation] with its
+     * decor view laid out.
+     *
+     * No Compose API may be called between requesting the orientation and this
+     * method returning. Compose UI Test 1.13.0 synchronizes frames through a
+     * captured root view; when rotation recreates the activity in between, the
+     * callback can be stranded on the detached view and wait forever (issue
+     * #176). Android lifecycle and view callbacks avoid that synchronization
+     * entirely.
+     *
+     * When the activity is already in [expectedOrientation] the request is
+     * still applied, but no recreation is awaited.
+     */
+    private fun requestOrientationAndAwaitRecreation(requestedOrientation: Int, expectedOrientation: Int) {
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val latch = CountDownLatch(1)
+        var originalActivity: MainActivity? = null
+        var replacementActivity: MainActivity? = null
+        var lastStage: Stage? = null
+        var lastActivity: MainActivity? = null
+        val readyListener = OneShotViewReadyListener { latch.countDown() }
+        val lifecycleCallback = ActivityLifecycleCallback { activity, stage ->
+            if (activity !is MainActivity) return@ActivityLifecycleCallback
+            lastStage = stage
+            lastActivity = activity
+            if (activity !== originalActivity) {
+                replacementActivity = activity
+                if (stage == Stage.RESUMED &&
+                    activity.resources.configuration.orientation == expectedOrientation
+                ) {
+                    Log.i(
+                        TAG,
+                        "MainActivity resumed in " +
+                            "${configurationOrientationName(expectedOrientation)} " +
+                            "(${activityIdentity(activity)})",
+                    )
+                    readyListener.attachTo(activity.window.decorView)
+                }
+            }
+        }
+        monitor.addLifecycleCallback(lifecycleCallback)
+        try {
+            composeTestRule.activityRule.scenario.onActivity { activity ->
+                originalActivity = activity
+                val needsRecreation =
+                    activity.resources.configuration.orientation != expectedOrientation &&
+                        activity.requestedOrientation != requestedOrientation
+                Log.i(
+                    TAG,
+                    "Requesting ${requestedOrientationName(requestedOrientation)} orientation " +
+                        "from ${activityIdentity(activity)}",
+                )
+                activity.requestedOrientation = requestedOrientation
+                if (!needsRecreation) {
+                    latch.countDown()
+                }
+            }
+            if (!latch.await(ROTATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                fail(
+                    recreationTimeoutMessage(
+                        requestedOrientation = requestedOrientation,
+                        expectedOrientation = expectedOrientation,
+                        lastStage = lastStage,
+                        lastActivity = lastActivity,
+                        originalActivity = originalActivity,
+                        replacementActivity = replacementActivity,
+                    ),
+                )
+            }
+            Log.i(
+                TAG,
+                "MainActivity window ready in " +
+                    configurationOrientationName(expectedOrientation),
+            )
+        } finally {
+            monitor.removeLifecycleCallback(lifecycleCallback)
+            runOnMainThread { readyListener.detach() }
+        }
+    }
+
+    private fun assertPortraitConfiguration() {
+        val orientation = composeTestRule.activity.resources.configuration.orientation
+        assertEquals(
+            "The rotation test must start in portrait so that landscape is a real configuration change",
+            Configuration.ORIENTATION_PORTRAIT,
+            orientation,
+        )
+    }
+
+    private fun runOnMainThread(block: () -> Unit) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { block() }
+    }
+
+    private fun recreationTimeoutMessage(
+        requestedOrientation: Int,
+        expectedOrientation: Int,
+        lastStage: Stage?,
+        lastActivity: MainActivity?,
+        originalActivity: MainActivity?,
+        replacementActivity: MainActivity?,
+    ): String {
+        val decorView = replacementActivity?.window?.decorView
+        return "Timed out after ${ROTATION_TIMEOUT_SECONDS}s waiting for MainActivity to be " +
+            "recreated in ${configurationOrientationName(expectedOrientation)} " +
+            "(requested ${requestedOrientationName(requestedOrientation)}); " +
+            "last lifecycle stage: ${lastStage?.name ?: "none"} on " +
+            "${activityIdentity(lastActivity)}; " +
+            "original activity: ${activityIdentity(originalActivity)}; " +
+            "replacement activity: ${activityIdentity(replacementActivity)}; " +
+            "configuration: ${configurationDescription(replacementActivity)}; " +
+            "decor attached=${decorView?.isAttachedToWindow}, " +
+            "laidOut=${decorView?.isLaidOut}, size=${decorView?.width}x${decorView?.height}"
+    }
+
+    private fun activityIdentity(activity: MainActivity?): String = activity?.let {
+        "${it.javaClass.simpleName}@${Integer.toHexString(System.identityHashCode(it))}"
+    } ?: "none"
+
+    private fun configurationDescription(activity: MainActivity?): String {
+        val configuration = activity?.resources?.configuration ?: return "unavailable"
+        return "orientation=${configurationOrientationName(configuration.orientation)}, " +
+            "screen=${configuration.screenWidthDp}x${configuration.screenHeightDp}dp"
+    }
+
+    private fun configurationOrientationName(orientation: Int): String = when (orientation) {
+        Configuration.ORIENTATION_PORTRAIT -> "portrait"
+        Configuration.ORIENTATION_LANDSCAPE -> "landscape"
+        else -> "undefined"
+    }
+
+    private fun requestedOrientationName(requestedOrientation: Int): String = when (requestedOrientation) {
+        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED -> "unspecified"
+        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> "portrait"
+        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> "landscape"
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR -> "sensor"
+        else -> "requested($requestedOrientation)"
+    }
+
+    /**
+     * One-shot first layout/pre-draw signal for a replacement activity's decor
+     * view. All methods must be called on the main thread.
+     */
+    private class OneShotViewReadyListener(private val onReady: () -> Unit) {
+        private var view: View? = null
+        private var completed = false
+
+        private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+            signalReady()
+            true
+        }
+
+        private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            signalReady()
+        }
+
+        fun attachTo(target: View) {
+            if (completed || view != null) return
+            view = target
+            target.viewTreeObserver.addOnPreDrawListener(preDrawListener)
+            target.addOnLayoutChangeListener(layoutListener)
+            // A RESUMED callback can arrive after the first traversal; accept an
+            // already completed layout instead of waiting for another frame.
+            target.post {
+                if (view === target && target.isLaidOut) signalReady()
+            }
+        }
+
+        fun detach() {
+            val target = view ?: return
+            target.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+            target.removeOnLayoutChangeListener(layoutListener)
+            view = null
+        }
+
+        private fun signalReady() {
+            val target = view ?: return
+            completed = true
+            target.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+            target.removeOnLayoutChangeListener(layoutListener)
+            view = null
+            onReady()
         }
     }
 
