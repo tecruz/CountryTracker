@@ -159,7 +159,15 @@ class CountryDetailViewModel(
                 if (state.value.country?.visited == true) enqueue(WriteRequest.RemoveVisit(countryCode))
             }
             is CountryDetailAction.OnUpdateNotes -> {
-                if (state.value.country?.visited == true) enqueueNotes(action.notes, action.submissionId)
+                // A read can become unavailable after the dialog was composed, so a
+                // click can arrive while the country is unknown. The submission is
+                // still answered with a terminal outcome; otherwise the editor would
+                // keep its in-flight guard forever after the read recovers.
+                if (state.value.country?.visited == true) {
+                    enqueueNotes(action.notes, action.submissionId)
+                } else {
+                    rejectNotes(action.submissionId)
+                }
             }
             is CountryDetailAction.OnUpdateRating -> {
                 if (state.value.country?.visited == true) enqueue(WriteRequest.UpdateRating(countryCode, action.rating))
@@ -172,7 +180,12 @@ class CountryDetailViewModel(
     }
 
     private fun enqueueNotes(notes: String, submissionId: String) {
-        if (_internalState.value.notesPending) return
+        if (_internalState.value.notesPending) {
+            // The screen submits serially, so a second submission while one is pending
+            // is stale or repeated. It is answered instead of being dropped silently.
+            rejectNotes(submissionId)
+            return
+        }
         _internalState.update {
             it.copy(
                 notesPending = true,
@@ -180,6 +193,10 @@ class CountryDetailViewModel(
             )
         }
         enqueue(WriteRequest.UpdateNotes(countryCode, notes, submissionId))
+    }
+
+    private fun rejectNotes(submissionId: String) {
+        _internalState.update { it.copy(notesSaveState = NotesSaveState.Rejected(submissionId)) }
     }
 
     private fun enqueue(request: WriteRequest) {

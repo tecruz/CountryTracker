@@ -228,11 +228,12 @@ class CountryDetailScreenDialogsTest {
         // Tap "Save" to save notes
         composeTestRule.onAllNodesWithText("Save", useUnmergedTree = true)[0].performClick()
 
-        val notesActions = viewModel.actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>()
-        val action = notesActions.single()
+        // Opening the editor clears any previous save state, then Save submits exactly
+        // one notes action. The submission id is generated per click.
+        assertEquals(2, viewModel.actions.size)
+        assertEquals(CountryDetailAction.OnClearNotesSaveState, viewModel.actions[0])
+        val action = viewModel.actions[1] as CountryDetailAction.OnUpdateNotes
         assertEquals("Amazing trip!", action.notes)
-        // Opening the editor clears any previous save state exactly once.
-        assertEquals(1, viewModel.actions.count { it == CountryDetailAction.OnClearNotesSaveState })
     }
 
     /**
@@ -679,8 +680,10 @@ class CountryDetailScreenDialogsTest {
         // Dialog must be dismissed
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
 
-        // Verify updateNotes was NOT called, while opening and cancelling each cleared save state.
-        assertTrue(viewModel.actions.none { it is CountryDetailAction.OnUpdateNotes })
-        assertEquals(2, viewModel.actions.count { it == CountryDetailAction.OnClearNotesSaveState })
+        // Opening and cancelling each clear the save state, and no notes update is dispatched.
+        assertEquals(
+            listOf(CountryDetailAction.OnClearNotesSaveState, CountryDetailAction.OnClearNotesSaveState),
+            viewModel.actions,
+        )
     }
 }
