@@ -20,14 +20,19 @@ enum class CountryDetailReadStatus {
 /**
  * Persistence lifecycle of the notes editor.
  *
- * [Saved] carries the submission token of the exact save it acknowledges so a
- * stale success cannot dismiss a newer editor session.
+ * Every terminal outcome carries the submission token of the exact save it
+ * completes. The token keeps consecutive outcomes distinct - even when two
+ * failures share the same message - so the editor can reset its in-flight guard
+ * without having observed the intermediate [Saving] state, and a stale outcome
+ * cannot dismiss or unblock a newer editor session.
  */
 sealed interface NotesSaveState {
     data object Idle : NotesSaveState
     data object Saving : NotesSaveState
-    data class Failed(val message: UiText) : NotesSaveState
+    data class Failed(val submissionId: String, val message: UiText) : NotesSaveState
     data class Saved(val submissionId: String) : NotesSaveState
+    data class Cancelled(val submissionId: String) : NotesSaveState
+    data class Rejected(val submissionId: String) : NotesSaveState
 }
 
 @Stable
