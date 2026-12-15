@@ -384,6 +384,11 @@ User Action → ViewModel → Use Case → Repository → Database
   dialog keeps its draft open on failure and dismisses only for the acknowledgement of the
   current submission, and consecutive identical failures still release the editor's
   in-flight guard. A stale success cannot close a newly opened editor.
+- The active notes submission token is tracked independently of its outcome. While a
+  submission is active, a replay of the same token is idempotent and a different token is
+  ignored: neither may replace `Saving`, emit a terminal outcome for the active token, or
+  clear the token the eventual acknowledgement must match. Clearing the outcome does not
+  unlock the editor while a submission is still active.
 
 ## Android Guidelines Implementation
 

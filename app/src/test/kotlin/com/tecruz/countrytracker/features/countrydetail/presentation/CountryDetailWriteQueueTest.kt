@@ -268,7 +268,7 @@ class CountryDetailWriteQueueTest {
     }
 
     @Test
-    fun `duplicate save while pending submits once`() = runTest {
+    fun `duplicate save while pending submits once and preserves the active save`() = runTest {
         val gate = CompletableDeferred<Unit>()
         coEvery { updateCountryNotesUseCase(any(), any()) } coAnswers { gate.await() }
         viewModel = createViewModel()
@@ -279,12 +279,40 @@ class CountryDetailWriteQueueTest {
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("first", "submission-1"))
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("second", "submission-2"))
 
-            // The duplicate is not persisted, but it still gets an identifiable outcome.
-            val rejected = awaitNotes { it is NotesSaveState.Rejected }
-            assertEquals(
-                "submission-2",
-                (rejected.notesSaveState as NotesSaveState.Rejected).submissionId,
-            )
+            // The duplicate is not persisted and must not replace the active save:
+            // Rejected(submission-2) would re-enable the dialog while submission-1 is
+            // still being written.
+            assertEquals(NotesSaveState.Saving, viewModel.state.value.notesSaveState)
+            assertEquals("submission-1", viewModel.state.value.activeNotesSubmissionId)
+
+            gate.complete(Unit)
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertEquals("submission-1", (saved.notesSaveState as NotesSaveState.Saved).submissionId)
+            assertNull(saved.activeNotesSubmissionId)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify(exactly = 1) { updateCountryNotesUseCase(any(), any()) }
+        coVerify { updateCountryNotesUseCase(countryCode, "first") }
+    }
+
+    @Test
+    fun `replayed submission token while pending is idempotent`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { updateCountryNotesUseCase(any(), any()) } coAnswers { gate.await() }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("first", "submission-1"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("edited again", "submission-1"))
+
+            // Emitting Rejected(submission-1) would clear the screen's pending token
+            // and make the later Saved(submission-1) acknowledgement be ignored.
+            assertEquals(NotesSaveState.Saving, viewModel.state.value.notesSaveState)
+            assertEquals("submission-1", viewModel.state.value.activeNotesSubmissionId)
 
             gate.complete(Unit)
             val saved = awaitNotes { it is NotesSaveState.Saved }
@@ -295,6 +323,30 @@ class CountryDetailWriteQueueTest {
 
         coVerify(exactly = 1) { updateCountryNotesUseCase(any(), any()) }
         coVerify { updateCountryNotesUseCase(countryCode, "first") }
+    }
+
+    @Test
+    fun `clearing the notes outcome keeps the active submission`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { updateCountryNotesUseCase(any(), any()) } coAnswers { gate.await() }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("first", "submission-1"))
+            viewModel.onAction(CountryDetailAction.OnClearNotesSaveState)
+
+            assertEquals(NotesSaveState.Idle, viewModel.state.value.notesSaveState)
+            assertEquals("submission-1", viewModel.state.value.activeNotesSubmissionId)
+
+            gate.complete(Unit)
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertEquals("submission-1", (saved.notesSaveState as NotesSaveState.Saved).submissionId)
+            assertNull(saved.activeNotesSubmissionId)
+
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test
