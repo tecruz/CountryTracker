@@ -23,6 +23,7 @@
 #   INSTRUMENTED_INSTALL_APK_TIMEOUT  per-APK installer timeout in seconds (default: 120)
 #   INSTRUMENTED_RETRY_MIN_REMAINING  minimum remaining seconds to authorize a retry
 #                                    (default: 360; the offline harness overrides it)
+#   INSTRUMENTED_XML_INSPECT_TIMEOUT  bound for one connected XML inspection (default: 30s)
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -40,6 +41,7 @@ DIAGNOSTICS_TIMEOUT="${INSTRUMENTED_DIAGNOSTICS_TIMEOUT:-75s}"
 API_LEVEL="${INSTRUMENTED_API_LEVEL:-24}"
 INSTALL_APK_TIMEOUT="${INSTRUMENTED_INSTALL_APK_TIMEOUT:-120}"
 RETRY_MIN_REMAINING="${INSTRUMENTED_RETRY_MIN_REMAINING:-360}"
+XML_INSPECT_TIMEOUT="${INSTRUMENTED_XML_INSPECT_TIMEOUT:-30}"
 
 RUNNER_TEMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 mkdir -p "$RUNNER_TEMP"
@@ -90,6 +92,7 @@ testcase_xml_present=false
 xml_state=none
 test_start_detected=false
 test_marker_detected=false
+execution_evidence=false
 last_started_test=""
 unmatched_start=false
 adb_transport_failure=false
@@ -190,13 +193,16 @@ stop_logcat_capture() {
 # Inspect every connected result XML. Parsed element local names are matched,
 # so namespace prefixes do not hide a <testcase>. A truncated report that
 # already contains a testcase is execution evidence; any other parse/read/
-# traversal error or contradictory suite count is inconclusive and fails
-# closed.
+# traversal error, non-regular file, contradictory or nonzero suite count is
+# inconclusive and fails closed. The inspector itself is bounded by
+# INSTRUMENTED_XML_INSPECT_TIMEOUT so a blocking file cannot consume the job.
 inspect_connected_xml() {
   local state
-  state=$(python3 - "$connected_results_dir" <<'PY' || echo ambiguous
+  state=$(timeout --signal=TERM --kill-after=2s "${XML_INSPECT_TIMEOUT}s" \
+    python3 - "$connected_results_dir" <<'PY' || echo ambiguous
 import os
 import re
+import stat
 import sys
 import xml.etree.ElementTree as ET
 
@@ -211,6 +217,16 @@ def report(value):
 
 def local_name(tag):
     return tag.rsplit("}", 1)[-1]
+
+
+def counter(element, name):
+    raw = element.get(name)
+    if raw is None:
+        return 0
+    try:
+        return int(raw)
+    except ValueError:
+        report("ambiguous")
 
 
 try:
@@ -231,6 +247,8 @@ try:
 
     for path in files:
         try:
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                report("ambiguous")
             with open(path, "rb") as handle:
                 data = handle.read()
         except OSError:
@@ -242,19 +260,21 @@ try:
         if any(local_name(element.tag) == "testcase" for element in document.iter()):
             report("testcase")
         for element in document.iter():
-            if local_name(element.tag) != "testsuite":
+            name = local_name(element.tag)
+            if name not in ("testsuite", "testsuites"):
                 continue
-            declared = element.get("tests")
-            if declared is None:
-                continue
-            try:
-                declared_count = int(declared)
-            except ValueError:
-                report("ambiguous")
             actual_count = sum(
                 1 for child in element.iter() if local_name(child.tag) == "testcase"
             )
-            if declared_count != actual_count:
+            declared = element.get("tests")
+            if declared is not None:
+                try:
+                    declared_count = int(declared)
+                except ValueError:
+                    report("ambiguous")
+                if declared_count != actual_count:
+                    report("ambiguous")
+            if counter(element, "failures") != 0 or counter(element, "errors") != 0:
                 report("ambiguous")
     report("empty")
 except SystemExit:
@@ -276,7 +296,9 @@ PY
 }
 
 # Scan one log source for execution markers. started/finished/failed all prove
-# that the runner executed something and therefore veto a retry.
+# that the runner executed something and therefore veto a retry, as do
+# instrumentation progress/result lines, completed-test summaries, failing-test
+# summaries and assertion exceptions.
 scan_marker_file() {
   local file=$1
   local started finished line
@@ -284,6 +306,9 @@ scan_marker_file() {
 
   if file_match 'TestRunner.*(started|finished|failed):' "$file"; then
     test_marker_detected=true
+  fi
+  if file_match 'INSTRUMENTATION_STATUS|INSTRUMENTATION_RESULT|tests completed|There were failing tests|AssertionError|junit\.framework\.AssertionFailedError' "$file"; then
+    execution_evidence=true
   fi
   if file_match 'TestRunner.*started:' "$file"; then
     test_start_detected=true
@@ -302,6 +327,7 @@ scan_marker_file() {
 scan_evidence() {
   test_marker_detected=false
   test_start_detected=false
+  execution_evidence=false
     last_started_test=""
   unmatched_start=false
   local file
@@ -339,10 +365,11 @@ classify_attempt() {
   classification=unknown
 
   # Explicit connected-test installer exception with the verified engine
-  # message structure and connected-installer provenance. The engine renders
-  # either the RuntimeException form or the same message without the class.
+  # message structure and real installer/engine provenance. A Gradle task
+  # banner such as "> Task :app:connectedDebugAndroidTest FAILED" identifies
+  # the task, not the origin of the exception, so it is not provenance.
   if file_match 'Failed to install APK [^:[:space:]]+\.apk: |Failed to install APKs [^:[:space:]]+\.apk(, [^:[:space:]]+\.apk)*: ' "$gradle_log" \
-    && file_match 'AndroidTestRunner failed on|AdbApkInstaller|com\.android\.tools\.androidtest|connected.*AndroidTest' "$gradle_log"; then
+    && file_match 'AndroidTestRunner failed on|AdbApkInstaller|com\.android\.tools\.androidtest|com\.android\.tools\.idea\.testing' "$gradle_log"; then
     installer_failure_detected=true
   fi
 
@@ -355,11 +382,10 @@ classify_attempt() {
     if file_match 'FATAL EXCEPTION|ANR in ' "$file"; then
       conflicting_failure=true
     fi
+    if file_match 'INSTALL_FAILED_[A-Z_]+|INSTALL_PARSE_FAILED_[A-Z_]+|signatures do not match|no space left on device|version downgrade' "$file"; then
+      deterministic_rejection=true
+    fi
   done
-
-  if file_match 'INSTALL_FAILED_[A-Z_]+|INSTALL_PARSE_FAILED_[A-Z_]+|signatures do not match|no space left on device|version downgrade' "$gradle_log"; then
-    deterministic_rejection=true
-  fi
 
   if file_match 'INSTRUMENTATION_FAILED|Process crashed|AssertionError|junit\.framework\.AssertionFailedError' "$gradle_log"; then
     conflicting_failure=true
@@ -372,7 +398,8 @@ classify_attempt() {
   if [[ $phase == readiness ]]; then
     classification="boot/readiness failure"
   elif ((gradle_status == 124 || gradle_status == 137)); then
-    if [[ $test_start_detected == true ]]; then
+    if [[ $test_start_detected == true || $test_marker_detected == true \
+      || $testcase_xml_present == true || $execution_evidence == true ]]; then
       classification="runtime/test hang"
     elif has_installation_evidence "$snapshot"; then
       classification="suspected pre-test installation stall"
@@ -412,6 +439,8 @@ decide_retry() {
     retry_reason="TestRunner start marker observed"
   elif [[ $test_marker_detected == true ]]; then
     retry_reason="TestRunner execution marker observed"
+  elif [[ $execution_evidence == true ]]; then
+    retry_reason="test execution evidence observed"
   elif [[ $testcase_xml_present == true ]]; then
     retry_reason="testcase XML present"
   elif [[ $xml_state == ambiguous ]]; then
@@ -442,6 +471,7 @@ reset_attempt_state() {
   xml_state=none
   test_start_detected=false
   test_marker_detected=false
+  execution_evidence=false
     last_started_test=""
   unmatched_start=false
   adb_transport_failure=false
@@ -477,6 +507,7 @@ write_failure_summary() {
     echo "connected_xml: $xml_state"
     echo "testcase_xml_present: $testcase_xml_present"
     echo "test_start_detected: $test_start_detected"
+    echo "execution_evidence: $execution_evidence"
     echo "last_started_test: ${last_started_test:-none}"
     echo "unmatched_start: $unmatched_start"
     echo "classification: $classification"
@@ -663,16 +694,19 @@ on_exit() {
       retry_label=no
       retry_reason="boot/readiness failure"
     elif [[ $phase == verify ]]; then
+      # Inspect the current attempt's evidence so the summary does not claim
+      # "none"/false while XML, markers or other execution evidence exist. The
+      # verification-failure classification itself is retained.
+      classify_attempt
       classification="result-verification failure"
       retry_label=no
       retry_reason="result-verification failure"
-      installer_failure_detected=false
       timeout_details=""
     fi
     if ((shared_deadline > 0)); then
       remaining_budget=$((shared_deadline - $(date +%s)))
     fi
-    write_failure_summary "$diagnostics_dir" "$status" "$elapsed"
+    write_failure_summary "$diagnostics_dir" "$status" "$elapsed" || true
     collect_diagnostics_bounded "$status" "$elapsed" "$diagnostics_dir"
   fi
   local file
@@ -706,6 +740,17 @@ run_gradle_attempt() {
     echo "Gradle watchdog expired before attempt $attempt_number" >&2
     gradle_status=124
     return 0
+  fi
+
+  # Retry preparation (result deletion, temporary log creation) runs after the
+  # earlier authorization check, so enforce the minimum again immediately
+  # before launching attempt 2. The first failure status is returned unchanged.
+  if ((attempt_number > 1 && remaining < RETRY_MIN_REMAINING)); then
+    echo "Insufficient remaining budget for attempt $attempt_number (${remaining}s < ${RETRY_MIN_REMAINING}s)" >&2
+    retry_label=no
+    retry_reason="insufficient remaining budget"
+    gradle_status=$failure_status
+    return 2
   fi
 
   echo "=== Gradle attempt $attempt_number: task=$gradle_task remaining=${remaining}s ==="
@@ -749,13 +794,14 @@ timeout_details="Gradle/watchdog exited ${gradle_status} (watchdog ${GRADLE_TIME
 # Initial scan from the live evidence, then collect diagnostics (essential
 # evidence first), then rescan including the diagnostic logcat snapshot.
 classify_attempt
-write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))"
+# Diagnostic/summary write failures must never replace the Gradle status.
+write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
 collect_diagnostics_bounded "$failure_status" "$(($(date +%s) - script_start))" "$diagnostics_dir"
 classify_attempt "$diagnostics_dir/logcat.txt"
 remaining_budget=$((shared_deadline - $(date +%s)))
 decide_retry "$remaining_budget"
-write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))"
-cat "$diagnostics_dir/failure.txt"
+write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
+cat "$diagnostics_dir/failure.txt" 2> /dev/null || true
 
 if ((retry_allowed == 0)); then
   exit "$failure_status"
@@ -764,7 +810,13 @@ fi
 # The first attempt is preserved before anything from attempt 2 can overwrite
 # it. The second capture is initialized before the final budget check so the
 # check reflects all retry preparation.
-preserve_attempt_one_diagnostics
+if ! preserve_attempt_one_diagnostics; then
+  retry_label=no
+  retry_reason="diagnostics preservation failed"
+  write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
+  echo "Retry cancelled before attempt 2: $retry_reason" >&2
+  exit "$failure_status"
+fi
 diagnostics_finalized=0
 start_logcat_capture 2
 remaining_budget=$((shared_deadline - $(date +%s)))
@@ -776,12 +828,19 @@ if [[ $logcat_capture_healthy != true ]] || ((remaining_budget < RETRY_MIN_REMAI
   fi
   retry_label=no
   stop_logcat_capture
-  write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))"
+  write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
   echo "Retry cancelled before attempt 2: $retry_reason" >&2
   exit "$failure_status"
 fi
 
-rm -rf "$connected_results_dir"
+if ! rm -rf "$connected_results_dir"; then
+  retry_label=no
+  retry_reason="connected results could not be cleared"
+  stop_logcat_capture
+  write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
+  echo "Retry cancelled before attempt 2: $retry_reason" >&2
+  exit "$failure_status"
+fi
 
 # --- attempt 2 ------------------------------------------------------------
 
@@ -789,7 +848,14 @@ attempt=2
 reset_attempt_state
 gradle_log=$(mktemp "$RUNNER_TEMP/instrumented-gradle.2.XXXXXX.log")
 temp_files+=("$gradle_log")
-run_gradle_attempt 2 "$gradle_log"
+attempt_launch_status=0
+run_gradle_attempt 2 "$gradle_log" || attempt_launch_status=$?
+if ((attempt_launch_status == 2)); then
+  stop_logcat_capture
+  write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
+  echo "Retry cancelled before attempt 2: $retry_reason" >&2
+  exit "$failure_status"
+fi
 check_logcat_capture
 stop_logcat_capture
 
@@ -806,7 +872,7 @@ timeout_details="Gradle/watchdog exited ${gradle_status} (watchdog ${GRADLE_TIME
 classify_attempt
 remaining_budget=$((shared_deadline - $(date +%s)))
 decide_retry "$remaining_budget"
-write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))"
-cat "$diagnostics_dir/failure.txt"
+write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
+cat "$diagnostics_dir/failure.txt" 2> /dev/null || true
 collect_diagnostics_bounded "$failure_status" "$(($(date +%s) - script_start))" "$diagnostics_dir"
 exit "$failure_status"
