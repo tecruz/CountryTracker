@@ -2,6 +2,8 @@ package com.tecruz.countrytracker
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
@@ -9,7 +11,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -20,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Test for verifying that countries are correctly colored on the world map
@@ -211,50 +213,42 @@ class WorldMapColoringTest {
      * #176). Android lifecycle and view callbacks avoid that synchronization
      * entirely.
      *
-     * When the activity is already in [expectedOrientation] the request is
-     * still applied, but no recreation is awaited.
+     * A forward rotation always waits for a replacement activity: the requested
+     * orientation is only a policy, not proof that the configuration changed.
+     * The wait may be skipped only when restoring while the actual configuration
+     * is already portrait.
      */
     private fun requestOrientationAndAwaitRecreation(requestedOrientation: Int, expectedOrientation: Int) {
         val monitor = ActivityLifecycleMonitorRegistry.getInstance()
         val latch = CountDownLatch(1)
-        var originalActivity: MainActivity? = null
-        var replacementActivity: MainActivity? = null
-        var lastStage: Stage? = null
-        var lastActivity: MainActivity? = null
-        val readyListener = OneShotViewReadyListener { latch.countDown() }
+        val tracker = RotationTracker()
+        val readyListener = OneShotViewReadyListener {
+            tracker.onWindowReady()
+            latch.countDown()
+        }
         val lifecycleCallback = ActivityLifecycleCallback { activity, stage ->
             if (activity !is MainActivity) return@ActivityLifecycleCallback
-            lastStage = stage
-            lastActivity = activity
-            if (activity !== originalActivity) {
-                replacementActivity = activity
-                if (stage == Stage.RESUMED &&
-                    activity.resources.configuration.orientation == expectedOrientation
-                ) {
-                    Log.i(
-                        TAG,
-                        "MainActivity resumed in " +
-                            "${configurationOrientationName(expectedOrientation)} " +
-                            "(${activityIdentity(activity)})",
-                    )
-                    readyListener.attachTo(activity.window.decorView)
-                }
+            tracker.onLifecycle(activity, stage)
+            if (stage == Stage.RESUMED &&
+                activity !== tracker.originalActivity &&
+                activity.resources.configuration.orientation == expectedOrientation
+            ) {
+                Log.i(
+                    TAG,
+                    "MainActivity resumed in " +
+                        "${configurationOrientationName(expectedOrientation)} " +
+                        "(${activityIdentity(activity)})",
+                )
+                tracker.onReplacementResumed(activity)
+                readyListener.attachTo(activity.window.decorView)
             }
         }
         monitor.addLifecycleCallback(lifecycleCallback)
         try {
             composeTestRule.activityRule.scenario.onActivity { activity ->
-                originalActivity = activity
-                val needsRecreation =
-                    activity.resources.configuration.orientation != expectedOrientation &&
-                        activity.requestedOrientation != requestedOrientation
-                Log.i(
-                    TAG,
-                    "Requesting ${requestedOrientationName(requestedOrientation)} orientation " +
-                        "from ${activityIdentity(activity)}",
-                )
+                tracker.onOrientationRequested(activity, requestedOrientation, expectedOrientation)
                 activity.requestedOrientation = requestedOrientation
-                if (!needsRecreation) {
+                if (tracker.canSkipRecreation) {
                     latch.countDown()
                 }
             }
@@ -263,10 +257,7 @@ class WorldMapColoringTest {
                     recreationTimeoutMessage(
                         requestedOrientation = requestedOrientation,
                         expectedOrientation = expectedOrientation,
-                        lastStage = lastStage,
-                        lastActivity = lastActivity,
-                        originalActivity = originalActivity,
-                        replacementActivity = replacementActivity,
+                        diagnostics = tracker.snapshot(),
                     ),
                 )
             }
@@ -277,7 +268,7 @@ class WorldMapColoringTest {
             )
         } finally {
             monitor.removeLifecycleCallback(lifecycleCallback)
-            runOnMainThread { readyListener.detach() }
+            postOnMainThread { readyListener.detach() }
         }
     }
 
@@ -290,29 +281,110 @@ class WorldMapColoringTest {
         )
     }
 
-    private fun runOnMainThread(block: () -> Unit) {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { block() }
+    private fun postOnMainThread(block: () -> Unit) {
+        Handler(Looper.getMainLooper()).post { block() }
     }
 
     private fun recreationTimeoutMessage(
         requestedOrientation: Int,
         expectedOrientation: Int,
-        lastStage: Stage?,
-        lastActivity: MainActivity?,
-        originalActivity: MainActivity?,
-        replacementActivity: MainActivity?,
-    ): String {
-        val decorView = replacementActivity?.window?.decorView
-        return "Timed out after ${ROTATION_TIMEOUT_SECONDS}s waiting for MainActivity to be " +
-            "recreated in ${configurationOrientationName(expectedOrientation)} " +
-            "(requested ${requestedOrientationName(requestedOrientation)}); " +
-            "last lifecycle stage: ${lastStage?.name ?: "none"} on " +
-            "${activityIdentity(lastActivity)}; " +
-            "original activity: ${activityIdentity(originalActivity)}; " +
-            "replacement activity: ${activityIdentity(replacementActivity)}; " +
-            "configuration: ${configurationDescription(replacementActivity)}; " +
-            "decor attached=${decorView?.isAttachedToWindow}, " +
-            "laidOut=${decorView?.isLaidOut}, size=${decorView?.width}x${decorView?.height}"
+        diagnostics: RecreationDiagnostics,
+    ): String = "Timed out after ${ROTATION_TIMEOUT_SECONDS}s waiting for MainActivity to be " +
+        "recreated in ${configurationOrientationName(expectedOrientation)} " +
+        "(requested ${requestedOrientationName(requestedOrientation)}); " +
+        "last lifecycle stage: ${diagnostics.lastStage?.name ?: "none"} on " +
+        "${diagnostics.lastActivity}; " +
+        "original activity: ${diagnostics.originalActivity}; " +
+        "replacement activity: ${diagnostics.replacementActivity}; " +
+        "configuration: ${diagnostics.configuration}; " +
+        "decor attached=${diagnostics.decorAttached}, " +
+        "laidOut=${diagnostics.decorLaidOut}, size=${diagnostics.decorSize}"
+
+    /**
+     * Immutable diagnostics captured on the main thread, safe to read after a
+     * timeout from the instrumentation thread.
+     */
+    private data class RecreationDiagnostics(
+        val lastStage: Stage? = null,
+        val lastActivity: String = "none",
+        val originalActivity: String = "none",
+        val replacementActivity: String = "none",
+        val configuration: String = "unavailable",
+        val decorAttached: Boolean? = null,
+        val decorLaidOut: Boolean? = null,
+        val decorSize: String = "unavailable",
+    )
+
+    /**
+     * Main-thread-confined state for one rotation barrier attempt. Every
+     * mutation publishes an immutable [RecreationDiagnostics] snapshot through
+     * an [AtomicReference], so timeout reporting never reads UI state from the
+     * instrumentation thread.
+     */
+    private inner class RotationTracker {
+        var originalActivity: MainActivity? = null
+            private set
+        var canSkipRecreation = false
+            private set
+
+        private var replacementActivity: MainActivity? = null
+        private var lastStage: Stage? = null
+        private var lastActivity: MainActivity? = null
+        private var decorView: View? = null
+        private val published = AtomicReference(RecreationDiagnostics())
+
+        fun onLifecycle(activity: MainActivity, stage: Stage) {
+            lastStage = stage
+            lastActivity = activity
+            if (activity !== originalActivity) {
+                replacementActivity = activity
+            }
+            publish()
+        }
+
+        fun onReplacementResumed(activity: MainActivity) {
+            decorView = activity.window.decorView
+            publish()
+        }
+
+        fun onWindowReady() {
+            publish()
+        }
+
+        fun onOrientationRequested(activity: MainActivity, requestedOrientation: Int, expectedOrientation: Int) {
+            originalActivity = activity
+            // getRequestedOrientation() is only the policy. A forward rotation
+            // must observe the real configuration change, while restoring in
+            // an already-portrait configuration needs no recreation.
+            canSkipRecreation =
+                expectedOrientation == Configuration.ORIENTATION_PORTRAIT &&
+                activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+            Log.i(
+                TAG,
+                "Requesting ${requestedOrientationName(requestedOrientation)} orientation " +
+                    "from ${activityIdentity(activity)}",
+            )
+            publish()
+        }
+
+        fun snapshot(): RecreationDiagnostics = published.get()
+
+        private fun publish() {
+            val replacement = replacementActivity
+            val decor = decorView
+            published.set(
+                RecreationDiagnostics(
+                    lastStage = lastStage,
+                    lastActivity = activityIdentity(lastActivity),
+                    originalActivity = activityIdentity(originalActivity),
+                    replacementActivity = activityIdentity(replacement),
+                    configuration = configurationDescription(replacement),
+                    decorAttached = decor?.isAttachedToWindow,
+                    decorLaidOut = decor?.isLaidOut,
+                    decorSize = decor?.let { "${it.width}x${it.height}" } ?: "unavailable",
+                ),
+            )
+        }
     }
 
     private fun activityIdentity(activity: MainActivity?): String = activity?.let {
