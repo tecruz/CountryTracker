@@ -43,6 +43,7 @@ wrapper) alive.
 | Minimum remaining budget for retry | 360 seconds |
 | Gradle forced termination grace | 30 seconds |
 | One connected XML inspection | 30 seconds |
+| One result verification | 60 seconds |
 | Diagnostics | 75 seconds plus 5-second forced termination grace |
 | API 24 job | 35 minutes |
 | API 37.0 job | 45 minutes |
@@ -51,8 +52,8 @@ The 20-minute watchdog, the 30-second kill grace and the 75-second diagnostics
 timeout keep their previous production values. Offline tests can override them
 with `INSTRUMENTED_GRADLE_TIMEOUT`, `INSTRUMENTED_GRADLE_KILL_AFTER`,
 `INSTRUMENTED_DIAGNOSTICS_TIMEOUT`, `INSTRUMENTED_RETRY_MIN_REMAINING`,
-`INSTRUMENTED_XML_INSPECT_TIMEOUT`, `INSTRUMENTED_STALL_SECONDS` and
-`INSTRUMENTED_STALL_POLL_SECONDS`.
+`INSTRUMENTED_XML_INSPECT_TIMEOUT`, `INSTRUMENTED_VERIFY_TIMEOUT`,
+`INSTRUMENTED_STALL_SECONDS` and `INSTRUMENTED_STALL_POLL_SECONDS`.
 
 ### APK installation timeout
 
@@ -116,8 +117,9 @@ A second Gradle invocation is allowed only when all of the following hold:
 9. At least 360 seconds remain under the original deadline. The check runs
    after the second capture is initialized, and again inside the launch path
    immediately before attempt 2 (after result deletion and temporary-log
-   creation). If the budget is insufficient there, the wrapper returns the
-   first failure status without launching.
+   creation). That last check runs before the generic expired-deadline branch,
+   including when zero or negative time remains, and returns the saved first
+   failure status without launching.
 
 Missing XML, missing test markers or a short elapsed time are never
 authorization. A watchdog expiry is terminal even when the log also contains
@@ -155,31 +157,39 @@ bounded `adb logcat -d` snapshot remains a secondary evidence source.
 ## Stall thread dump
 
 While Gradle runs, a background monitor polls the attempt-local logcat stream
-every `INSTRUMENTED_STALL_POLL_SECONDS` (default 30) and counts the
-`TestRunner:` lines. When the count has not changed for
-`INSTRUMENTED_STALL_SECONDS` (default 300) and the last line is a `started:`
-marker with no matching `finished:`/`failed:` marker, it attempts one
-best-effort thread dump per attempt:
+every `INSTRUMENTED_STALL_POLL_SECONDS` (default 30). It tracks the individual
+`TestRunner` `started:`/`finished:`/`failed:` markers by test name: suite-level
+`run started:`/`run finished:` lines are ignored, and a failed test is completed
+once even though AndroidX logs both `failed:` and `finished:`. When the stream
+has not changed for `INSTRUMENTED_STALL_SECONDS` (default 300) and a started test
+has no matching completion, it attempts one best-effort thread dump per attempt:
 
 1. `adb shell pidof com.tecruz.countrytracker` (instrumentation runs in the app
    process).
-2. `adb shell kill -3 <pid>` (SIGQUIT), followed by a three-second wait for the
-   runtime to write the ANR trace.
-3. Only when `getprop ro.debuggable` is `1`: `adb root`, a bounded
-   `adb wait-for-device`, then `adb pull /data/anr` (falling back to `cat` of the
-   newest ANR file).
-4. Bounded `dumpsys activity activities` and `dumpsys window` focus lines.
+2. SIGQUIT through the debuggable app's own UID:
+   `adb shell run-as com.tecruz.countrytracker kill -3 <pid>`, followed by a
+   three-second wait for the runtime to write the ANR trace. A plain
+   `adb shell kill -3 <pid>` is only a fallback, because adbd normally drops to
+   the shell UID, which cannot signal the app process.
+3. Retrieve the trace without restarting adbd: `run-as ... ls -t /data/anr`
+   followed by `run-as ... cat` of the newest trace file. Only if that fails and
+   `getprop ro.debuggable` is `1` does it fall back to `adb root`, a bounded
+   `adb wait-for-device`, then `adb pull /data/anr` (with the newest-file `cat`
+   fallback). Root restarts adbd, so it is used only after a stall already
+   exists, accepting that the instrumentation is already stalled.
+4. Bounded `dumpsys activity activities` and `dumpsys window` focus lines,
+   collected independently of whether SIGQUIT succeeded.
 
 Every adb call is wrapped in `timeout`. Output goes to
 `app/build/reports/instrumented-diagnostics/stall-dump/` (`status.txt`,
-`README.txt`, `sigquit.txt`, `anr/`, `activities.txt`, `window-focus.txt` and
+`README.txt`, `sigquit.txt`, `anr*`, `activities.txt`, `window-focus.txt` and
 per-command logs). Failures are recorded in `status.txt`/`README.txt` and never
 change the wrapper's exit status; `failure.txt` repeats `stall_dump`,
-`stall_dump_test` and `stall_dump_note`. The monitor starts with the logcat
-capture and is stopped and reaped with it (TERM, a short grace period, KILL), so
-it cannot outlive the attempt or block the job. `adb root` may restart adbd and
-end the logcat capture; that only affects retry eligibility, which a watchdog
-hang never uses.
+`stall_dump_test` and `stall_dump_note`. The monitor runs with its adb/timeout
+children in a dedicated process group (`setsid`); stopping the capture TERMs and
+then KILLs that whole group and reaps the monitor, so an in-progress dump cannot
+outlive the attempt or block the job. A failed monitor-log allocation disables
+the monitor for that attempt only and Gradle still runs.
 
 ## Diagnostics
 
@@ -244,7 +254,9 @@ preserved rather than reduced to an exhaustive shell classifier.
 ## Result verification
 
 Exactly one verification runs inside the wrapper after a successful Gradle
-invocation. `scripts/ci/verify-instrumented-results.py` is shared by both APIs:
+invocation, bounded by `INSTRUMENTED_VERIFY_TIMEOUT` (default 60 seconds).
+Expiry is a terminal verification failure, never a retry.
+`scripts/ci/verify-instrumented-results.py` is shared by both APIs:
 
 - **API 24** additionally requires the complete eligible inventory. It parses
   the `@Test` declarations under `app/src/androidTest`, honors
@@ -258,6 +270,9 @@ invocation. `scripts/ci/verify-instrumented-results.py` is shared by both APIs:
   never invoked separately to generate coverage. The workflow checks that
   `app/build/reports/jacoco/jacocoAndroidTestReport/jacocoAndroidTestReport.xml`
   exists and uploads it with the Codecov instrumentation flag.
+
+The verifier rejects any non-regular XML input (for example a named pipe)
+without opening it, so a blocking result path cannot consume the job budget.
 
 ## Historical findings
 
@@ -319,22 +334,28 @@ stream and the diagnostic snapshot, completed-test/failing-test/instrumentation
 progress summaries, streamed assertion and APK-rejection evidence,
 namespaced/truncated/contradictory XML including aggregate `testsuites`
 counters, non-regular and unreadable result paths, transport and dependency
-conflicts, non-ordinary exit statuses, large logs, preservation failure and a
-budget that crosses the threshold during second-capture or later retry
-preparation), watchdog expiry and classification with XML evidence,
-verification-failure summaries that retain the current attempt's evidence,
+conflicts, non-ordinary exit statuses, large logs, preservation failure
+including a forced `mv` failure and a budget that crosses or exhausts during
+second-capture or later retry preparation while returning the first status),
+watchdog expiry and classification with XML evidence, verification-failure
+summaries that retain the current attempt's evidence, verification timeouts on
+both successful Gradle paths, successful Gradle with a non-regular XML path,
 diagnostic write failures that preserve the Gradle status, bounded diagnostics
 and interruption cleanup. Stall-monitor fixtures cover an unmatched `started:`
-line triggering exactly one `pidof`/`kill -3`/`/data/anr` dump, no dump when the
-last line is `finished:` or when `TestRunner:` lines keep arriving, a failed
-dump that preserves the watchdog exit status, and monitor cleanup on success,
-failure, watchdog and interruption. The fake capture publishes a ready marker
-after its
+line triggering exactly one `pidof`/`run-as kill -3`/`run-as` ANR read, no dump
+when the last test line is `finished:` or when `TestRunner:` lines keep
+arriving, suite-level `run started:` plus failed-and-finished tests not hiding a
+later unmatched start, `dumpsys` still collected when SIGQUIT is denied, the
+`adb root`/pull fallback only after `run-as` trace retrieval fails, a failed
+dump that preserves the watchdog exit status, no surviving dump descendants
+after the monitor's process group is stopped, monitor cleanup on success,
+failure, watchdog and interruption, and a monitor-log allocation failure that
+leaves Gradle running. The fake capture publishes a ready marker after its
 initial output, and fake Gradle waits for it under a bounded deadline, so
 artificial capture-startup delays cannot produce a spurious "capture
 unavailable" veto; the explicit missing-capture fixture remains separate.
 `python3 scripts/ci/verify-instrumented-results.py --self-test` keeps the
-verifier semantics covered.
+verifier semantics covered, including rejection of a non-regular XML input.
 
 Emulator reproduction requires KVM-capable GitHub Actions runners; the local
 execution environment has no KVM, so no emulator reproduction was possible
