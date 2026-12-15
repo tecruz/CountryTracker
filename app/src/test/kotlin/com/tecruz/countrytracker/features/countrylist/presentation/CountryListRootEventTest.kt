@@ -3,7 +3,9 @@ package com.tecruz.countrytracker.features.countrylist.presentation
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -80,6 +82,24 @@ class CountryListRootEventTest {
         showRoot()
 
         composeTestRule.onNodeWithText("1 / 4").assertExists()
+    }
+
+    @Test
+    fun `catalog failure is announced once by the persistent notice`() {
+        state.value = CountryListState(
+            isLoading = false,
+            catalogStatus = DataReadStatus.Unavailable,
+            countriesStatus = DataReadStatus.Unavailable,
+            statisticsStatus = DataReadStatus.Unavailable,
+            visitedCodesStatus = DataReadStatus.Unavailable,
+            regionsStatus = DataReadStatus.Unavailable,
+            error = UiText.StringResource(R.string.error_load_catalog),
+        )
+
+        showRoot()
+
+        composeTestRule.onAllNodesWithText("Could not load the country list. Please try again.")
+            .assertCountEquals(1)
     }
 
     @Test

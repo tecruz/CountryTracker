@@ -18,6 +18,9 @@ The database lives in the application's private storage directory. Protection re
 Android application sandbox and platform storage protection. The current Room configuration
 does **not** implement application-level database encryption.
 
+Personal values are never written to logs. A failed write is logged by operation type and
+exception class only; notes, ratings and visit dates are not interpolated into log messages.
+
 ## 2. Backup and restore policy
 
 Personal records are intentionally kept local to the device. Android backup and device
@@ -108,6 +111,9 @@ load. `CountryCatalogInitializer` records the synchronization outcome per databa
   error instead of an empty successful list.
 - An explicit Retry re-reads the asset and reattempts synchronization against the same open
   database, without restarting the application or recreating the database.
+- A readiness check that throws (for example when the database cannot be opened) is presented
+  as the same recoverable catalog error; Retry starts a new attempt instead of terminating
+  the screen.
 - A failed transaction rolls back, so personal data is never partially overwritten.
 
 The raw `SELECT EXISTS(SELECT 1 FROM countries LIMIT 1)` check decides whether persisted rows

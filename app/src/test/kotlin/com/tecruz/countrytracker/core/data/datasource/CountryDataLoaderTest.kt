@@ -110,6 +110,30 @@ class CountryDataLoaderTest {
         assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
     }
 
+    @Test
+    fun malformedCatalogSuffixRejectsWholeCatalog() {
+        val context = contextWithAsset(
+            """
+            {"US": {"name": "United States", "continent": "North America", "flag": "🇺🇸"}}
+            not-json
+            """.trimIndent(),
+        )
+
+        assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
+    @Test
+    fun secondRootObjectRejectsWholeCatalog() {
+        val context = contextWithAsset(
+            """
+            {"US": {"name": "United States", "continent": "North America", "flag": "🇺🇸"}}
+            {"FR": {"name": "France", "continent": "Europe", "flag": "🇫🇷"}}
+            """.trimIndent(),
+        )
+
+        assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
     private fun contextWithAsset(content: String): Context {
         val stream: InputStream = content.byteInputStream()
         return mockk(relaxed = true) {

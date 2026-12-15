@@ -65,13 +65,20 @@ object CountryDataLoader {
         reader.beginObject()
         while (reader.hasNext()) {
             val code = reader.nextName()
-            if (code.isBlank() || !seenCodes.add(code)) {
+            val country = if (code.isBlank() || !seenCodes.add(code)) {
                 Log.e(TAG, "Blank or duplicate country code in catalog: $code")
-                return null
+                null
+            } else {
+                decodeCountry(reader, code)
             }
-            countries.add(decodeCountry(reader, code) ?: return null)
+            if (country == null) return null
+            countries.add(country)
         }
         reader.endObject()
+        if (reader.peek() != JsonToken.END_DOCUMENT) {
+            Log.e(TAG, "Unexpected content after the country catalog")
+            return null
+        }
         return countries
     }
 

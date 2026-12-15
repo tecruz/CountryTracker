@@ -631,8 +631,9 @@ class CountryDetailScreenDialogsTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
 
+        val submissionId = (viewModel.actions.last() as CountryDetailAction.OnUpdateNotes).submissionId
         stateFlow.value = stateFlow.value.copy(
-            notesSaveState = NotesSaveState.Saved(requestId = 1),
+            notesSaveState = NotesSaveState.Saved(submissionId),
         )
         composeTestRule.waitForIdle()
 

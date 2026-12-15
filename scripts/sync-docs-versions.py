@@ -229,7 +229,11 @@ def main() -> int:
         return 1
 
     for path, content in pending.items():
-        path.write_text(content, encoding="utf-8", newline="\n")
+        try:
+            path.write_text(content, encoding="utf-8", newline="\n")
+        except OSError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     print(f"Updated documentation versions: {names}")
     return 0
 

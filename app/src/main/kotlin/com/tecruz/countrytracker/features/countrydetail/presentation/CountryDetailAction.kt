@@ -4,7 +4,7 @@ sealed interface CountryDetailAction {
     data class OnMarkAsVisited(val date: Long) : CountryDetailAction
     data class OnUpdateVisitDate(val date: Long) : CountryDetailAction
     data object OnMarkAsUnvisited : CountryDetailAction
-    data class OnUpdateNotes(val notes: String) : CountryDetailAction
+    data class OnUpdateNotes(val notes: String, val submissionId: String) : CountryDetailAction
     data class OnUpdateRating(val rating: Int) : CountryDetailAction
     data object OnClearError : CountryDetailAction
     data object OnClearNotesSaveState : CountryDetailAction

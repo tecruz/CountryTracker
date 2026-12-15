@@ -15,10 +15,10 @@ import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryNote
 import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryRatingUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -71,7 +71,7 @@ class CountryDetailWriteQueueTest {
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         mockkStatic(Log::class)
-        every { Log.e(any(), any(), any()) } returns 0
+        every { Log.e(any(), any()) } returns 0
 
         getCountryByCodeUseCase = mockk(relaxed = true)
         markCountryAsVisitedUseCase = mockk(relaxed = true)
@@ -123,6 +123,15 @@ class CountryDetailWriteQueueTest {
 
     @Test
     fun `queued rating changes commit in action order`() = runTest {
+        val started = mutableListOf<Int>()
+        val completed = mutableListOf<Int>()
+        val firstGate = CompletableDeferred<Unit>()
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers {
+            val rating = secondArg<Int>()
+            started += rating
+            if (rating == 1) firstGate.await()
+            completed += rating
+        }
         viewModel = createViewModel()
 
         viewModel.state.test {
@@ -131,20 +140,24 @@ class CountryDetailWriteQueueTest {
             viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
             viewModel.onAction(CountryDetailAction.OnUpdateRating(2))
 
+            assertEquals("Second write must not start before the first completes", listOf(1), started)
+            firstGate.complete(Unit)
+
+            assertEquals(listOf(1, 2), started)
+            assertEquals(listOf(1, 2), completed)
             cancelAndIgnoreRemainingEvents()
         }
 
-        coVerifyOrder {
-            updateCountryRatingUseCase(countryCode, 1)
-            updateCountryRatingUseCase(countryCode, 2)
-        }
+        assertEquals("Final committed rating", 2, completed.last())
     }
 
     @Test
     fun `saving remains true until all accepted writes complete`() = runTest {
         val gates = listOf(CompletableDeferred<Unit>(), CompletableDeferred<Unit>())
+        val started = mutableListOf<Int>()
         var call = 0
         coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers {
+            started += secondArg<Int>()
             gates[call++].await()
         }
         viewModel = createViewModel()
@@ -155,8 +168,10 @@ class CountryDetailWriteQueueTest {
             viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
             viewModel.onAction(CountryDetailAction.OnUpdateRating(2))
             assertTrue(viewModel.state.value.isSaving)
+            assertEquals("Second write must not start before the first gate", listOf(1), started)
 
             gates[0].complete(Unit)
+            assertEquals(listOf(1, 2), started)
             assertTrue("Second write is still outstanding", viewModel.state.value.isSaving)
 
             gates[1].complete(Unit)
@@ -197,16 +212,19 @@ class CountryDetailWriteQueueTest {
         viewModel.state.test {
             awaitItem()
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft", "submission-1"))
             val failed = awaitNotes { it is NotesSaveState.Failed }
             assertEquals(
                 UiText.StringResource(R.string.error_save_notes),
                 (failed.notesSaveState as NotesSaveState.Failed).message,
             )
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft", "submission-2"))
             val saved = awaitNotes { it is NotesSaveState.Saved }
-            assertTrue(saved.notesSaveState is NotesSaveState.Saved)
+            assertEquals(
+                "submission-2",
+                (saved.notesSaveState as NotesSaveState.Saved).submissionId,
+            )
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -219,10 +237,13 @@ class CountryDetailWriteQueueTest {
         viewModel.state.test {
             awaitItem()
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft", "submission-1"))
 
             val saved = awaitNotes { it is NotesSaveState.Saved }
-            assertTrue((saved.notesSaveState as NotesSaveState.Saved).requestId > 0)
+            assertEquals(
+                "submission-1",
+                (saved.notesSaveState as NotesSaveState.Saved).submissionId,
+            )
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -234,7 +255,7 @@ class CountryDetailWriteQueueTest {
         viewModel.state.test {
             awaitItem()
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes(visitedCountry.notes))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes(visitedCountry.notes, "submission-1"))
 
             val saved = awaitNotes { it is NotesSaveState.Saved }
             assertTrue(saved.notesSaveState is NotesSaveState.Saved)
@@ -253,8 +274,8 @@ class CountryDetailWriteQueueTest {
         viewModel.state.test {
             awaitItem()
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("first"))
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("second"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("first", "submission-1"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("second", "submission-2"))
             gate.complete(Unit)
 
             cancelAndIgnoreRemainingEvents()
@@ -277,7 +298,7 @@ class CountryDetailWriteQueueTest {
             val ratingError = awaitIdle()
             assertNotNull(ratingError.error)
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft", "submission-1"))
             awaitNotes { it is NotesSaveState.Failed }
 
             viewModel.onAction(CountryDetailAction.OnClearNotesSaveState)
@@ -289,18 +310,30 @@ class CountryDetailWriteQueueTest {
     }
 
     @Test
-    fun `cancellation is not reported as a save failure`() = runTest {
-        coEvery { updateCountryNotesUseCase(any(), any()) } throws CancellationException("cancelled")
+    fun `cancelled write is not a save failure and does not stop later writes`() = runTest {
+        var call = 0
+        coEvery { updateCountryNotesUseCase(any(), any()) } coAnswers {
+            if (call++ == 0) throw CancellationException("cancelled")
+        }
         viewModel = createViewModel()
 
         viewModel.state.test {
             awaitItem()
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("first", "submission-1"))
 
-            val state = awaitNotes { it !is NotesSaveState.Saving }
-            assertTrue(state.notesSaveState is NotesSaveState.Idle)
-            assertNull(state.error)
+            val cancelled = awaitNotes { it !is NotesSaveState.Saving }
+            assertTrue(cancelled.notesSaveState is NotesSaveState.Idle)
+            assertNull(cancelled.error)
+
+            // The consumer must still process requests after an independently cancelled write.
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("second", "submission-2"))
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertEquals(
+                "submission-2",
+                (saved.notesSaveState as NotesSaveState.Saved).submissionId,
+            )
+            coVerify { updateCountryNotesUseCase(countryCode, "second") }
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -315,11 +348,59 @@ class CountryDetailWriteQueueTest {
         viewModel.state.test {
             awaitItem()
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft", "submission-1"))
 
             val state = awaitNotes { it is NotesSaveState.Failed }
             assertTrue(state.notesSaveState is NotesSaveState.Failed)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `write failure log names the operation without the notes draft`() = runTest {
+        val logged = slot<String>()
+        every { Log.e(any(), capture(logged)) } returns 0
+        coEvery { updateCountryNotesUseCase(any(), any()) } throws IllegalStateException("disk failure")
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("private draft", "submission-1"))
+            awaitNotes { it is NotesSaveState.Failed }
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        assertTrue(logged.captured.contains("UpdateNotes"))
+        assertFalse(logged.captured.contains("private draft"))
+    }
+
+    @Test
+    fun `write failure log does not expose rating or visit date`() = runTest {
+        val messages = mutableListOf<String>()
+        every { Log.e(any(), any()) } answers {
+            messages += secondArg<String>()
+            0
+        }
+        coEvery { updateCountryRatingUseCase(any(), any()) } throws IllegalStateException("disk failure")
+        coEvery { markCountryAsVisitedUseCase.updateDate(any(), any()) } throws
+            IllegalStateException("disk failure")
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(4))
+            awaitIdle()
+            viewModel.onAction(CountryDetailAction.OnUpdateVisitDate(1704067200123L))
+            awaitIdle()
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        assertEquals(
+            listOf(
+                "Write failed: UpdateRating (IllegalStateException)",
+                "Write failed: UpdateVisitDate (IllegalStateException)",
+            ),
+            messages,
+        )
     }
 }

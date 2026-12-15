@@ -15,6 +15,7 @@ import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListIt
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryStatistics
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapFailure
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapGeometryLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
@@ -89,7 +90,19 @@ class CountryListViewModel(
      */
     private val catalogDataFlow: Flow<CatalogSnapshot> = retryGeneration.flatMapLatest { generation ->
         flow {
-            if (!getAllCountriesUseCase.ensureCatalogAvailable(retry = generation > 0)) {
+            // A failing readiness check (for example opening the database) is a
+            // recoverable catalog outcome for this generation, not a reason to
+            // terminate the state-sharing coroutine. Cancellation and fatal
+            // errors still propagate.
+            val isAvailable = try {
+                getAllCountriesUseCase.ensureCatalogAvailable(retry = generation > 0)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (expectedFailure: Exception) {
+                // Expected database-open failures become the recoverable catalog outcome.
+                false
+            }
+            if (!isAvailable) {
                 emit(CatalogSnapshot.Unavailable)
             } else {
                 emitAll(

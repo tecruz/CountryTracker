@@ -16,6 +16,7 @@ import com.tecruz.countrytracker.features.countrydetail.presentation.model.toUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -99,7 +101,6 @@ class CountryDetailViewModel(
      * replaces the visited-state guards in the database.
      */
     private val writes = Channel<WriteRequest>(Channel.UNLIMITED)
-    private var nextNotesRequestId = 0L
 
     init {
         viewModelScope.launch {
@@ -109,7 +110,7 @@ class CountryDetailViewModel(
                         withContext(dispatcherProvider.io) { execute(request) }
                         if (request is WriteRequest.UpdateNotes) {
                             _internalState.update {
-                                it.copy(notesSaveState = NotesSaveState.Saved(request.requestId))
+                                it.copy(notesSaveState = NotesSaveState.Saved(request.submissionId))
                             }
                         }
                     } else if (request is WriteRequest.UpdateNotes) {
@@ -119,7 +120,9 @@ class CountryDetailViewModel(
                     if (request is WriteRequest.UpdateNotes) {
                         _internalState.update { it.copy(notesSaveState = NotesSaveState.Idle) }
                     }
-                    throw cancellation
+                    // An operation may be cancelled on its own while this consumer is still
+                    // active; only the consumer's own cancellation ends the queue.
+                    if (!currentCoroutineContext().isActive) throw cancellation
                 } catch (failure: Exception) {
                     handleWriteFailure(request, failure)
                 } finally {
@@ -152,7 +155,7 @@ class CountryDetailViewModel(
                 if (state.value.country?.visited == true) enqueue(WriteRequest.RemoveVisit(countryCode))
             }
             is CountryDetailAction.OnUpdateNotes -> {
-                if (state.value.country?.visited == true) enqueueNotes(action.notes)
+                if (state.value.country?.visited == true) enqueueNotes(action.notes, action.submissionId)
             }
             is CountryDetailAction.OnUpdateRating -> {
                 if (state.value.country?.visited == true) enqueue(WriteRequest.UpdateRating(countryCode, action.rating))
@@ -164,16 +167,15 @@ class CountryDetailViewModel(
         }
     }
 
-    private fun enqueueNotes(notes: String) {
+    private fun enqueueNotes(notes: String, submissionId: String) {
         if (_internalState.value.notesPending) return
-        val requestId = ++nextNotesRequestId
         _internalState.update {
             it.copy(
                 notesPending = true,
                 notesSaveState = NotesSaveState.Saving,
             )
         }
-        enqueue(WriteRequest.UpdateNotes(countryCode, notes, requestId))
+        enqueue(WriteRequest.UpdateNotes(countryCode, notes, submissionId))
     }
 
     private fun enqueue(request: WriteRequest) {
@@ -202,7 +204,11 @@ class CountryDetailViewModel(
     }
 
     private fun handleWriteFailure(request: WriteRequest, failure: Exception) {
-        android.util.Log.e("CountryDetailVM", "Write failed: $request", failure)
+        // Never interpolate the request: its values include notes, ratings and visit dates.
+        android.util.Log.e(
+            "CountryDetailVM",
+            "Write failed: ${request.operation} (${failure.javaClass.simpleName})",
+        )
         when (request) {
             is WriteRequest.UpdateNotes -> {
                 val message = if (failure is IllegalArgumentException) {
@@ -236,11 +242,20 @@ class CountryDetailViewModel(
     private sealed interface WriteRequest {
         val code: String
 
+        val operation: String
+            get() = when (this) {
+                is CreateVisit -> "CreateVisit"
+                is UpdateVisitDate -> "UpdateVisitDate"
+                is UpdateNotes -> "UpdateNotes"
+                is UpdateRating -> "UpdateRating"
+                is RemoveVisit -> "RemoveVisit"
+            }
+
         data class CreateVisit(override val code: String, val date: Long) : WriteRequest
 
         data class UpdateVisitDate(override val code: String, val date: Long) : WriteRequest
 
-        data class UpdateNotes(override val code: String, val notes: String, val requestId: Long) : WriteRequest
+        data class UpdateNotes(override val code: String, val notes: String, val submissionId: String) : WriteRequest
 
         data class UpdateRating(override val code: String, val rating: Int) : WriteRequest
 

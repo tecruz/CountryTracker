@@ -166,8 +166,10 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
     }
 
     // Show error snackbar when a read fails. Lifecycle collection stops with the screen.
-    LaunchedEffect(stateErrorText) {
-        if (stateErrorText != null) {
+    // A catalog failure already has a persistent recoverable notice in the content, so
+    // repeating it in a transient snackbar would announce the same failure twice.
+    LaunchedEffect(stateErrorText, state.catalogStatus) {
+        if (stateErrorText != null && state.catalogStatus != DataReadStatus.Unavailable) {
             snackbarHostState.showSnackbar(
                 message = stateErrorText,
                 actionLabel = errorDismissText,

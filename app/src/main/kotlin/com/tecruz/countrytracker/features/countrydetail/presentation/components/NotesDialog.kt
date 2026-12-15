@@ -46,15 +46,28 @@ fun NotesDialog(
     onSave: (String) -> Unit,
     isSaving: Boolean = false,
     saveError: UiText? = null,
+    draft: String? = null,
+    onDraftChange: ((String) -> Unit)? = null,
 ) {
-    // Initialize once per editing session: Room emissions of the persisted notes
-    // must not replace an open draft. rememberSaveable keeps it through configuration changes.
-    var tempNotes by rememberSaveable { mutableStateOf(currentNotes) }
+    // Uncontrolled by default: initialize once per editing session so Room emissions
+    // of the persisted notes cannot replace an open draft. A caller that hoists the
+    // draft (to keep it across a temporary read failure) passes both [draft] and
+    // [onDraftChange] and owns the state instead.
+    var internalDraft by rememberSaveable { mutableStateOf(currentNotes) }
+    val controlledDraft = draft?.takeIf { onDraftChange != null }
+    val effectiveDraft = controlledDraft ?: internalDraft
+    val updateDraft: (String) -> Unit = { newValue ->
+        if (controlledDraft != null) {
+            onDraftChange?.invoke(newValue)
+        } else {
+            internalDraft = newValue
+        }
+    }
     val maxLength = Country.MAX_NOTES_LENGTH
-    val isOverLimit = tempNotes.length > maxLength
+    val isOverLimit = effectiveDraft.length > maxLength
     val countDescription = stringResource(
         R.string.notes_character_count_description,
-        tempNotes.length,
+        effectiveDraft.length,
         maxLength,
     )
     val savingLabel = stringResource(R.string.content_desc_saving)
@@ -76,10 +89,8 @@ fun NotesDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 OutlinedTextField(
-                    value = tempNotes,
-                    onValueChange = { newValue ->
-                        tempNotes = newValue
-                    },
+                    value = effectiveDraft,
+                    onValueChange = updateDraft,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 150.dp),
@@ -95,7 +106,7 @@ fun NotesDialog(
                             text = if (isOverLimit) {
                                 stringResource(R.string.error_notes_too_long, maxLength)
                             } else {
-                                stringResource(R.string.notes_character_count, tempNotes.length, maxLength)
+                                stringResource(R.string.notes_character_count, effectiveDraft.length, maxLength)
                             },
                             color = if (isOverLimit) MaterialTheme.colorScheme.error else OnSurfaceVariant,
                             modifier = Modifier.semantics { contentDescription = countDescription },
@@ -131,7 +142,7 @@ fun NotesDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(tempNotes) },
+                onClick = { onSave(effectiveDraft) },
                 enabled = !isOverLimit && !isSaving,
             ) {
                 if (isSaving) {
