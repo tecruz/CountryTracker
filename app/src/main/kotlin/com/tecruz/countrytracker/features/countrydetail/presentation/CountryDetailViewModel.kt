@@ -84,6 +84,7 @@ class CountryDetailViewModel(
             isSaving = internal.pendingWrites > 0,
             error = internal.error,
             notesSaveState = internal.notesSaveState,
+            activeNotesSubmissionId = internal.activeNotesSubmissionId,
             readStatus = readStatus,
         )
     }.stateIn(
@@ -133,10 +134,12 @@ class CountryDetailViewModel(
                     _internalState.update {
                         it.copy(
                             pendingWrites = (it.pendingWrites - 1).coerceAtLeast(0),
-                            notesPending = if (request is WriteRequest.UpdateNotes) {
-                                false
+                            // Only one notes request can be active at a time, so its
+                            // completion always releases the active submission.
+                            activeNotesSubmissionId = if (request is WriteRequest.UpdateNotes) {
+                                null
                             } else {
-                                it.notesPending
+                                it.activeNotesSubmissionId
                             },
                         )
                     }
@@ -180,15 +183,16 @@ class CountryDetailViewModel(
     }
 
     private fun enqueueNotes(notes: String, submissionId: String) {
-        if (_internalState.value.notesPending) {
-            // The screen submits serially, so a second submission while one is pending
-            // is stale or repeated. It is answered instead of being dropped silently.
-            rejectNotes(submissionId)
+        if (_internalState.value.activeNotesSubmissionId != null) {
+            // A repeated or stale submission while another save is active is ignored.
+            // Replacing Saving would re-enable the editor while the first save is still
+            // being persisted, and a Rejected for the active token would make the screen
+            // discard the token that its eventual Saved acknowledgement must match.
             return
         }
         _internalState.update {
             it.copy(
-                notesPending = true,
+                activeNotesSubmissionId = submissionId,
                 notesSaveState = NotesSaveState.Saving,
             )
         }
@@ -196,6 +200,9 @@ class CountryDetailViewModel(
     }
 
     private fun rejectNotes(submissionId: String) {
+        // A rejection must never replace the state of a save that is still active; its
+        // own terminal outcome remains the only acknowledgement for that token.
+        if (_internalState.value.activeNotesSubmissionId != null) return
         _internalState.update { it.copy(notesSaveState = NotesSaveState.Rejected(submissionId)) }
     }
 
@@ -205,7 +212,11 @@ class CountryDetailViewModel(
             _internalState.update {
                 it.copy(
                     pendingWrites = (it.pendingWrites - 1).coerceAtLeast(0),
-                    notesPending = if (request is WriteRequest.UpdateNotes) false else it.notesPending,
+                    activeNotesSubmissionId = if (request is WriteRequest.UpdateNotes) {
+                        null
+                    } else {
+                        it.activeNotesSubmissionId
+                    },
                     notesSaveState = if (request is WriteRequest.UpdateNotes) {
                         NotesSaveState.Rejected(request.submissionId)
                     } else {
@@ -299,6 +310,6 @@ class CountryDetailViewModel(
         val pendingWrites: Int = 0,
         val error: UiText? = null,
         val notesSaveState: NotesSaveState = NotesSaveState.Idle,
-        val notesPending: Boolean = false,
+        val activeNotesSubmissionId: String? = null,
     )
 }

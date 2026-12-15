@@ -25,6 +25,11 @@ enum class CountryDetailReadStatus {
  * failures share the same message - so the editor can reset its in-flight guard
  * without having observed the intermediate [Saving] state, and a stale outcome
  * cannot dismiss or unblock a newer editor session.
+ *
+ * A duplicate submission never produces an outcome here: a replay of the active
+ * token is idempotent, and a different token is ignored so it cannot replace the
+ * active [Saving] state or clear the token that the active acknowledgement must
+ * match.
  */
 sealed interface NotesSaveState {
     data object Idle : NotesSaveState
@@ -42,6 +47,12 @@ data class CountryDetailState(
     val error: UiText? = null,
     val isSaving: Boolean = false,
     val notesSaveState: NotesSaveState = NotesSaveState.Idle,
+    /**
+     * Token of the notes submission currently being persisted, independent of
+     * [notesSaveState]. Clearing the save outcome does not unlock the editor while
+     * this is set, and duplicate submissions cannot replace it.
+     */
+    val activeNotesSubmissionId: String? = null,
     val readStatus: CountryDetailReadStatus = when {
         isLoading -> CountryDetailReadStatus.Loading
         country == null -> CountryDetailReadStatus.NotFound

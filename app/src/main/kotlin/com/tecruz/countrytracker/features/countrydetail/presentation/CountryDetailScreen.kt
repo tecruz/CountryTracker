@@ -136,6 +136,13 @@ fun CountryDetailScreen(
         }
     }
 
+    // The ViewModel owns the active submission. Keeping the pending token aligned
+    // with it means a duplicate or a recreated editor cannot orphan the token whose
+    // acknowledgement will actually arrive.
+    LaunchedEffect(state.activeNotesSubmissionId) {
+        state.activeNotesSubmissionId?.let { pendingNotesSubmission = it }
+    }
+
     // Complete only the request that produced the current terminal outcome. Every
     // terminal state carries its submission token, so consecutive identical failures
     // still restart this effect even when composition never observed Saving: the
@@ -267,7 +274,10 @@ fun CountryDetailScreen(
                     onAction(CountryDetailAction.OnUpdateNotes(notes, submissionId))
                 }
             },
-            isSaving = state.notesSaveState is NotesSaveState.Saving,
+            // The active submission, not just the Saving outcome, keeps the dialog
+            // locked: clearing the outcome must not re-enable editing mid-save.
+            isSaving = state.notesSaveState is NotesSaveState.Saving ||
+                state.activeNotesSubmissionId != null,
             saveError = (state.notesSaveState as? NotesSaveState.Failed)?.message,
         )
     }
