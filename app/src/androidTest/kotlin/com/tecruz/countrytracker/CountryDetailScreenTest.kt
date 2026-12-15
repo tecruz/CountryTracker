@@ -1,6 +1,5 @@
 package com.tecruz.countrytracker
 
-import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -68,7 +67,7 @@ class CountryDetailScreenTest {
     fun heroCard_displaysCountryInfo() {
         composeTestRule.setContent {
             CountryTrackerTheme {
-                HeroCard(country = testCountry)
+                HeroCard(country = testCountry, animationsEnabled = false)
             }
         }
 
@@ -78,37 +77,14 @@ class CountryDetailScreenTest {
 
     @Test
     fun heroCard_displaysWithAnimationsEnabled() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val uiAutomation = instrumentation.uiAutomation
-
-        // Read current scale to restore later
-        val originalScale = Settings.Global.getFloat(
-            instrumentation.targetContext.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        )
-
-        try {
-            // Enable animations so the animationsEnabled=true branch is covered
-            uiAutomation.executeShellCommand("settings put global animator_duration_scale 1")
-                .close()
-            // Allow the setting to propagate
-            Thread.sleep(200)
-
-            composeTestRule.setContent {
-                CountryTrackerTheme {
-                    HeroCard(country = testCountry)
-                }
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                HeroCard(country = testCountry, animationsEnabled = true)
             }
-
-            composeTestRule.onNodeWithText("United States").assertIsDisplayed()
-            composeTestRule.onNodeWithText("North America").assertIsDisplayed()
-        } finally {
-            // Restore original scale
-            uiAutomation.executeShellCommand(
-                "settings put global animator_duration_scale $originalScale",
-            ).close()
         }
+
+        composeTestRule.onNodeWithText("United States").assertIsDisplayed()
+        composeTestRule.onNodeWithText("North America").assertIsDisplayed()
     }
 
     @Test
