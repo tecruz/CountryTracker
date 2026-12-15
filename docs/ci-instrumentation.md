@@ -28,7 +28,10 @@ package manager (`pm path android`). Every probe is bounded by one shared
 `scripts/ci/run-instrumented.sh` establishes one absolute Gradle deadline
 immediately after readiness. Every attempt receives only the remaining time
 under GNU `timeout`, so Gradle execution, diagnostics, logcat cleanup and retry
-preparation all consume the same budget.
+preparation all consume the same budget. Gradle writes straight to the attempt
+log instead of piping through `tee`: the whole command is supervised, and a
+descendant that survives the watchdog cannot keep a pipeline (and therefore the
+wrapper) alive.
 
 | Layer | Bound |
 |---|---:|
@@ -66,23 +69,41 @@ complete rule and fixture lifecycle.
 
 A second Gradle invocation is allowed only when all of the following hold:
 
-1. It is the first attempt and it failed with an ordinary nonzero status.
-2. It was not a watchdog, forced termination, interruption or shell failure
-   (statuses `124`, `137`, `130` and `143` are never retried).
-3. `tee` succeeded and the complete Gradle output is available.
-4. The output contains an explicit connected-test installer exception, for
-   example `java.lang.RuntimeException: Failed to install APK <path>.apk: ...`
-   or the engine-rendered message without the exception class when the
-   connected-test installer origin is established.
-5. No conflicting evidence is present: adb transport errors, deterministic APK
+1. It is the first attempt and Gradle exited with status exactly `1` (an
+   ordinary Gradle failure).
+2. It was not a watchdog, forced termination, interruption, signal-derived
+   status or command-execution failure. Any other status (for example `124`,
+   `137`, `130`, `143`, `127` or `139`) is never retried and is preserved as the
+   wrapper's exit status.
+3. The complete Gradle output is available in the attempt log.
+4. The output contains an explicit connected-test installer exception with the
+   verified engine message structure, for example
+   `java.lang.RuntimeException: Failed to install APK <path>.apk: ...` or
+   `Failed to install APKs <path>.apk, <path>.apk: ...`, together with
+   connected-installer provenance (`AndroidTestRunner failed on ...`,
+   `AdbApkInstaller` or the connected Android test engine). The engine-rendered
+   message without the exception class is accepted when that provenance is
+   established.
+5. No conflicting evidence is present in the Gradle output, the complete
+   attempt-local logcat stream or the diagnostic logcat snapshot: adb transport
+   errors (offline, disconnected, not found, unauthorized), deterministic APK
    rejections (incompatible signatures, invalid APK, version downgrade,
-   insufficient storage), assertion failures, crashes or ANRs.
-6. No connected result XML contains a `<testcase>` element, and the XML is
-   neither unreadable nor ambiguous.
-7. The attempt-local streamed logcat contains no `TestRunner` `started:` marker
-   and the capture is healthy.
-8. First-attempt diagnostics were preserved and at least 360 seconds remain
-   under the original deadline.
+   insufficient storage), any `TestRunner` `started:`, `finished:` or `failed:`
+   marker, `FATAL EXCEPTION`, ANR, assertion failures, or build/dependency
+   failures.
+6. No connected result XML contains a parsed `<testcase>` element. Element
+   local names are matched, so namespace prefixes do not hide execution. A
+   truncated report that already contains a testcase is execution evidence.
+   Unreadable files, traversal errors and contradictory suite counts are
+   ambiguous and veto a retry.
+7. The capture is healthy: `adb logcat -c` succeeded before the attempt and the
+   capture process is alive with output.
+8. Essential first-attempt evidence (Gradle log, logcat stream and every
+   applicable XML report) was preserved successfully. A preservation failure
+   returns the original failure and keeps the original results.
+9. At least 360 seconds remain under the original deadline. The check runs
+   after the second capture is initialized and immediately before the second
+   Gradle process is launched.
 
 Missing XML, missing test markers or a short elapsed time are never
 authorization. A watchdog expiry is terminal even when the log also contains
@@ -106,15 +127,16 @@ retry_reason: TestRunner start marker observed
 
 ## Continuous logcat capture
 
-Before each Gradle invocation the wrapper starts `adb logcat -v threadtime` in
-the background into an attempt-specific file under `RUNNER_TEMP`. An
-attempt-local boundary is taken from the device clock, so historical markers
-from earlier runs are excluded without clearing unrelated device evidence. The
-capture PID is tracked, unexpected termination is recorded, and cleanup is
-bounded (TERM, short grace, KILL, reap) so a stalled capture cannot consume the
-job timeout. Capture failure vetoes automatic retry but does not fail an
-otherwise successful, verified suite. The existing bounded `adb logcat -d`
-snapshot remains a secondary source.
+Before each Gradle invocation the wrapper clears the device log buffer with
+`adb logcat -c` and starts `adb logcat -v threadtime` in the background into an
+attempt-specific file under `RUNNER_TEMP`. Clearing makes every captured line
+belong to the current attempt without a clock-based boundary, and a failed
+clear vetoes automatic retry because historical markers could otherwise be
+mistaken for current execution. The capture PID is tracked, unexpected
+termination is recorded, and cleanup is bounded (TERM, short grace, KILL, reap)
+so a stalled capture cannot consume the job timeout. Capture failure vetoes
+automatic retry but does not fail an otherwise successful, verified suite. The
+bounded `adb logcat -d` snapshot remains a secondary evidence source.
 
 ## Diagnostics
 
@@ -126,14 +148,15 @@ failure is preserved before the second invocation:
 instrumented-diagnostics/
 ├── attempt-1/
 │   ├── failure.txt
+│   ├── essential-evidence.txt
 │   ├── gradle.log
 │   ├── logcat-stream.txt
-│   ├── logcat-stream.boundary.txt
 │   ├── logcat.txt
 │   ├── last-tests.txt
 │   ├── partial-results/
 │   └── ...existing device and host diagnostics
 ├── failure.txt
+├── essential-evidence.txt
 ├── gradle.log
 ├── logcat-stream.txt
 ├── logcat.txt
@@ -148,7 +171,10 @@ successful retry keeps `attempt-1/` for the unconditional artifact upload.
 status and elapsed time, configured watchdog, installer timeout and remaining
 budget, capture health, XML availability and testcase presence, test-start
 evidence, the last started test, the evidence-based classification and the
-retry decision. `last-tests.txt` extracts recent `TestRunner` markers.
+retry decision. `essential-evidence.txt` records `ok` only when the Gradle log,
+logcat stream and every applicable XML report were preserved; a retry requires
+it. Essential evidence is copied before optional device probes, so a hanging
+probe cannot destroy it. `last-tests.txt` extracts recent `TestRunner` markers.
 
 ## Classification
 
@@ -164,8 +190,11 @@ retry decision. `last-tests.txt` extracts recent `TestRunner` markers.
 | Unknown | Missing, incomplete or conflicting evidence |
 
 Only the confirmed installer-failure classification can authorize a retry,
-subject to every guard above. Raw evidence is preserved rather than reduced to
-an exhaustive shell classifier.
+subject to every guard above. `Running tests on devices` alone is never
+installation evidence: a watchdog is classified as a suspected installation
+stall only when the Gradle log or logcat shows actual installation activity
+(for example `Installing APK`, `PackageManager` or `dexopt`). Raw evidence is
+preserved rather than reduced to an exhaustive shell classifier.
 
 ## Result verification
 
@@ -233,9 +262,14 @@ Offline validation is the mandatory repeatable coverage:
 `python3 scripts/ci/test-run-instrumented.py --self-test` exercises the real
 wrapper, readiness probe and verifier with fake Gradle/adb executables across
 successful API 24 and API 37.0 runs, authorized installer recovery, every retry
-veto, watchdog expiry, budget exhaustion, bounded diagnostics and interruption
-cleanup. `python3 scripts/ci/verify-instrumented-results.py --self-test` keeps
-the verifier semantics covered.
+veto (including clear failure, started/finished markers in Gradle output, the
+stream and the diagnostic snapshot, namespaced/truncated/contradictory XML,
+unreadable result paths, transport and dependency conflicts, non-ordinary exit
+statuses, large logs, preservation failure and a budget that crosses the
+threshold during second-capture setup), watchdog expiry and classification,
+bounded diagnostics and interruption cleanup.
+`python3 scripts/ci/verify-instrumented-results.py --self-test` keeps the
+verifier semantics covered.
 
 Emulator reproduction requires KVM-capable GitHub Actions runners; the local
 execution environment has no KVM, so no emulator reproduction was possible
