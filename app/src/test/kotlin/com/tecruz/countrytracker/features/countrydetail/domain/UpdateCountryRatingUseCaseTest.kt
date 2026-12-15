@@ -45,6 +45,16 @@ class UpdateCountryRatingUseCaseTest {
     }
 
     @Test
+    fun `invoke should accept mid-range rating`() = runTest {
+        val midRangeRating = 2
+        coEvery { repository.updateRating(countryCode, midRangeRating) } returns Unit
+
+        useCase(countryCode, midRangeRating)
+
+        coVerify(exactly = 1) { repository.updateRating(countryCode, midRangeRating) }
+    }
+
+    @Test
     fun `invoke should accept maximum rating`() = runTest {
         coEvery { repository.updateRating(countryCode, Country.MAX_RATING) } returns Unit
 

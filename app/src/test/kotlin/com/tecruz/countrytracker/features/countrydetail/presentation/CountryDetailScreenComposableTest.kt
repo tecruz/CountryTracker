@@ -251,7 +251,7 @@ class CountryDetailScreenComposableTest {
                 NotesDialog(
                     currentNotes = "A".repeat(501),
                     onDismiss = {},
-                    onSave = { actions += CountryDetailAction.OnUpdateNotes(it) },
+                    onSave = { actions += CountryDetailAction.OnUpdateNotes(it, "submission-1") },
                 )
             }
         }
@@ -324,8 +324,18 @@ class CountryDetailScreenComposableTest {
         val submitted = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>()
         assertEquals(2, submitted.size)
         assertTrue(submitted.all { it.notes == "Retry me" })
+        assertTrue(submitted[0].submissionId != submitted[1].submissionId)
 
-        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(requestId = 2))
+        // A stale acknowledgement from the first submission must not close the second.
+        screenState = screenState.copy(
+            notesSaveState = NotesSaveState.Saved(submitted[0].submissionId),
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+
+        screenState = screenState.copy(
+            notesSaveState = NotesSaveState.Saved(submitted[1].submissionId),
+        )
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
@@ -344,12 +354,55 @@ class CountryDetailScreenComposableTest {
     }
 
     @Test
+    fun `recreated notes editor ignores an acknowledgement from the previous process`() {
+        val restorationTester = StateRestorationTester(composeTestRule)
+        screenState = CountryDetailState(country = visitedCountry, isLoading = false)
+        restorationTester.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    CountryDetailScreen(
+                        state = screenState,
+                        onAction = { actions += it },
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Draft across recreation")
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val firstSubmission = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().single()
+            .submissionId
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.waitForIdle()
+
+        // The editor, its draft and its pending submission token survive recreation.
+        composeTestRule.onNodeWithText("Draft across recreation", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val secondSubmission = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().last()
+            .submissionId
+        assertTrue(firstSubmission != secondSubmission)
+
+        // A delayed acknowledgement for the pre-recreation submission must be ignored.
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(firstSubmission))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(secondSubmission))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `successful save without changed persisted text closes dialog`() {
         showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
         openNotesDialog()
         composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val submissionId = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().single().submissionId
 
-        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(requestId = 1))
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(submissionId))
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
@@ -405,7 +458,8 @@ class CountryDetailScreenComposableTest {
         showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
         openNotesDialog()
         composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
-        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(requestId = 1))
+        val submissionId = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().single().submissionId
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(submissionId))
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
 
@@ -527,6 +581,43 @@ class CountryDetailScreenComposableTest {
 
         composeTestRule.onNodeWithText(string(R.string.action_retry)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(string(R.string.content_desc_back)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `notes draft survives a read failure and is restored after retry`() {
+        showScreenState(
+            CountryDetailState(
+                country = visitedCountry,
+                isLoading = false,
+                readStatus = CountryDetailReadStatus.Ready,
+            ),
+        )
+        openNotesDialog()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Draft kept through failure")
+
+        screenState = CountryDetailState(
+            country = null,
+            isLoading = false,
+            readStatus = CountryDetailReadStatus.Unavailable,
+        )
+        composeTestRule.waitForIdle()
+
+        // The editor must not cover the recovery actions while the read is unavailable.
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText(string(R.string.error_load_country)).assertExists()
+        composeTestRule.onNodeWithText(string(R.string.action_retry)).performClick()
+        assertTrue(actions.any { it is CountryDetailAction.OnRetry })
+
+        screenState = CountryDetailState(
+            country = visitedCountry,
+            isLoading = false,
+            readStatus = CountryDetailReadStatus.Ready,
+        )
+        composeTestRule.waitForIdle()
+
+        // A successful recovery restores the editor with the typed draft intact.
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
+        composeTestRule.onNode(hasSetTextAction()).assert(hasText("Draft kept through failure"))
     }
 
     // endregion

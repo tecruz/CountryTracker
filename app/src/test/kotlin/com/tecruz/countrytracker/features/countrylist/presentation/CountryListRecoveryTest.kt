@@ -298,6 +298,30 @@ class CountryListRecoveryTest {
     }
 
     @Test
+    fun `throwing catalog readiness is a recoverable catalog failure`() = runTest(testDispatcher) {
+        var attempts = 0
+        coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } answers {
+            attempts++
+            if (attempts == 1) error("database open failed")
+            true
+        }
+        val viewModel = viewModel()
+
+        val failed = viewModel.state.first { !it.isLoading }
+        assertEquals(DataReadStatus.Unavailable, failed.catalogStatus)
+        assertEquals(UiText.StringResource(R.string.error_load_catalog), failed.error)
+        assertTrue(failed.countries.isEmpty())
+        verify(exactly = 0) { getAllCountriesUseCase.getAllCountries() }
+
+        viewModel.onAction(CountryListAction.OnRetry)
+        val recovered = viewModel.state.first { it.catalogStatus == DataReadStatus.Ready }
+
+        assertEquals(2, attempts)
+        assertEquals(countries, recovered.countries)
+        assertNull(recovered.error)
+    }
+
+    @Test
     fun `failed catalog does not expose zero statistics`() = runTest(testDispatcher) {
         coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } returns false
         val viewModel = viewModel()

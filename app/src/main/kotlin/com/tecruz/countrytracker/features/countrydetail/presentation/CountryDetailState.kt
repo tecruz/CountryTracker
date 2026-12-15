@@ -20,14 +20,14 @@ enum class CountryDetailReadStatus {
 /**
  * Persistence lifecycle of the notes editor.
  *
- * [Saved] carries an acknowledgement id so a stale success cannot dismiss a
- * newly opened editor.
+ * [Saved] carries the submission token of the exact save it acknowledges so a
+ * stale success cannot dismiss a newer editor session.
  */
 sealed interface NotesSaveState {
     data object Idle : NotesSaveState
     data object Saving : NotesSaveState
     data class Failed(val message: UiText) : NotesSaveState
-    data class Saved(val requestId: Long) : NotesSaveState
+    data class Saved(val submissionId: String) : NotesSaveState
 }
 
 @Stable

@@ -8,6 +8,7 @@ without touching the repository's own documentation.
 from __future__ import annotations
 
 import importlib.util
+import io
 import os
 import subprocess
 import sys
@@ -146,6 +147,17 @@ class SyncDocsVersionsTest(unittest.TestCase):
         result = self._run("--check")
 
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_update_write_failure_returns_two_with_diagnostic(self) -> None:
+        module = self._load_script_module()
+        stale = self._contents()
+        with patch.object(sys, "argv", ["sync-docs-versions.py"]):
+            with patch("pathlib.Path.write_text", side_effect=OSError("disk full")):
+                with patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    self.assertEqual(module.main(), 2)
+
+        self.assertIn("disk full", stderr.getvalue())
+        self.assertEqual(self._contents(), stale)
 
     def test_invalid_markers_return_two_without_writes(self) -> None:
         readme = self.readme.read_text(encoding="utf-8")

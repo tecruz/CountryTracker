@@ -73,7 +73,7 @@ class CountryDetailViewModelTest {
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         mockkStatic(Log::class)
-        every { Log.e(any(), any(), any()) } returns 0
+        every { Log.e(any(), any()) } returns 0
 
         getCountryByCodeUseCase = mockk(relaxed = true)
         markCountryAsVisitedUseCase = mockk(relaxed = true)
@@ -221,7 +221,7 @@ class CountryDetailViewModelTest {
         viewModel.state.test {
             awaitItem() // Get loaded state with country
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("Short note"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("Short note", "submission-1"))
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -241,7 +241,7 @@ class CountryDetailViewModelTest {
         viewModel.state.test {
             awaitItem() // Initial state
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes(longNotes))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes(longNotes, "submission-1"))
 
             val errorState = awaitNotes { it is NotesSaveState.Failed }
             assertEquals(
@@ -324,7 +324,7 @@ class CountryDetailViewModelTest {
             awaitItem()
 
             viewModel.onAction(CountryDetailAction.OnUpdateRating(3))
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("test"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("test", "submission-1"))
             viewModel.onAction(CountryDetailAction.OnMarkAsUnvisited)
             viewModel.onAction(CountryDetailAction.OnUpdateVisitDate(1L))
 
@@ -349,7 +349,7 @@ class CountryDetailViewModelTest {
             awaitItem() // Get state (country will be null)
 
             viewModel.onAction(CountryDetailAction.OnUpdateRating(3))
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("test"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("test", "submission-1"))
             viewModel.onAction(CountryDetailAction.OnMarkAsUnvisited)
             viewModel.onAction(CountryDetailAction.OnMarkAsVisited(1L))
 
@@ -413,7 +413,7 @@ class CountryDetailViewModelTest {
         viewModel.state.test {
             awaitItem() // Loaded state
 
-            viewModel.onAction(CountryDetailAction.OnUpdateNotes("note"))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("note", "submission-1"))
 
             val errorState = awaitNotes { it is NotesSaveState.Failed }
             assertEquals(
@@ -488,10 +488,10 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `retry starts a new read and restores country`() = runTest {
-        var attempts = 0
+        val retryFlags = mutableListOf<Boolean>()
         every { getCountryByCodeUseCase(countryCode, any()) } answers {
-            attempts++
-            if (attempts == 1) {
+            retryFlags += secondArg<Boolean>()
+            if (retryFlags.size == 1) {
                 kotlinx.coroutines.flow.flow { error("first read failed") }
             } else {
                 flowOf(visitedCountry)
@@ -508,15 +508,15 @@ class CountryDetailViewModelTest {
             assertEquals(countryCode, recovered.country?.code)
             cancelAndIgnoreRemainingEvents()
         }
-        assertEquals(2, attempts)
+        assertEquals(listOf(false, true), retryFlags)
     }
 
     @Test
     fun `retry can fail repeatedly before succeeding`() = runTest {
-        var attempts = 0
+        val retryFlags = mutableListOf<Boolean>()
         every { getCountryByCodeUseCase(countryCode, any()) } answers {
-            attempts++
-            if (attempts < 3) {
+            retryFlags += secondArg<Boolean>()
+            if (retryFlags.size < 3) {
                 kotlinx.coroutines.flow.flow { error("read failed") }
             } else {
                 flowOf(visitedCountry)
@@ -532,6 +532,7 @@ class CountryDetailViewModelTest {
             awaitStatus(CountryDetailReadStatus.Ready)
             cancelAndIgnoreRemainingEvents()
         }
+        assertEquals(listOf(false, true, true), retryFlags)
     }
 
     @Test

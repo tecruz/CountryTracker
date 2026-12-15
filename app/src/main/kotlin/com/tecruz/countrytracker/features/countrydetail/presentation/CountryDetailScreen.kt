@@ -67,6 +67,7 @@ import com.tecruz.countrytracker.features.countrydetail.presentation.components.
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.UnvisitedConfirmationDialog
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.VisitStatusCard
 import org.koin.androidx.compose.koinViewModel
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -95,7 +96,7 @@ fun CountryDetailScreen(
     var datePickerEditsVisit by rememberSaveable { mutableStateOf(false) }
     var showNotesDialog by rememberSaveable { mutableStateOf(false) }
     var notesSessionNotes by rememberSaveable { mutableStateOf("") }
-    var acknowledgedNotesRequest by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingNotesSubmission by rememberSaveable { mutableStateOf<String?>(null) }
     var showUnvisitedConfirmation by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val errorDismissText = stringResource(R.string.error_dismiss)
@@ -131,10 +132,12 @@ fun CountryDetailScreen(
     }
 
     // Close the notes editor only for the acknowledgement of its current submission.
+    // The token is generated per save and survives recreation, so a reused or stale id
+    // can never dismiss a newer editor session.
     LaunchedEffect(state.notesSaveState) {
         val saved = state.notesSaveState as? NotesSaveState.Saved ?: return@LaunchedEffect
-        if (showNotesDialog && saved.requestId != acknowledgedNotesRequest) {
-            acknowledgedNotesRequest = saved.requestId
+        if (showNotesDialog && saved.submissionId == pendingNotesSubmission) {
+            pendingNotesSubmission = null
             showNotesDialog = false
             onAction(CountryDetailAction.OnClearNotesSaveState)
         }
@@ -207,15 +210,24 @@ fun CountryDetailScreen(
     }
 
     // Notes Dialog. The draft session is hoisted so a temporary read failure
-    // cannot destroy the editor's saveable state.
-    if (showNotesDialog) {
+    // cannot destroy the editor's saveable state. While the country read is not
+    // ready the editor is hidden so Retry and Back stay reachable; it reappears
+    // with the same draft after a successful recovery.
+    if (showNotesDialog && state.readStatus == CountryDetailReadStatus.Ready) {
         NotesDialog(
             currentNotes = notesSessionNotes,
+            draft = notesSessionNotes,
+            onDraftChange = { notesSessionNotes = it },
             onDismiss = {
+                pendingNotesSubmission = null
                 showNotesDialog = false
                 onAction(CountryDetailAction.OnClearNotesSaveState)
             },
-            onSave = { notes -> onAction(CountryDetailAction.OnUpdateNotes(notes)) },
+            onSave = { notes ->
+                val submissionId = UUID.randomUUID().toString()
+                pendingNotesSubmission = submissionId
+                onAction(CountryDetailAction.OnUpdateNotes(notes, submissionId))
+            },
             isSaving = state.notesSaveState is NotesSaveState.Saving,
             saveError = (state.notesSaveState as? NotesSaveState.Failed)?.message,
         )
@@ -347,9 +359,7 @@ fun CountryDetailScreen(
                 NotesCard(
                     notes = country.notes,
                     onEditNotes = {
-                        (state.notesSaveState as? NotesSaveState.Saved)?.let {
-                            acknowledgedNotesRequest = it.requestId
-                        }
+                        pendingNotesSubmission = null
                         onAction(CountryDetailAction.OnClearNotesSaveState)
                         notesSessionNotes = country.notes
                         showNotesDialog = true

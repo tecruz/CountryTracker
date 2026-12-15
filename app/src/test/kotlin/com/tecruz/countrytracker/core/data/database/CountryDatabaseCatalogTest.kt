@@ -2,14 +2,22 @@ package com.tecruz.countrytracker.core.data.database
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.cash.turbine.test
 import com.tecruz.countrytracker.core.data.datasource.CountryDataLoader
+import com.tecruz.countrytracker.core.data.repository.CountryCatalogReadiness
 import com.tecruz.countrytracker.core.data.repository.CountryRepositoryImpl
+import com.tecruz.countrytracker.core.util.DispatcherProvider
 import com.tecruz.countrytracker.features.countrylist.domain.GetCountryStatisticsUseCase
 import com.tecruz.countrytracker.test.KoinResetRule
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -173,6 +181,39 @@ class CountryDatabaseCatalogTest {
         assertEquals(listOf("AA", "BB"), rows.map { it.code })
         assertTrue(rows.all { !it.visited && it.visitedDate == null && it.notes == "" && it.rating == 0 })
         assertTrue(instance === database)
+    }
+
+    @Test
+    fun productionReadinessAdapterRetriesThenStreamsReactiveUpdates() = runTest {
+        var attempts = 0
+        openDatabase {
+            attempts++
+            if (attempts == 1) emptyList() else catalog("AA")
+        }
+        val dispatchers = mockk<DispatcherProvider> {
+            every { io } returns Dispatchers.Unconfined
+        }
+        val repository = CountryRepositoryImpl(dao, CountryCatalogReadiness(database, dispatchers))
+
+        assertFalse("Initial catalog failure is reported", repository.ensureCatalogAvailable())
+
+        val initialRead = runCatching { repository.getCountryByCodeFlow("AA").first() }
+        assertTrue(
+            "A failed catalog must not be presented as a missing country",
+            initialRead.exceptionOrNull() is IllegalStateException,
+        )
+
+        assertTrue("Explicit retry recovers", repository.ensureCatalogAvailable(retry = true))
+        assertEquals(2, attempts)
+
+        repository.getCountryByCodeFlow("AA").map { it?.name }.test {
+            assertEquals("Name AA", awaitItem())
+
+            dao.insertCountry(dao.getCountryByCode("AA")!!.copy(name = "Updated name"))
+
+            assertEquals("Updated name", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test
