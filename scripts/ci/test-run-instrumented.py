@@ -39,7 +39,9 @@ count=$((count + 1))
 echo "$count" > "$count_file"
 printf '%s\n' "$*" >> "$state_dir/gradle-args.log"
 date +%s > "$state_dir/gradle-start-$count"
-echo "$$" > "$state_dir/gradle-pid-$count"
+# Publish the PID atomically so a test can never observe a half-written file.
+echo "$$" > "$state_dir/gradle-pid-$count.tmp"
+mv "$state_dir/gradle-pid-$count.tmp" "$state_dir/gradle-pid-$count"
 
 plan="$state_dir/gradle-plan"
 action=""
@@ -84,8 +86,26 @@ XML
 </testsuite>
 XML
       ;;
+    namespaced)
+      cat > app/build/outputs/androidTest-results/connected/TEST-namespaced.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:j="urn:junit" name="example.SampleTest" tests="1" failures="0" errors="0">
+  <j:testcase classname="example.SampleTest" name="passes" time="0.01"/>
+</testsuite>
+XML
+      ;;
+    contradictory)
+      cat > app/build/outputs/androidTest-results/connected/TEST-contradictory.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="example.SampleTest" tests="1" failures="0" errors="0"/>
+XML
+      ;;
     truncated)
       printf '%s\n' '<testsuite><testcase classname="example.SampleTest" name="passes"' \
+        > app/build/outputs/androidTest-results/connected/TEST-truncated.xml
+      ;;
+    truncated-namespaced)
+      printf '%s\n' '<j:testsuite xmlns:j="urn:junit"><j:testcase classname="example.SampleTest" name="passes"' \
         > app/build/outputs/androidTest-results/connected/TEST-truncated.xml
       ;;
   esac
@@ -110,6 +130,10 @@ case "$action" in
     installer_exception
     exit 1
     ;;
+  installer-failure-second)
+    installer_exception
+    exit 7
+    ;;
   installer-failure-empty-xml)
     write_result empty
     installer_exception
@@ -120,13 +144,70 @@ case "$action" in
     installer_exception
     exit 1
     ;;
+  installer-failure-namespaced-xml)
+    write_result namespaced
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-contradictory-xml)
+    write_result contradictory
+    installer_exception
+    exit 1
+    ;;
   installer-failure-truncated-xml)
     write_result truncated
     installer_exception
     exit 1
     ;;
+  installer-failure-truncated-namespaced-xml)
+    write_result truncated-namespaced
+    installer_exception
+    exit 1
+    ;;
   installer-failure-transport)
     echo "adb: device offline" >&2
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-disconnected)
+    echo "adb: error: device 'emulator-5554' disconnected" >&2
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-dependency)
+    echo "Could not resolve com.example:missing:1.0" >&2
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-no-provenance)
+    echo "java.lang.RuntimeException: Failed to install APK /tmp/sandbox/app-debug.apk: Error" >&2
+    exit 1
+    ;;
+  installer-lookalike)
+    echo "java.lang.RuntimeException: Failed to install APK foo.apk.bak" >&2
+    exit 1
+    ;;
+  installer-failure-gradle-start-marker)
+    echo "12-15 00:00:05.000  100  200 I TestRunner: started: passes(example.SampleTest)" >&2
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-big-fatal)
+    installer_exception
+    echo "FATAL EXCEPTION: main"
+    seq 1 5000
+    exit 1
+    ;;
+  installer-failure-exit-127)
+    installer_exception
+    exit 127
+    ;;
+  installer-failure-exit-139)
+    installer_exception
+    exit 139
+    ;;
+  installer-failure-slow-clear)
+    : > "$state_dir/clear-sleep"
     installer_exception
     exit 1
     ;;
@@ -157,6 +238,21 @@ case "$action" in
     ;;
   hang-with-installer-text)
     installer_exception
+    exec sleep 60
+    ;;
+  hang-with-running-tests)
+    echo "Running tests on devices"
+    exec sleep 60
+    ;;
+  hang-with-install-evidence)
+    echo "Running tests on devices"
+    echo "Installing APK app-debug.apk"
+    exec sleep 60
+    ;;
+  hang-with-resistant-descendant)
+    # A descendant in its own session ignores TERM and keeps the log file
+    # descriptor. With a tee pipeline this would keep the wrapper waiting.
+    setsid bash -c 'echo $$ > "$FAKE_STATE_DIR/resistant-pid"; trap "" TERM; sleep 30' &
     exec sleep 60
     ;;
   sleep-then-installer-failure)
@@ -208,15 +304,22 @@ case "${1:-}" in
       "pm path android")
         echo "package:/system/framework/framework-res.apk"
         ;;
-      date*)
-        echo "12-15 00:00:00.000"
-        ;;
       *)
         echo ""
         ;;
     esac
     ;;
   logcat)
+    if [[ " $* " == *" -c "* ]]; then
+      echo clear >> "$state_dir/logcat-clears.log"
+      if [[ -f $state_dir/clear-sleep ]]; then
+        sleep "${FAKE_CLEAR_SLEEP:-6}"
+      fi
+      if [[ -f $state_dir/logcat-clear-fails ]]; then
+        exit 1
+      fi
+      exit 0
+    fi
     if [[ " $* " == *" -d "* ]]; then
       if [[ -f $state_dir/diag-hang ]]; then
         sleep 30
@@ -227,7 +330,7 @@ case "${1:-}" in
       if [[ -f $state_dir/logcat-snapshot ]]; then
         cat "$state_dir/logcat-snapshot"
       else
-        echo "12-15 00:00:02.000  100  200 I TestRunner: finished: historical(example.OldTest)"
+        echo "12-15 00:00:02.000  100  200 I ActivityManager: Start proc com.tecruz.countrytracker"
       fi
       exit 0
     fi
@@ -290,6 +393,7 @@ class Sandbox:
         self.retry_min = retry_min
         self.diagnostics_timeout = diagnostics_timeout
         self.env_extra = env_extra or {}
+        self._restore_modes: list[tuple[Path, int]] = []
 
         ci_dir = self.root / "scripts" / "ci"
         ci_dir.mkdir(parents=True)
@@ -368,6 +472,9 @@ class Sandbox:
     def diagnostics(self) -> Path:
         return self.root / "app" / "build" / "reports" / "instrumented-diagnostics"
 
+    def connected_results(self) -> Path:
+        return self.root / "app" / "build" / "outputs" / "androidTest-results" / "connected"
+
     def failure_text(self, relative: str = "failure.txt") -> str:
         return read(self.diagnostics() / relative)
 
@@ -378,7 +485,16 @@ class Sandbox:
             if line.strip().isdigit()
         ]
 
+    def chmod(self, path: Path, mode: int) -> None:
+        self._restore_modes.append((path, path.stat().st_mode & 0o7777))
+        path.chmod(mode)
+
     def close(self) -> None:
+        for path, mode in reversed(self._restore_modes):
+            try:
+                path.chmod(mode)
+            except OSError:
+                pass
         self._tmp.cleanup()
 
 
@@ -514,16 +630,16 @@ def explicit_installer_failure_with_valid_empty_suite_xml() -> None:
 
 
 @scenario
-def explicit_installer_failure_on_both_attempts() -> None:
-    with sandbox(plan=("installer-failure", "installer-failure"), retry_min=1, timeout="60s") as box:
+def explicit_installer_failure_on_both_attempts_propagates_second_status() -> None:
+    with sandbox(plan=("installer-failure", "installer-failure-second"), retry_min=1, timeout="60s") as box:
         result = box.run()
-        require(result.returncode == 1, f"expected second failure, got {result.returncode}")
+        require(result.returncode == 7, f"expected second failure status 7, got {result.returncode}")
         require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
         require(box.failure_text() != "", "final diagnostics missing")
         require_field(box.failure_text(), "attempt", "2")
         require_field(box.failure_text(), "retry", "no")
         require_field(box.failure_text(), "retry_reason", "retry already consumed")
-        require_field(box.failure_text(), "exit_code", "1")
+        require_field(box.failure_text(), "exit_code", "7")
         require(box.failure_text("attempt-1/failure.txt") != "", "attempt-1 diagnostics lost")
 
 
@@ -580,6 +696,43 @@ def installer_exception_after_test_start_marker_without_xml() -> None:
 
 
 @scenario
+def installer_exception_with_start_marker_in_gradle_output() -> None:
+    with sandbox(plan=("installer-failure-gradle-start-marker", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"start marker must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "TestRunner start marker observed")
+
+
+@scenario
+def installer_exception_with_finished_marker_in_streamed_logcat() -> None:
+    marker = "12-15 00:00:05.000  100  200 I TestRunner: finished: passes(example.SampleTest)"
+    with sandbox(
+        plan=("installer-failure", "success"),
+        logcat_plan=(marker,),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"finished marker must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "TestRunner execution marker observed")
+
+
+@scenario
+def installer_exception_with_start_marker_in_diagnostic_snapshot() -> None:
+    with sandbox(plan=("installer-failure", "success"), retry_min=1, timeout="60s") as box:
+        (box.state / "logcat-snapshot").write_text(
+            "12-15 00:00:05.000  100  200 I TestRunner: started: passes(example.SampleTest)\n",
+            encoding="utf-8",
+        )
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"snapshot start marker must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "TestRunner start marker observed")
+
+
+@scenario
 def installer_exception_with_testcase_xml_without_marker() -> None:
     with sandbox(plan=("installer-failure-testcase-xml", "success"), retry_min=1, timeout="60s") as box:
         result = box.run()
@@ -594,6 +747,52 @@ def installer_exception_with_testcase_xml_without_marker() -> None:
 
 
 @scenario
+def installer_exception_with_namespaced_testcase_xml() -> None:
+    with sandbox(plan=("installer-failure-namespaced-xml", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"namespaced testcase must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "testcase_xml_present", "true")
+        require_field(box.failure_text(), "retry_reason", "testcase XML present")
+
+
+@scenario
+def installer_exception_with_contradictory_suite_counts() -> None:
+    with sandbox(plan=("installer-failure-contradictory-xml", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"contradictory XML must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "ambiguous result evidence")
+
+
+@scenario
+def installer_exception_with_unreadable_xml_file() -> None:
+    with sandbox(plan=("installer-failure-empty-xml", "success"), retry_min=1, timeout="60s") as box:
+        results = box.connected_results()
+        results.mkdir(parents=True)
+        unreadable = results / "TEST-unreadable.xml"
+        unreadable.write_text("<testsuite tests='0'/>", encoding="utf-8")
+        box.chmod(unreadable, 0o000)
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"unreadable XML must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "ambiguous result evidence")
+
+
+@scenario
+def installer_exception_with_unreadable_results_directory() -> None:
+    with sandbox(plan=("installer-failure", "success"), retry_min=1, timeout="60s") as box:
+        results = box.connected_results()
+        blocked = results / "blocked"
+        blocked.mkdir(parents=True)
+        box.chmod(blocked, 0o000)
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"traversal error must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "ambiguous result evidence")
+
+
+@scenario
 def installer_exception_with_truncated_testcase_xml() -> None:
     with sandbox(plan=("installer-failure-truncated-xml", "success"), retry_min=1, timeout="60s") as box:
         result = box.run()
@@ -604,15 +803,26 @@ def installer_exception_with_truncated_testcase_xml() -> None:
 
 
 @scenario
-def installer_exception_with_insufficient_remaining_budget() -> None:
+def installer_exception_with_truncated_namespaced_testcase_xml() -> None:
+    with sandbox(plan=("installer-failure-truncated-namespaced-xml", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"truncated XML must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "testcase_xml_present", "true")
+
+
+@scenario
+def retry_is_cancelled_when_budget_crosses_during_second_capture_setup() -> None:
     with sandbox(
-        plan=("sleep-then-installer-failure", "success"),
-        timeout="8s",
-        env_extra={"FAKE_GRADLE_SLEEP": "2"},
+        plan=("installer-failure-slow-clear", "success"),
+        timeout="10s",
+        retry_min=5,
+        env_extra={"FAKE_CLEAR_SLEEP": "7"},
     ) as box:
         result = box.run()
         require(result.returncode == 1, f"expected original failure, got {result.returncode}")
-        require(box.invocations() == 1, f"budget veto expected, got {box.invocations()}")
+        require(box.invocations() == 1, f"second attempt must not start, got {box.invocations()}")
+        require_field(box.failure_text("attempt-1/failure.txt"), "retry", "yes")
         require_field(box.failure_text(), "retry", "no")
         require_field(box.failure_text(), "retry_reason", "insufficient remaining budget")
 
@@ -633,6 +843,22 @@ def installer_exception_with_missing_or_interrupted_capture() -> None:
 
 
 @scenario
+def logcat_clear_failure_vetoes_retry() -> None:
+    with sandbox(
+        plan=("installer-failure", "success"),
+        retry_min=1,
+        timeout="60s",
+        flags=("logcat-clear-fails",),
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"clear failure must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "logcat_capture_healthy", "false")
+        require_field(box.failure_text(), "retry_reason", "capture unavailable")
+        require("could not clear logcat" in box.failure_text(), box.failure_text())
+
+
+@scenario
 def explicit_adb_transport_failure() -> None:
     with sandbox(plan=("transport-failure",), retry_min=1, timeout="60s") as box:
         result = box.run()
@@ -648,6 +874,71 @@ def installer_failure_containing_explicit_transport_error() -> None:
         require(result.returncode == 1, f"expected original failure, got {result.returncode}")
         require(box.invocations() == 1, f"transport veto expected, got {box.invocations()}")
         require_field(box.failure_text(), "retry_reason", "adb transport failure")
+
+
+@scenario
+def installer_failure_with_disconnected_device() -> None:
+    with sandbox(plan=("installer-failure-disconnected", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"disconnect veto expected, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "adb transport failure")
+
+
+@scenario
+def installer_failure_with_dependency_failure() -> None:
+    with sandbox(plan=("installer-failure-dependency", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"dependency veto expected, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "build/dependency failure evidence")
+
+
+@scenario
+def installer_lookalike_message_is_not_authorization() -> None:
+    with sandbox(plan=("installer-lookalike", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"lookalike must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "no explicit installer exception")
+
+
+@scenario
+def installer_message_without_connected_provenance_is_not_authorization() -> None:
+    with sandbox(plan=("installer-failure-no-provenance", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"missing provenance must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "no explicit installer exception")
+
+
+@scenario
+def large_log_with_fatal_exception_vetoes_retry() -> None:
+    with sandbox(plan=("installer-failure-big-fatal", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"fatal exception must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "conflicting failure evidence")
+
+
+@scenario
+def gradle_status_127_is_not_retried() -> None:
+    with sandbox(plan=("installer-failure-exit-127", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 127, f"expected status 127, got {result.returncode}")
+        require(box.invocations() == 1, f"status 127 must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "Gradle status 127 is not an ordinary failure")
+
+
+@scenario
+def gradle_status_139_is_not_retried() -> None:
+    with sandbox(plan=("installer-failure-exit-139", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 139, f"expected status 139, got {result.returncode}")
+        require(box.invocations() == 1, f"status 139 must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "Gradle status 139 is not an ordinary failure")
 
 
 @scenario
@@ -716,45 +1007,121 @@ def successful_second_invocation_without_fresh_valid_results() -> None:
         timeout="60s",
     ) as box:
         result = box.run()
+        output = result.stdout + result.stderr
         require(result.returncode != 0, f"expected verification failure, got {result.returncode}")
         require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
         require(box.failure_text("attempt-1/failure.txt") != "", "attempt-1 diagnostics lost")
-        require("no executed instrumented tests" in result.stdout + result.stderr
-                or "connected test report directory not found" in result.stdout + result.stderr,
-                result.stdout + result.stderr)
+        require_field(box.failure_text(), "attempt", "2")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "result-verification failure")
+        require_field(box.failure_text(), "classification", "result-verification failure")
+        require_field(box.failure_text(), "installer_failure_detected", "false")
+        require_field(box.failure_text(), "timeout_details", "none")
+        require("Recovered on attempt 2" not in output, output)
+        require("no executed instrumented tests" in output
+                or "connected test report directory not found" in output, output)
 
 
 @scenario
-def hanging_diagnostic_command_remains_bounded() -> None:
+def hanging_diagnostic_command_remains_bounded_and_preserves_evidence() -> None:
     started = time.monotonic()
     with sandbox(
-        plan=("installer-failure", "success"),
-        timeout="8s",
+        plan=("installer-failure-empty-xml", "success"),
+        timeout="20s",
+        retry_min=1,
         diagnostics_timeout="3s",
         flags=("diag-hang",),
     ) as box:
         result = box.run()
         elapsed = time.monotonic() - started
-        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(result.returncode == 0, f"expected recovery, got {result.returncode}\n{result.stdout}")
         require(elapsed < 30, f"diagnostics were not bounded: {elapsed:.1f}s")
-        require_field(box.failure_text(), "exit_code", "1")
+        require(box.invocations() == 2, f"expected retry, got {box.invocations()}")
+        attempt_one = box.diagnostics() / "attempt-1"
+        for name in ("gradle.log", "logcat-stream.txt", "last-tests.txt"):
+            require((attempt_one / name).exists(), f"attempt-1/{name} was not preserved")
+        require(
+            (attempt_one / "partial-results" / "TEST-empty.xml").exists(),
+            "attempt-1 partial XML was not preserved",
+        )
+
+
+@scenario
+def failed_essential_preservation_vetoes_retry() -> None:
+    with sandbox(plan=("installer-failure-empty-xml", "success"), retry_min=1, timeout="60s") as box:
+        blocked = box.diagnostics() / "partial-results"
+        blocked.mkdir(parents=True)
+        box.chmod(blocked, 0o500)
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"preservation failure must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "diagnostics preservation failed")
+        require(
+            (box.connected_results() / "TEST-empty.xml").exists(),
+            "original results were removed without preservation",
+        )
+
+
+@scenario
+def resistant_descendant_does_not_extend_the_watchdog() -> None:
+    started = time.monotonic()
+    with sandbox(plan=("hang-with-resistant-descendant",), timeout="2s") as box:
+        try:
+            result = box.run()
+            elapsed = time.monotonic() - started
+            require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+            require(elapsed < 20, f"descendant extended the watchdog: {elapsed:.1f}s")
+        finally:
+            resistant = read(box.state / "resistant-pid").strip()
+            if resistant.isdigit():
+                try:
+                    os.killpg(int(resistant), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+
+@scenario
+def watchdog_without_installation_evidence_is_not_an_installation_stall() -> None:
+    with sandbox(plan=("hang-with-running-tests",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "retry", "no")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def watchdog_with_installation_evidence_is_an_installation_stall() -> None:
+    with sandbox(plan=("hang-with-install-evidence",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(
+            box.failure_text(),
+            "classification",
+            "suspected pre-test installation stall",
+        )
 
 
 @scenario
 def background_capture_cleaned_up_after_interruption() -> None:
     with sandbox(plan=("hang",), timeout="60s") as box:
         process = box.start()
+        pid_file = box.state / "gradle-pid-1"
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
-            if (box.state / "gradle-start-1").exists():
+            if pid_file.exists() and read(pid_file).strip():
                 break
             time.sleep(0.05)
-        require((box.state / "gradle-start-1").exists(), "Gradle never started")
+        require(pid_file.exists() and read(pid_file).strip(), "Gradle never started")
         process.send_signal(signal.SIGTERM)
         # Model the CI process-group termination of the foreground Gradle child
         # so the shell can run its TERM/EXIT traps; logcat itself is not
         # signalled and must be cleaned up by the wrapper.
-        gradle_pid = read(box.state / "gradle-pid-1").strip()
+        gradle_pid = read(pid_file).strip()
         if gradle_pid.isdigit():
             try:
                 os.kill(int(gradle_pid), signal.SIGTERM)
