@@ -287,6 +287,7 @@ without opening it, so a blocking result path cannot consume the job budget.
 | API 24 runs `49376052439` and `49442980765` | Readiness succeeded; evidence supports a pre-test streamed APK installation stall, with PackageManager shell errors following watchdog termination |
 | API 37 runs `49423509132` and `49376052439` | Job-level cancellation during the device phase without sufficient runtime diagnostics to identify the cause |
 | API 37 run `49525243916` | `WorldMapColoringTest.worldMap_inLandscapeOrientation_isDisplayed` started at 11:13:36; the activity was recreated for landscape at 11:13:38 and then nothing happened for 17 minutes (idle app, only GC) until the 20-minute watchdog killed Gradle. The test thread was blocked in something unbounded, probably `composeTestRule.waitForIdle()` or `composeTestRule.activity` after the rotation, but no thread dump existed. The HeroCard animation fix was present in this run, so the animation hypothesis does not explain the API 37 hang |
+| API 37 run `49545753400` (head `ed9b3e3`) | Same test stalled again; the stall dump (SIGQUIT via `run-as`, `/data/anr` pulled) captured the stacks. The **instrumentation thread** was blocked in `WorldMapColoringTest.worldMap_inLandscapeOrientation_isDisplayed` line 59 (`composeTestRule.waitUntil`) -> `fetchSemanticsNodes` -> `AndroidComposeUiTestEnvironment.waitForIdle` -> `Espresso.onIdle` (waiting on a FutureTask). The **main thread** was `Runnable` and had used about 280 s of CPU spinning in Espresso `loopMainThreadUntilIdle` -> `ComposeIdlingResource.isIdleNow` -> `checkLayoutBusy`: Compose never reports idle, so the timeout of `waitUntil` is never reached because the wait is inside `waitForIdle` |
 | PR #163 | Reported system crash after 136 of 192 tests; distinct from boot and pre-test installation failures |
 | API 37 job `152198239506` | Successful comparison with approximately four minutes of connected execution |
 
@@ -319,8 +320,21 @@ Observations and hypotheses are deliberately separated:
   Compose/Espresso idling, dialogs and IME behavior. Run `49525243916` narrows
   the hang to the post-rotation path of a Compose test (landscape recreation
   followed by no progress), which is consistent with a blocked
-  `waitForIdle()`/activity access but is not yet proven; the stall dump is
-  intended to capture the thread stack on the next occurrence.
+  `waitForIdle()`/activity access but is not yet proven; the stall dump
+  taken in run `49545753400` confirms it: the main thread spins in
+  `ComposeIdlingResource.checkLayoutBusy` (a compose root keeps a pending
+  measure/layout that is never consumed, plausibly because no frame is produced
+  for the recreated window on the headless SwiftShader emulator), so
+  `composeTestRule.waitForIdle()`/`waitUntil` never return. Only
+  `WorldMapColoringTest` performs a real rotation (the other orientation tests
+  set configuration in composition) and it is the stalled test in both captured
+  hangs. No safe test-side fix is proven, so the test is left unchanged and
+  enabled; avoiding any Compose call between the rotation request and a
+  non-Compose wait for the recreated activity is a candidate for a follow-up.
+- **Known wart:** the dump falls back to `adb root`, which restarts adbd and
+  kills the stalled Gradle run early (exit 1, reported as an adb transport
+  failure instead of a runtime/test hang). `failure.txt` still names the
+  stalled test and the dump, and retry stays vetoed.
 
 To distinguish failure classes from artifacts: boot/readiness failures show
 failed adb, boot-completion or package-manager probes before Gradle; installer
