@@ -198,7 +198,7 @@ The CI pipeline runs on pushes and pull requests targeting `main`, `master`, or 
 | **Documentation Versions** | Checks README and ARCHITECTURE against the version catalog (skipped for Dependabot) |
 | **Release Validation** | On PRs to main/master and pushes to main/master: runs release lint, R8 release build, validates the unsigned AAB with bundletool, and runs the minified-release runtime smoke test. Unsigned APK/AAB artifacts are retained only for successful main/master pushes |
 
-Unit tests, instrumented tests and coverage reports are uploaded as separate artifacts so a failure can be diagnosed without rerunning the job. API 24 also uploads emulator diagnostics (`instrumented-diagnostics-api-24`, retained for 7 days) for failures that occur after the runner script starts. If the emulator fails to start before the script runs, no diagnostics artifact may exist.
+Unit tests, instrumented tests and coverage reports are uploaded as separate artifacts so a failure can be diagnosed without rerunning the job. Both API matrix entries run through `scripts/ci/run-instrumented.sh` and upload emulator diagnostics (`instrumented-diagnostics-api-24` and `instrumented-diagnostics-api-37.0`, retained for 7 days) for failures that occur after the runner script starts, including the preserved `attempt-1/` folder after a successful installer retry. If the emulator fails to start before the script runs, no diagnostics artifact may exist. See [`docs/ci-instrumentation.md`](docs/ci-instrumentation.md) for the execution policy, retry rules and investigation notes.
 
 ## Build Variants
 
