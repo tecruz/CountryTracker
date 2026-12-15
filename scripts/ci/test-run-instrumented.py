@@ -403,7 +403,11 @@ case "${1:-}" in
           echo "ls: /data/anr: Permission denied" >&2
           exit 1
         fi
-        echo anr_0
+        if [[ -f $state_dir/anr-unsafe-name ]]; then
+          echo "../data/local/tmp/evil"
+        else
+          echo anr_0
+        fi
         ;;
       "run-as com.tecruz.countrytracker cat /data/anr/anr_0")
         if [[ -f $state_dir/run-as-denied || -f $state_dir/run-as-read-denied ]]; then
@@ -411,6 +415,24 @@ case "${1:-}" in
           exit 1
         fi
         echo "ANR trace for com.tecruz.countrytracker"
+        ;;
+      "su 0 ls -t /data/anr")
+        if [[ -f $state_dir/su-denied ]]; then
+          echo "su: permission denied" >&2
+          exit 1
+        fi
+        if [[ -f $state_dir/anr-unsafe-name ]]; then
+          echo "../data/local/tmp/evil"
+        else
+          echo trace_00
+        fi
+        ;;
+      "su 0 cat /data/anr/"*)
+        if [[ -f $state_dir/su-denied ]]; then
+          echo "su: permission denied" >&2
+          exit 1
+        fi
+        echo "ANR trace via su for com.tecruz.countrytracker"
         ;;
       "dumpsys activity activities")
         echo "ACTIVITY MANAGER ACTIVITIES"
@@ -707,6 +729,15 @@ def adb_calls(box: Sandbox) -> list[str]:
 
 def count_adb_calls(box: Sandbox, prefix: str) -> int:
     return sum(1 for call in adb_calls(box) if call.startswith(prefix))
+
+
+def require_no_adbd_restart(box: Sandbox) -> None:
+    calls = adb_calls(box)
+    for prefix in ("root", "wait-for-device", "pull /data/anr"):
+        require(
+            count_adb_calls(box, prefix) == 0,
+            f"stall diagnostics must not restart adbd ({prefix}): {calls}",
+        )
 
 
 def require_dead_stall_monitors(box: Sandbox) -> None:
@@ -1385,9 +1416,10 @@ def stall_with_unmatched_start_triggers_exactly_one_dump() -> None:
             f"plain shell SIGQUIT must not be needed: {calls}",
         )
         require(
-            count_adb_calls(box, "root") == 0,
-            f"run-as retrieval must not restart adbd: {calls}",
+            count_adb_calls(box, "shell su") == 0,
+            f"run-as retrieval must not fall back to su: {calls}",
         )
+        require_no_adbd_restart(box)
         require(
             (box.diagnostics() / "stall-dump" / "anr-anr_0").exists(),
             "run-as ANR trace missing",
@@ -1455,6 +1487,7 @@ def stall_dump_failure_keeps_the_exit_status() -> None:
             f"expected one pidof attempt: {adb_calls(box)}",
         )
         require(count_adb_calls(box, "shell kill -3") == 0, "SIGQUIT sent without a pid")
+        require_no_adbd_restart(box)
         require_field(box.failure_text(), "stall_dump", "failed")
         require("app process not found" in box.failure_text(), box.failure_text())
         require_dead_stall_monitors(box)
@@ -1675,9 +1708,14 @@ def sigquit_denied_still_collects_dumpsys() -> None:
             f"expected the denied shell fallback: {calls}",
         )
         require(
-            count_adb_calls(box, "pull /data/anr") == 0,
-            f"no ANR pull without SIGQUIT: {calls}",
+            count_adb_calls(box, "shell run-as com.tecruz.countrytracker ls") == 0,
+            f"no ANR retrieval without SIGQUIT: {calls}",
         )
+        require(
+            count_adb_calls(box, "shell su") == 0,
+            f"no su ANR retrieval without SIGQUIT: {calls}",
+        )
+        require_no_adbd_restart(box)
         require_field(box.failure_text(), "stall_dump", "failed")
         require("SIGQUIT failed" in box.failure_text(), box.failure_text())
         require(
@@ -1692,7 +1730,7 @@ def sigquit_denied_still_collects_dumpsys() -> None:
 
 
 @scenario
-def run_as_read_denial_falls_back_to_root() -> None:
+def run_as_read_denial_falls_back_to_su() -> None:
     with sandbox(
         plan=("hang",),
         logcat_plan=(STALL_STARTED,),
@@ -1703,15 +1741,108 @@ def run_as_read_denial_falls_back_to_root() -> None:
         result = box.run()
         require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
         calls = adb_calls(box)
-        require(count_adb_calls(box, "root") == 1, f"expected one adb root fallback: {calls}")
         require(
-            count_adb_calls(box, "pull /data/anr") == 1,
-            f"expected the root ANR pull: {calls}",
+            count_adb_calls(box, "shell su 0 ls -t /data/anr") == 1,
+            f"expected one su ANR listing: {calls}",
         )
         require(
-            (box.diagnostics() / "stall-dump" / "anr" / "anr_0").exists(),
-            "root ANR pull was not preserved",
+            count_adb_calls(box, "shell su 0 cat /data/anr/trace_00") == 1,
+            f"expected one su ANR read: {calls}",
         )
+        require_no_adbd_restart(box)
+        trace = box.diagnostics() / "stall-dump" / "anr-trace_00"
+        require(trace.exists(), "su ANR trace missing")
+        require("ANR trace via su" in read(trace), read(trace))
+        require_field(box.failure_text(), "stall_dump", "taken")
+        require("ANR trace copied via su" in box.failure_text(), box.failure_text())
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def su_denial_is_recorded_and_keeps_other_diagnostics() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="8s",
+        flags=("run-as-read-denied", "su-denied"),
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        calls = adb_calls(box)
+        require(
+            count_adb_calls(box, "shell su 0 ls -t /data/anr") == 1,
+            f"expected one su ANR listing attempt: {calls}",
+        )
+        require(
+            count_adb_calls(box, "shell su 0 cat") == 0,
+            f"denied su must not read a trace: {calls}",
+        )
+        require_no_adbd_restart(box)
+        require_field(box.failure_text(), "stall_dump", "taken")
+        require("su /data/anr unavailable" in box.failure_text(), box.failure_text())
+        require(
+            "mResumedActivity" in read(box.diagnostics() / "stall-dump" / "activities.txt"),
+            "activity dump was skipped after su denial",
+        )
+        require(
+            "mCurrentFocus" in read(box.diagnostics() / "stall-dump" / "window-focus.txt"),
+            "window dump was skipped after su denial",
+        )
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def non_debuggable_image_skips_su_but_keeps_dumpsys() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="8s",
+        flags=("run-as-read-denied", "not-debuggable"),
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        calls = adb_calls(box)
+        require(
+            count_adb_calls(box, "shell getprop ro.debuggable") == 1,
+            f"expected one debuggable probe: {calls}",
+        )
+        require(
+            count_adb_calls(box, "shell su") == 0,
+            f"non-debuggable images must not use su: {calls}",
+        )
+        require_no_adbd_restart(box)
+        require_field(box.failure_text(), "stall_dump", "taken")
+        require("ro.debuggable=0" in box.failure_text(), box.failure_text())
+        require(
+            "mResumedActivity" in read(box.diagnostics() / "stall-dump" / "activities.txt"),
+            "activity dump was skipped on a non-debuggable image",
+        )
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def unsafe_anr_filename_is_never_read() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="8s",
+        flags=("anr-unsafe-name",),
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        calls = adb_calls(box)
+        require(
+            count_adb_calls(box, "shell run-as com.tecruz.countrytracker cat") == 0,
+            f"unsafe run-as filename must not be read: {calls}",
+        )
+        require(
+            count_adb_calls(box, "shell su 0 cat") == 0,
+            f"unsafe su filename must not be read: {calls}",
+        )
+        require_no_adbd_restart(box)
         require_field(box.failure_text(), "stall_dump", "taken")
         require_dead_stall_monitors(box)
 
@@ -1776,6 +1907,7 @@ def suite_start_and_failed_then_finished_tests_do_not_hide_a_stall() -> None:
         )
         require_field(box.failure_text(), "unmatched_start", "true")
         require_field(box.failure_text(), "last_started_test", stalled)
+        require_no_adbd_restart(box)
         require(
             stalled in read(box.diagnostics() / "stall-dump" / "status.txt"),
             "the dump did not target the latest unmatched start",
