@@ -57,6 +57,11 @@ object CountryDataLoader {
     } catch (e: IllegalStateException) {
         Log.e(TAG, "Unexpected countries JSON structure", e)
         null
+    } catch (e: IllegalArgumentException) {
+        // Malformed escapes (for example an invalid \u sequence) surface as
+        // NumberFormatException, an IllegalArgumentException.
+        Log.e(TAG, "Malformed countries JSON value", e)
+        null
     }
 
     private fun readCatalog(reader: JsonReader): List<CountryEntity>? {

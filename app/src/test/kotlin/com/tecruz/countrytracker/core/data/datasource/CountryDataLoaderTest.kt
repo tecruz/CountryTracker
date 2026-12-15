@@ -62,6 +62,16 @@ class CountryDataLoaderTest {
     }
 
     @Test
+    fun malformedUnicodeEscapeRejectsWholeCatalog() {
+        // Raw string: the invalid \u sequence must reach the JSON parser unchanged.
+        val context = contextWithAsset(
+            """{"US": {"name": "United \uZZZZ", "continent": "North America", "flag": "🇺🇸"}}""",
+        )
+
+        assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
+    @Test
     fun validCatalogIsDecodedAndSorted() {
         val context = contextWithAsset(
             """

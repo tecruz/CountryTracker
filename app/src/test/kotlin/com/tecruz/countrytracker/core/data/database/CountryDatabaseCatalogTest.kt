@@ -217,6 +217,32 @@ class CountryDatabaseCatalogTest {
     }
 
     @Test
+    fun detailReadRetriesUnavailableCatalogDirectlyThenStreamsReactiveUpdates() = runTest {
+        var attempts = 0
+        openDatabase {
+            attempts++
+            if (attempts == 1) emptyList() else catalog("AA")
+        }
+        val dispatchers = mockk<DispatcherProvider> {
+            every { io } returns Dispatchers.Unconfined
+        }
+        val repository = CountryRepositoryImpl(dao, CountryCatalogReadiness(database, dispatchers))
+
+        assertEquals("Initial catalog failure is recorded", CatalogAvailability.Unavailable, availability())
+
+        // The detail read retries the catalog itself; it does not rely on a list readiness call.
+        repository.getCountryByCodeFlow("AA", retryCatalog = true).map { it?.name }.test {
+            assertEquals("Name AA", awaitItem())
+            assertEquals(2, attempts)
+
+            dao.insertCountry(dao.getCountryByCode("AA")!!.copy(name = "Updated name"))
+
+            assertEquals("Updated name", awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun repeatedFailedRetriesDoNotCreatePartialCatalog() = runTest {
         openDatabase { emptyList() }
 
@@ -254,6 +280,25 @@ class CountryDatabaseCatalogTest {
         assertEquals(visitDate, row.visitedDate)
         assertEquals("Kept notes", row.notes)
         assertEquals(5, row.rating)
+    }
+
+    @Test
+    fun malformedCatalogSourceKeepsExistingDatabaseAndPersonalFields() = runTest {
+        openDatabase()
+        val visitDate = 1704067200123L
+        dao.markAsVisited("US", visitDate, "Kept notes", 5)
+        assertEquals(245, dao.getAllCountries().first().size)
+
+        // A malformed Unicode escape surfaces from the parser as NumberFormatException.
+        openDatabase { throw NumberFormatException("Invalid \\u escape") }
+
+        assertEquals(CatalogAvailability.ExistingData, availability())
+        val row = dao.getCountryByCode("US")!!
+        assertTrue(row.visited)
+        assertEquals(visitDate, row.visitedDate)
+        assertEquals("Kept notes", row.notes)
+        assertEquals(5, row.rating)
+        assertEquals(245, dao.getAllCountries().first().size)
     }
 
     @Test

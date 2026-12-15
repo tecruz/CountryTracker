@@ -48,6 +48,20 @@ class MarkCountryAsVisitedUseCaseTest {
     }
 
     @Test
+    fun `invoke should accept empty notes with a non-zero rating`() = runTest {
+        useCase(countryCode, date, "", 3)
+
+        coVerify(exactly = 1) { repository.markAsVisited(countryCode, date, "", 3) }
+    }
+
+    @Test
+    fun `invoke should accept non-empty notes with zero rating`() = runTest {
+        useCase(countryCode, date, "Some notes", 0)
+
+        coVerify(exactly = 1) { repository.markAsVisited(countryCode, date, "Some notes", 0) }
+    }
+
+    @Test
     fun `invoke should handle long notes at max length`() = runTest {
         val longNotes = "A".repeat(Country.MAX_NOTES_LENGTH)
 
@@ -109,6 +123,14 @@ class MarkCountryAsVisitedUseCaseTest {
         }
 
         coVerify(exactly = 0) { repository.markAsVisited(any(), any()) }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                useCase(countryCode, 0L, "Notes", 3)
+            }
+        }
+
+        coVerify(exactly = 0) { repository.markAsVisited(any(), any(), any(), any()) }
     }
 
     @Test

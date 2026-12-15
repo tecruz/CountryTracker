@@ -396,6 +396,58 @@ class CountryDetailScreenComposableTest {
     }
 
     @Test
+    fun `recreated notes editor dismisses on the original acknowledgement without resubmitting`() {
+        val restorationTester = StateRestorationTester(composeTestRule)
+        screenState = CountryDetailState(country = visitedCountry, isLoading = false)
+        restorationTester.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    CountryDetailScreen(
+                        state = screenState,
+                        onAction = { actions += it },
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Draft across recreation")
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val submission = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().single().submissionId
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.waitForIdle()
+
+        // Without resubmitting, the restored pending token still matches the
+        // acknowledgement of the original request, so the editor closes.
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(submission))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `duplicate save before saving state is accepted once and its acknowledgement closes editor`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+
+        // Both clicks happen before the Saving state can reach composition.
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+
+        val submissions = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>()
+        assertEquals(1, submissions.size)
+        val accepted = submissions.single().submissionId
+
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(accepted))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `successful save without changed persisted text closes dialog`() {
         showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
         openNotesDialog()

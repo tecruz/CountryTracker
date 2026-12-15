@@ -415,7 +415,9 @@ class CountryDetailViewModelTest {
 
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("note", "submission-1"))
 
-            val errorState = awaitNotes { it is NotesSaveState.Failed }
+            var errorState = awaitNotes { it is NotesSaveState.Failed }
+            if (errorState.isSaving) errorState = awaitIdle()
+            assertFalse("The failed write must leave the saving state", errorState.isSaving)
             assertEquals(
                 UiText.StringResource(R.string.error_save_notes),
                 (errorState.notesSaveState as NotesSaveState.Failed).message,
