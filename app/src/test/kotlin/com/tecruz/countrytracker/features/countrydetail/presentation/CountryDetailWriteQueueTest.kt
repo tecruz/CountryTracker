@@ -278,7 +278,17 @@ class CountryDetailWriteQueueTest {
 
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("first", "submission-1"))
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("second", "submission-2"))
+
+            // The duplicate is not persisted, but it still gets an identifiable outcome.
+            val rejected = awaitNotes { it is NotesSaveState.Rejected }
+            assertEquals(
+                "submission-2",
+                (rejected.notesSaveState as NotesSaveState.Rejected).submissionId,
+            )
+
             gate.complete(Unit)
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertEquals("submission-1", (saved.notesSaveState as NotesSaveState.Saved).submissionId)
 
             cancelAndIgnoreRemainingEvents()
         }

@@ -594,6 +594,46 @@ class CountryDetailViewModelTest {
     }
 
     @Test
+    fun `notes save rejected during read failure can be resubmitted after retry`() = runTest {
+        var readAttempts = 0
+        every { getCountryByCodeUseCase(countryCode, any()) } answers {
+            readAttempts++
+            if (readAttempts == 1) {
+                kotlinx.coroutines.flow.flow { error("read failed") }
+            } else {
+                flowOf(visitedCountry)
+            }
+        }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitStatus(CountryDetailReadStatus.Unavailable)
+
+            // The dialog can still be composed when the read fails, so this Save must
+            // get a terminal outcome instead of leaving the editor's guard set forever.
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("retained draft", "submission-1"))
+            val rejected = awaitNotes { it is NotesSaveState.Rejected }
+            assertEquals(
+                "submission-1",
+                (rejected.notesSaveState as NotesSaveState.Rejected).submissionId,
+            )
+            coVerify(exactly = 0) { updateCountryNotesUseCase(any(), any()) }
+
+            viewModel.onAction(CountryDetailAction.OnRetry)
+            awaitStatus(CountryDetailReadStatus.Ready)
+
+            // Recovery restores the country; the retained draft can be saved with a
+            // fresh submission token.
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("retained draft", "submission-2"))
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertEquals("submission-2", (saved.notesSaveState as NotesSaveState.Saved).submissionId)
+            coVerify { updateCountryNotesUseCase(countryCode, "retained draft") }
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `slow read remains loading until first emission`() = runTest {
         val gate = CompletableDeferred<Country?>()
         every { getCountryByCodeUseCase(countryCode, any()) } returns kotlinx.coroutines.flow.flow {
