@@ -30,6 +30,9 @@ jobs:
       - name: Test instrumented result verification
         run: python3 scripts/ci/verify-instrumented-results.py --self-test
 
+      - name: Test instrumented runner wrapper
+        run: python3 scripts/ci/test-run-instrumented.py --self-test
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
@@ -144,6 +147,7 @@ jobs:
           arch: ${{ matrix.arch }}
           profile: pixel
           force-avd-creation: false
+          emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: echo "Generated AVD snapshot for caching."
@@ -161,6 +165,8 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash scripts/ci/run-instrumented.sh ${{ matrix.gradle_task }}
+        env:
+          INSTRUMENTED_API_LEVEL: ${{ matrix.api-level }}
 
       - name: Run instrumented tests
         if: matrix.cache_avd
@@ -171,12 +177,12 @@ jobs:
           arch: ${{ matrix.arch }}
           profile: pixel
           force-avd-creation: false
+          emulator-boot-timeout: 300
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew ${{ matrix.gradle_task }} --no-daemon
-
-      - name: Verify instrumented test results
-        run: python3 scripts/ci/verify-instrumented-results.py "${{ matrix.api-level }}"
+          script: bash scripts/ci/run-instrumented.sh ${{ matrix.gradle_task }}
+        env:
+          INSTRUMENTED_API_LEVEL: ${{ matrix.api-level }}
 
       - name: Upload instrumented test results
         uses: actions/upload-artifact@v7
@@ -188,8 +194,8 @@ jobs:
             app/build/outputs/androidTest-results/connected/**/*.xml
           retention-days: 7
 
-      - name: Upload API 24 emulator diagnostics
-        if: always() && matrix.api-level == '24'
+      - name: Upload emulator diagnostics
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: instrumented-diagnostics-api-${{ matrix.api-level }}
