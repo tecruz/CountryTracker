@@ -298,21 +298,21 @@ class CountryDetailScreenTest {
     @Test
     fun notesDialog_savesNewNotes() {
         var savedNotes = ""
+        val showNotesDialog = mutableStateOf(false)
 
         composeTestRule.setContent {
-            var showNotesDialog by remember { mutableStateOf(false) }
             var currentNotes by remember { mutableStateOf("Initial notes") }
 
             CountryTrackerTheme {
                 NotesCard(
                     notes = currentNotes,
-                    onEditNotes = { showNotesDialog = true },
+                    onEditNotes = { showNotesDialog.value = true },
                 )
 
-                if (showNotesDialog) {
+                if (showNotesDialog.value) {
                     NotesDialog(
                         currentNotes = currentNotes,
-                        onDismiss = { showNotesDialog = false },
+                        onDismiss = { showNotesDialog.value = false },
                         onSave = { newNotes ->
                             savedNotes = newNotes
                             currentNotes = newNotes
@@ -336,6 +336,11 @@ class CountryDetailScreenTest {
         composeTestRule.onAllNodesWithText("Save", useUnmergedTree = true)[0].performClick()
 
         assert(savedNotes == "Updated notes")
+        // Save only delivers the draft: the dialog stays open until the parent
+        // acknowledges that persistence succeeded and closes it.
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.runOnIdle { showNotesDialog.value = false }
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsNotDisplayed()
     }
 

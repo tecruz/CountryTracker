@@ -244,6 +244,7 @@ class CountryDetailViewModelTest {
             viewModel.onAction(CountryDetailAction.OnUpdateNotes(longNotes, "submission-1"))
 
             val errorState = awaitNotes { it is NotesSaveState.Failed }
+            assertEquals("submission-1", (errorState.notesSaveState as NotesSaveState.Failed).submissionId)
             assertEquals(
                 UiText.StringResource(R.string.error_notes_too_long, arrayOf(Country.MAX_NOTES_LENGTH)),
                 (errorState.notesSaveState as NotesSaveState.Failed).message,
@@ -418,6 +419,7 @@ class CountryDetailViewModelTest {
             var errorState = awaitNotes { it is NotesSaveState.Failed }
             if (errorState.isSaving) errorState = awaitIdle()
             assertFalse("The failed write must leave the saving state", errorState.isSaving)
+            assertEquals("submission-1", (errorState.notesSaveState as NotesSaveState.Failed).submissionId)
             assertEquals(
                 UiText.StringResource(R.string.error_save_notes),
                 (errorState.notesSaveState as NotesSaveState.Failed).message,

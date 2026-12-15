@@ -378,9 +378,12 @@ User Action → ViewModel → Use Case → Repository → Database
 - Accepted writes (visit creation, date edit, notes, rating, removal) are processed by a
   single FIFO consumer. Pending-write accounting keeps `isSaving` true until every accepted
   write finishes, and a failure does not cancel later writes.
-- Notes are acknowledged explicitly (`NotesSaveState.Saving/Failed/Saved(requestId)`). The
+- Notes are acknowledged explicitly (`NotesSaveState.Saving` then a terminal
+  `Saved(requestId)`, `Failed(requestId, message)`, `Cancelled(requestId)` or
+  `Rejected(requestId)`). Every terminal outcome carries the submission token, so the
   dialog keeps its draft open on failure and dismisses only for the acknowledgement of the
-  current submission, so a stale success cannot close a newly opened editor.
+  current submission, and consecutive identical failures still release the editor's
+  in-flight guard. A stale success cannot close a newly opened editor.
 
 ## Android Guidelines Implementation
 

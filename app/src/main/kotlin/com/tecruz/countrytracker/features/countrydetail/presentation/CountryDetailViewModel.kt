@@ -114,11 +114,15 @@ class CountryDetailViewModel(
                             }
                         }
                     } else if (request is WriteRequest.UpdateNotes) {
-                        _internalState.update { it.copy(notesSaveState = NotesSaveState.Idle) }
+                        _internalState.update {
+                            it.copy(notesSaveState = NotesSaveState.Rejected(request.submissionId))
+                        }
                     }
                 } catch (cancellation: CancellationException) {
                     if (request is WriteRequest.UpdateNotes) {
-                        _internalState.update { it.copy(notesSaveState = NotesSaveState.Idle) }
+                        _internalState.update {
+                            it.copy(notesSaveState = NotesSaveState.Cancelled(request.submissionId))
+                        }
                     }
                     // An operation may be cancelled on its own while this consumer is still
                     // active; only the consumer's own cancellation ends the queue.
@@ -181,7 +185,17 @@ class CountryDetailViewModel(
     private fun enqueue(request: WriteRequest) {
         _internalState.update { it.copy(pendingWrites = it.pendingWrites + 1) }
         if (writes.trySend(request).isFailure) {
-            _internalState.update { it.copy(pendingWrites = (it.pendingWrites - 1).coerceAtLeast(0)) }
+            _internalState.update {
+                it.copy(
+                    pendingWrites = (it.pendingWrites - 1).coerceAtLeast(0),
+                    notesPending = if (request is WriteRequest.UpdateNotes) false else it.notesPending,
+                    notesSaveState = if (request is WriteRequest.UpdateNotes) {
+                        NotesSaveState.Rejected(request.submissionId)
+                    } else {
+                        it.notesSaveState
+                    },
+                )
+            }
         }
     }
 
@@ -216,7 +230,9 @@ class CountryDetailViewModel(
                 } else {
                     UiText.StringResource(R.string.error_save_notes)
                 }
-                _internalState.update { it.copy(notesSaveState = NotesSaveState.Failed(message)) }
+                _internalState.update {
+                    it.copy(notesSaveState = NotesSaveState.Failed(request.submissionId, message))
+                }
             }
             is WriteRequest.UpdateRating -> {
                 val message = if (failure is IllegalArgumentException) {

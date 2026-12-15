@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -214,6 +215,7 @@ class CountryDetailWriteQueueTest {
 
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft", "submission-1"))
             val failed = awaitNotes { it is NotesSaveState.Failed }
+            assertEquals("submission-1", (failed.notesSaveState as NotesSaveState.Failed).submissionId)
             assertEquals(
                 UiText.StringResource(R.string.error_save_notes),
                 (failed.notesSaveState as NotesSaveState.Failed).message,
@@ -322,8 +324,11 @@ class CountryDetailWriteQueueTest {
 
             viewModel.onAction(CountryDetailAction.OnUpdateNotes("first", "submission-1"))
 
-            val cancelled = awaitNotes { it !is NotesSaveState.Saving }
-            assertTrue(cancelled.notesSaveState is NotesSaveState.Idle)
+            val cancelled = awaitNotes { it is NotesSaveState.Cancelled }
+            assertEquals(
+                "submission-1",
+                (cancelled.notesSaveState as NotesSaveState.Cancelled).submissionId,
+            )
             assertNull(cancelled.error)
 
             // The consumer must still process requests after an independently cancelled write.
@@ -334,6 +339,35 @@ class CountryDetailWriteQueueTest {
                 (saved.notesSaveState as NotesSaveState.Saved).submissionId,
             )
             coVerify { updateCountryNotesUseCase(countryCode, "second") }
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `notes save rejected after the visit is removed identifies the submission`() = runTest {
+        val countryFlow = MutableStateFlow<Country?>(visitedCountry)
+        every { getCountryByCodeUseCase(countryCode, any()) } returns countryFlow
+        val gate = CompletableDeferred<Unit>()
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers { gate.await() }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            // Occupy the FIFO consumer so the notes request is still queued when
+            // the visit disappears; the request must then be rejected, not left pending.
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft", "submission-1"))
+            countryFlow.value = visitedCountry.copy(visited = false, visitedDate = null)
+            gate.complete(Unit)
+
+            val rejected = awaitNotes { it is NotesSaveState.Rejected }
+            assertEquals(
+                "submission-1",
+                (rejected.notesSaveState as NotesSaveState.Rejected).submissionId,
+            )
+            coVerify(exactly = 0) { updateCountryNotesUseCase(any(), any()) }
 
             cancelAndIgnoreRemainingEvents()
         }

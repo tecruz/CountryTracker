@@ -298,7 +298,10 @@ class CountryDetailScreenComposableTest {
         composeTestRule.onNode(hasSetTextAction()).performTextReplacement("My retained draft")
 
         screenState = screenState.copy(
-            notesSaveState = NotesSaveState.Failed(UiText.StringResource(R.string.error_save_notes)),
+            notesSaveState = NotesSaveState.Failed(
+                "submission-1",
+                UiText.StringResource(R.string.error_save_notes),
+            ),
         )
         composeTestRule.waitForIdle()
 
@@ -314,8 +317,12 @@ class CountryDetailScreenComposableTest {
         composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Retry me")
         composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
 
+        val firstSubmission = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().single()
         screenState = screenState.copy(
-            notesSaveState = NotesSaveState.Failed(UiText.StringResource(R.string.error_save_notes)),
+            notesSaveState = NotesSaveState.Failed(
+                firstSubmission.submissionId,
+                UiText.StringResource(R.string.error_save_notes),
+            ),
         )
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertExists()
@@ -336,6 +343,44 @@ class CountryDetailScreenComposableTest {
         screenState = screenState.copy(
             notesSaveState = NotesSaveState.Saved(submitted[1].submissionId),
         )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `identical consecutive failures release the guard without a rendered saving state`() {
+        showScreenState(CountryDetailState(country = visitedCountry, isLoading = false))
+        openNotesDialog()
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Retry after identical failures")
+
+        val failure = UiText.StringResource(R.string.error_save_notes)
+
+        // First attempt fails.
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val first = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().single()
+        screenState = screenState.copy(
+            notesSaveState = NotesSaveState.Failed(first.submissionId, failure),
+        )
+        composeTestRule.waitForIdle()
+
+        // The retry fails with the same message, and Saving is never rendered in between.
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val second = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>().last()
+        assertTrue(first.submissionId != second.submissionId)
+        screenState = screenState.copy(
+            notesSaveState = NotesSaveState.Failed(second.submissionId, failure),
+        )
+        composeTestRule.waitForIdle()
+
+        // The second failure must release the guard even though the outcome text is identical.
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        val submitted = actions.filterIsInstance<CountryDetailAction.OnUpdateNotes>()
+        assertEquals(3, submitted.size)
+        val third = submitted.last()
+        assertTrue(third.submissionId != second.submissionId)
+
+        screenState = screenState.copy(notesSaveState = NotesSaveState.Saved(third.submissionId))
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
@@ -487,7 +532,10 @@ class CountryDetailScreenComposableTest {
         openNotesDialog()
         composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Discarded failed draft")
         screenState = screenState.copy(
-            notesSaveState = NotesSaveState.Failed(UiText.StringResource(R.string.error_save_notes)),
+            notesSaveState = NotesSaveState.Failed(
+                "submission-1",
+                UiText.StringResource(R.string.error_save_notes),
+            ),
         )
         composeTestRule.waitForIdle()
 

@@ -136,20 +136,40 @@ fun CountryDetailScreen(
         }
     }
 
-    // Close the notes editor only for the acknowledgement of its current submission.
-    // The token is generated per save and survives recreation, so a reused or stale id
-    // can never dismiss a newer editor session.
+    // Complete only the request that produced the current terminal outcome. Every
+    // terminal state carries its submission token, so consecutive identical failures
+    // still restart this effect even when composition never observed Saving: the
+    // in-flight guard is released without depending on an intermediate render.
     LaunchedEffect(state.notesSaveState) {
         when (val saveState = state.notesSaveState) {
             is NotesSaveState.Saved -> {
-                notesSubmissionInFlight = false
-                if (showNotesDialog && saveState.submissionId == pendingNotesSubmission) {
+                if (saveState.submissionId == pendingNotesSubmission) {
+                    notesSubmissionInFlight = false
                     pendingNotesSubmission = null
-                    showNotesDialog = false
-                    onAction(CountryDetailAction.OnClearNotesSaveState)
+                    if (showNotesDialog) {
+                        showNotesDialog = false
+                        onAction(CountryDetailAction.OnClearNotesSaveState)
+                    }
                 }
             }
-            is NotesSaveState.Failed -> notesSubmissionInFlight = false
+            is NotesSaveState.Failed -> {
+                if (saveState.submissionId == pendingNotesSubmission) {
+                    notesSubmissionInFlight = false
+                    pendingNotesSubmission = null
+                }
+            }
+            is NotesSaveState.Cancelled -> {
+                if (saveState.submissionId == pendingNotesSubmission) {
+                    notesSubmissionInFlight = false
+                    pendingNotesSubmission = null
+                }
+            }
+            is NotesSaveState.Rejected -> {
+                if (saveState.submissionId == pendingNotesSubmission) {
+                    notesSubmissionInFlight = false
+                    pendingNotesSubmission = null
+                }
+            }
             NotesSaveState.Idle -> notesSubmissionInFlight = false
             NotesSaveState.Saving -> Unit
         }
