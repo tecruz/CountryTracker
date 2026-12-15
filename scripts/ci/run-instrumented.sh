@@ -246,6 +246,43 @@ stall_field() {
   fi
 }
 
+# Normalize a remote /data/anr listing and return the newest basename, or an
+# empty string when the listing is empty or contains an unsafe name.
+newest_anr_basename() {
+  local listing=${1//$'\r'/}
+  local newest=${listing%%$'\n'*}
+  if [[ $newest =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "$newest"
+  fi
+}
+
+# Copy one ANR trace through run-as or su. The trace is published only when the
+# read succeeded and produced content; stderr and partial output never become
+# the trace.
+copy_anr_trace() {
+  local privilege=$1 newest=$2 dump_dir=$3
+  local destination="$dump_dir/anr-$newest"
+  local partial="$destination.tmp"
+  local stderr_file="$dump_dir/anr-read.stderr"
+  if [[ $privilege == su ]]; then
+    if ! timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+      adb shell su 0 cat "/data/anr/$newest" > "$partial" 2>> "$stderr_file"; then
+      rm -f "$partial"
+      return 1
+    fi
+  elif ! timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+    adb shell run-as com.tecruz.countrytracker cat "/data/anr/$newest" \
+    > "$partial" 2>> "$stderr_file"; then
+    rm -f "$partial"
+    return 1
+  fi
+  if [[ ! -s $partial ]]; then
+    rm -f "$partial"
+    return 1
+  fi
+  mv "$partial" "$destination"
+}
+
 take_stall_dump() {
   local attempt_number=$1
   local stalled_test=$2
@@ -323,12 +360,9 @@ take_stall_dump() {
     local newest="" trace_copied=false
     newest=$(timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
       adb shell run-as com.tecruz.countrytracker ls -t /data/anr 2> /dev/null || true)
-    newest=${newest//$'\r'/}
-    newest=${newest%%$'\n'*}
-    if [[ -n $newest && $newest != */* ]]; then
-      if timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-        adb shell run-as com.tecruz.countrytracker cat "/data/anr/$newest" \
-        > "$dump_dir/anr-$newest" 2>&1; then
+    newest=$(newest_anr_basename "$newest")
+    if [[ -n $newest ]]; then
+      if copy_anr_trace run-as "$newest" "$dump_dir"; then
         trace_copied=true
         note="$note; ANR trace copied via run-as ($newest)"
       else
@@ -339,47 +373,30 @@ take_stall_dump() {
     fi
     cancelled && return 0
 
-    # adb root restarts adbd. Only fall back to it after a stall already exists,
-    # and only on a debuggable image, accepting that the instrumentation is
-    # already stalled.
+    # Never restart adbd from the monitor: adb root would kill the stalled
+    # Gradle run and replace the real failure with an adb transport error. On a
+    # debuggable image su can read /data/anr without touching the daemon.
     if [[ $trace_copied != true ]]; then
       local debuggable=""
       raw=$(timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
         adb shell getprop ro.debuggable 2> /dev/null || true)
       read -r debuggable _ <<< "${raw//$'\r'/}" || true
       if [[ $debuggable == 1 ]]; then
-        local root_status=0
-        timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-          adb root > "$dump_dir/adb-root.txt" 2>&1 || root_status=$?
-        if ((root_status == 0)); then
-          timeout --foreground --signal=TERM --kill-after=2s 20s \
-            adb wait-for-device >> "$dump_dir/adb-root.txt" 2>&1 \
-            || note="$note; wait-for-device failed"
-        else
-          note="$note; adb root failed (exit $root_status)"
-        fi
-        cancelled && return 0
-        if timeout --foreground --signal=TERM --kill-after=2s 20s \
-          adb pull /data/anr "$dump_dir/anr" > "$dump_dir/pull-anr.txt" 2>&1; then
-          note="$note; /data/anr pulled"
-        else
-          newest=$(timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-            adb shell 'ls -t /data/anr 2>/dev/null | head -n 1' 2> /dev/null || true)
-          newest=${newest//$'\r'/}
-          newest=${newest%%$'\n'*}
-          if [[ -n $newest && $newest != */* ]]; then
-            if timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-              adb shell cat "/data/anr/$newest" > "$dump_dir/anr-$newest" 2>&1; then
-              note="$note; newest ANR file copied ($newest)"
-            else
-              note="$note; ANR file copy failed"
-            fi
+        newest=$(timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+          adb shell su 0 ls -t /data/anr 2> /dev/null || true)
+        newest=$(newest_anr_basename "$newest")
+        if [[ -n $newest ]]; then
+          if copy_anr_trace su "$newest" "$dump_dir"; then
+            trace_copied=true
+            note="$note; ANR trace copied via su ($newest)"
           else
-            note="$note; /data/anr unavailable"
+            note="$note; su ANR copy failed"
           fi
+        else
+          note="$note; su /data/anr unavailable"
         fi
       else
-        note="$note; ro.debuggable=${debuggable:-unknown}, ANR pull skipped"
+        note="$note; ro.debuggable=${debuggable:-unknown}, su ANR retrieval skipped"
       fi
     fi
     cancelled && return 0
@@ -480,7 +497,7 @@ start_stall_monitor() {
     STALL_SECONDS="$STALL_SECONDS" \
     STALL_POLL_SECONDS="$STALL_POLL_SECONDS" \
     STALL_ADB_TIMEOUT="$STALL_ADB_TIMEOUT" \
-    setsid bash -c "$(declare -f analyze_marker_stream stall_monitor_loop take_stall_dump write_stall_status); stall_monitor_loop \"\$1\" \"\$2\"" \
+    setsid bash -c "$(declare -f analyze_marker_stream newest_anr_basename copy_anr_trace stall_monitor_loop take_stall_dump write_stall_status); stall_monitor_loop \"\$1\" \"\$2\"" \
     _ "$logcat_stream" "$attempt_number" > "$monitor_log" 2>&1 &
   stall_monitor_pid=$!
   # Kept outside the temp cleanup so a completed run can be audited for

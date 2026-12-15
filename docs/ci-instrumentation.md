@@ -178,11 +178,14 @@ has no matching completion, it attempts one best-effort thread dump per attempt:
    `adb shell kill -3 <pid>` is only a fallback, because adbd normally drops to
    the shell UID, which cannot signal the app process.
 3. Retrieve the trace without restarting adbd: `run-as ... ls -t /data/anr`
-   followed by `run-as ... cat` of the newest trace file. Only if that fails and
-   `getprop ro.debuggable` is `1` does it fall back to `adb root`, a bounded
-   `adb wait-for-device`, then `adb pull /data/anr` (with the newest-file `cat`
-   fallback). Root restarts adbd, so it is used only after a stall already
-   exists, accepting that the instrumentation is already stalled.
+   followed by `run-as ... cat` of the newest trace file. Only if that fails,
+   `getprop ro.debuggable` is `1` and the image provides `su` does it try
+   `su 0 ls -t /data/anr` and `su 0 cat` of the newest file. The filename must
+   be a plain basename before it is passed to the remote shell. A denied or
+   missing `su` leaves the trace unavailable; the monitor never runs
+   `adb root`, `adb wait-for-device` or `adb pull /data/anr`, because
+   restarting adbd kills the stalled run and replaces the real failure with an
+   adb transport error.
 4. Bounded `dumpsys activity activities` and `dumpsys window` focus lines,
    collected independently of whether SIGQUIT succeeded.
 
@@ -287,7 +290,7 @@ without opening it, so a blocking result path cannot consume the job budget.
 | API 24 runs `49376052439` and `49442980765` | Readiness succeeded; evidence supports a pre-test streamed APK installation stall, with PackageManager shell errors following watchdog termination |
 | API 37 runs `49423509132` and `49376052439` | Job-level cancellation during the device phase without sufficient runtime diagnostics to identify the cause |
 | API 37 run `49525243916` | `WorldMapColoringTest.worldMap_inLandscapeOrientation_isDisplayed` started at 11:13:36; the activity was recreated for landscape at 11:13:38 and then nothing happened for 17 minutes (idle app, only GC) until the 20-minute watchdog killed Gradle. The test thread was blocked in something unbounded, probably `composeTestRule.waitForIdle()` or `composeTestRule.activity` after the rotation, but no thread dump existed. The HeroCard animation fix was present in this run, so the animation hypothesis does not explain the API 37 hang |
-| API 37 run `49545753400` (head `ed9b3e3`) | Same test stalled again; the stall dump (SIGQUIT via `run-as`, `/data/anr` pulled) captured the stacks. The **instrumentation thread** was blocked in `WorldMapColoringTest.worldMap_inLandscapeOrientation_isDisplayed` line 59 (`composeTestRule.waitUntil`) -> `fetchSemanticsNodes` -> `AndroidComposeUiTestEnvironment.waitForIdle` -> `Espresso.onIdle` (waiting on a FutureTask). The **main thread** was `Runnable` and had used about 280 s of CPU spinning in Espresso `loopMainThreadUntilIdle` -> `ComposeIdlingResource.isIdleNow` -> `checkLayoutBusy`: Compose never reports idle, so the timeout of `waitUntil` is never reached because the wait is inside `waitForIdle` |
+| API 37 run `49545753400` (head `ed9b3e3`) | Same test stalled again; the stall dump (SIGQUIT via `run-as`) captured the stacks. The **instrumentation thread** was blocked in `WorldMapColoringTest.worldMap_inLandscapeOrientation_isDisplayed` line 59 (`composeTestRule.waitUntil`) -> `fetchSemanticsNodes` -> `AndroidComposeUiTestEnvironment.waitForIdle` -> `Espresso.onIdle` (waiting on a FutureTask). The **main thread** was `Runnable` and had used about 280 s of CPU spinning in Espresso `loopMainThreadUntilIdle` -> `ComposeIdlingResource.isIdleNow` -> `checkLayoutBusy`, iterating the Compose roots at that sample. A single sample does not prove which idle check was busy, and the `waitUntil` timeout cannot fire because the wait happens inside `waitForIdle` |
 | PR #163 | Reported system crash after 136 of 192 tests; distinct from boot and pre-test installation failures |
 | API 37 job `152198239506` | Successful comparison with approximately four minutes of connected execution |
 
@@ -317,24 +320,38 @@ Observations and hypotheses are deliberately separated:
 - **Unresolved:** the installer timeout may not interrupt every blocked
   transport or cleanup path.
 - **Candidates for API 37:** snapshot restoration, graphics emulation,
-  Compose/Espresso idling, dialogs and IME behavior. Run `49525243916` narrows
-  the hang to the post-rotation path of a Compose test (landscape recreation
-  followed by no progress), which is consistent with a blocked
-  `waitForIdle()`/activity access but is not yet proven; the stall dump
-  taken in run `49545753400` confirms it: the main thread spins in
-  `ComposeIdlingResource.checkLayoutBusy` (a compose root keeps a pending
-  measure/layout that is never consumed, plausibly because no frame is produced
-  for the recreated window on the headless SwiftShader emulator), so
-  `composeTestRule.waitForIdle()`/`waitUntil` never return. Only
-  `WorldMapColoringTest` performs a real rotation (the other orientation tests
-  set configuration in composition) and it is the stalled test in both captured
-  hangs. No safe test-side fix is proven, so the test is left unchanged and
-  enabled; avoiding any Compose call between the rotation request and a
-  non-Compose wait for the recreated activity is a candidate for a follow-up.
-- **Known wart:** the dump falls back to `adb root`, which restarts adbd and
-  kills the stalled Gradle run early (exit 1, reported as an adb transport
-  failure instead of a runtime/test hang). `failure.txt` still names the
-  stalled test and the dump, and retry stays vetoed.
+  Compose/Espresso idling, dialogs and IME behavior.
+- **Observation (API 37):** the stall dump in run `49545753400` shows the
+  instrumentation thread waiting in `waitForNextChoreographerFrame` through
+  `Espresso.onIdle`, while the main thread spins in Espresso ->
+  `ComposeIdlingResource.isIdleNow`. The recreated `MainActivity` window was
+  RESUMED, visible and focused, and had completed its post-relaunch draw.
+- **Root cause (high confidence, callback loss inferred):** Compose UI Test
+  1.13.0's `waitForNextChoreographerFrame` captures one root view and posts a
+  frame callback on it. `WorldMapColoringTest` requested rotation and then
+  synchronized with Compose while the activity was being recreated; when the
+  callback was queued on the detached portrait view it could never complete,
+  and the outer frame loop kept synchronizing with Espresso. Upstream AndroidX
+  changed precisely this code and the fix is present in 1.14.0-alpha02. The
+  captured stack and the activity timing support this explanation; the exact
+  interleaving is inferred because the dump cannot show the captured view.
+- **App not at fault:** the map canvas, splash screen, insets/IME, pager and
+  adaptive layout paths show no repeated invalidation, and the recreated window
+  drew normally. No production change is warranted.
+- **Fix:** a lifecycle-aware rotation barrier in the test. It requests the
+  orientation through `ActivityScenario`, observes the replacement
+  `MainActivity` RESUMED in landscape through
+  `ActivityLifecycleMonitorRegistry`, waits (bounded, 15 seconds) for the
+  decor view's first layout/pre-draw, and only then resumes Compose queries.
+  The original requested orientation is restored through the same barrier,
+  scoped to the rotation test instead of an asynchronous `@After` reset.
+- **Historical note (removed known wart):** the dump used to fall back to
+  `adb root`, which restarts adbd and killed the stalled Gradle run early
+  (exit 1, reported as an adb transport failure instead of a runtime/test
+  hang). That fallback destroyed the evidence it was meant to collect. On
+  debuggable images `su 0` reads `/data/anr` without restarting the daemon, and
+  a denied `su` simply leaves the trace unavailable while the activity and
+  window dumps are still collected.
 
 To distinguish failure classes from artifacts: boot/readiness failures show
 failed adb, boot-completion or package-manager probes before Gradle; installer
@@ -365,8 +382,11 @@ and interruption cleanup. Stall-monitor fixtures cover an unmatched `started:`
 line triggering exactly one `pidof`/`run-as kill -3`/`run-as` ANR read, no dump
 when the last test line is `finished:` or when `TestRunner:` lines keep
 arriving, suite-level `run started:` plus failed-and-finished tests not hiding a
-later unmatched start, `dumpsys` still collected when SIGQUIT is denied, the
-`adb root`/pull fallback only after `run-as` trace retrieval fails, a failed
+later unmatched start, `dumpsys` still collected when SIGQUIT is denied,
+`su 0` trace retrieval only after `run-as` retrieval fails on a debuggable
+image, `su` denial recorded while activity/window dumps are retained, no `su`
+attempt on a non-debuggable image, no remote read of an unsafe ANR filename,
+no `adb root`/`wait-for-device`/`pull /data/anr` in any stall scenario, a failed
 dump that preserves the watchdog exit status, no surviving dump descendants
 after the monitor's process group is stopped, monitor cleanup on success,
 failure, watchdog and interruption, and a monitor-log allocation failure that
