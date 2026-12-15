@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -38,12 +39,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.CountryItemNeutralEnd
-import com.tecruz.countrytracker.core.designsystem.CountryItemVisitedEnd
-import com.tecruz.countrytracker.core.designsystem.CountryItemVisitedStart
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.OnSurfaceVariant
-import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
+import com.tecruz.countrytracker.core.designsystem.countryItemNeutralStops
+import com.tecruz.countrytracker.core.designsystem.countryItemVisitedCheck
+import com.tecruz.countrytracker.core.designsystem.countryItemVisitedStops
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.core.presentation.currentLocale
@@ -65,11 +63,14 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
     val openLabel = stringResource(R.string.content_desc_open_country, displayName)
     val rowDescription = "$displayName, $regionLabel, $visitStatus"
 
+    val colors = MaterialTheme.colorScheme
     val backgroundColor = if (country.visited) {
-        Brush.linearGradient(colors = listOf(CountryItemVisitedStart, CountryItemVisitedEnd))
+        Brush.linearGradient(colors = colors.countryItemVisitedStops)
     } else {
-        Brush.linearGradient(colors = listOf(Color.White, CountryItemNeutralEnd))
+        Brush.linearGradient(colors = colors.countryItemNeutralStops)
     }
+    val flagBacking = if (country.visited) colors.primaryContainer else colors.surfaceVariant
+    val checkColor = colors.countryItemVisitedCheck
 
     Card(
         modifier = modifier
@@ -90,7 +91,7 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
             defaultElevation = if (country.visited) 4.dp else 2.dp,
             pressedElevation = 6.dp,
         ),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -113,7 +114,7 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
                             modifier = Modifier.weight(1f),
                         )
                         if (country.visited) {
-                            VisitedIndicator()
+                            VisitedIndicator(tint = checkColor)
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -121,14 +122,14 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
                         text = displayName,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = OnSurface,
+                        color = colors.onSurface,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = regionLabel,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = OnSurfaceVariant,
+                        color = colors.onSurfaceVariant,
                     )
                 }
             } else {
@@ -140,11 +141,7 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
                         modifier = Modifier
                             .size(56.dp)
                             .background(
-                                color = if (country.visited) {
-                                    PrimaryGreen.copy(alpha = 0.1f)
-                                } else {
-                                    Color.Gray.copy(alpha = 0.05f)
-                                },
+                                color = flagBacking,
                                 shape = RoundedCornerShape(14.dp),
                             ),
                         contentAlignment = Alignment.Center,
@@ -159,19 +156,19 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
                             text = displayName,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = OnSurface,
+                            color = colors.onSurface,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = regionLabel,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = OnSurfaceVariant,
+                            color = colors.onSurfaceVariant,
                         )
                     }
 
                     if (country.visited) {
-                        VisitedIndicator()
+                        VisitedIndicator(tint = checkColor)
                     }
                 }
             }
@@ -180,11 +177,11 @@ fun CountryListItem(country: CountryListItem, onClick: () -> Unit, modifier: Mod
 }
 
 @Composable
-private fun VisitedIndicator() {
+private fun VisitedIndicator(tint: Color) {
     Icon(
         imageVector = Icons.Default.Check,
         contentDescription = null,
-        tint = PrimaryGreen,
+        tint = tint,
         modifier = Modifier
             .size(28.dp)
             .testTag("country_visited_indicator"),

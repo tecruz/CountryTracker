@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -30,6 +32,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -320,6 +323,62 @@ class CountryListAccessibilityTest {
     }
 
     @Test
+    fun `search accepts and clears a query in the dark theme`() {
+        val query = mutableStateOf("")
+        composeTestRule.setContent {
+            CountryTrackerTheme(darkTheme = true, dynamicColor = false) {
+                SearchBar(query = query.value, onQueryChange = { query.value = it })
+            }
+        }
+
+        composeTestRule.onNodeWithContentDescription("Search countries").performTextInput("Japan")
+        assertEquals("Japan", query.value)
+
+        composeTestRule.onNodeWithContentDescription("Clear search").performClick()
+        assertEquals("", query.value)
+    }
+
+    @Test
+    fun `selected and unselected chips keep their state in the dark theme`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme(darkTheme = true, dynamicColor = false) {
+                FilterChips(
+                    allRegions = listOf(Region.EUROPE, Region.ASIA),
+                    selectedRegion = Region.EUROPE,
+                    showOnlyVisited = true,
+                    onToggleVisited = {},
+                    onRegionSelect = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Visited only").assertIsSelected()
+        composeTestRule.onNodeWithText("Europe").assertIsSelected()
+        composeTestRule.onNodeWithText("Asia").assertIsNotSelected()
+    }
+
+    @Test
+    fun `visited and unvisited cards expose distinct descriptions in the dark theme`() {
+        composeTestRule.setContent {
+            CountryTrackerTheme(darkTheme = true, dynamicColor = false) {
+                Column {
+                    CountryListItem(
+                        country = CountryListItem("FR", "France", "Europe", true, "\uD83C\uDDEB\uD83C\uDDF7"),
+                        onClick = {},
+                    )
+                    CountryListItem(
+                        country = CountryListItem("JP", "Japan", "Asia", false, "\uD83C\uDDEF\uD83C\uDDF5"),
+                        onClick = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithContentDescription("France, Europe, Visited").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Japan, Asia, Not visited").assertIsDisplayed()
+    }
+
+    @Test
     fun `stacked visited country exposes one localized accessibility action`() {
         var clicks = 0
         val density = composeTestRule.showCountryCard(
@@ -345,6 +404,40 @@ class CountryListAccessibilityTest {
         val indicator = composeTestRule.onNodeWithTag(VISITED_INDICATOR_TAG, useUnmergedTree = true)
         indicator.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
         indicator.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+    }
+
+    @Test
+    fun `country navigation stays functional in the dark theme`() {
+        var clickedCode: String? = null
+        val country = CountryListItem("JP", "Japan", "Asia", false, "\uD83C\uDDEF\uD83C\uDDF5")
+        val compactWindow = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(
+            widthDp = 375f,
+            heightDp = 667f,
+        )
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalWindowSizeClass provides compactWindow) {
+                CountryTrackerTheme(darkTheme = true, dynamicColor = false) {
+                    CountryListScreen(
+                        state = CountryListState(
+                            isLoading = false,
+                            countries = listOf(country),
+                            allCountries = listOf(country),
+                            totalCount = 1,
+                            countriesStatus = DataReadStatus.Ready,
+                            statisticsStatus = DataReadStatus.Ready,
+                            visitedCodesStatus = DataReadStatus.Ready,
+                            regionsStatus = DataReadStatus.Ready,
+                        ),
+                        onAction = { action ->
+                            if (action is CountryListAction.OnCountryClick) clickedCode = action.code
+                        },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_item_JP").performClick()
+        assertEquals("JP", clickedCode)
     }
 }
 

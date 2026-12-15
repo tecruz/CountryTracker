@@ -35,18 +35,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.OnSurfaceVariant
-import com.tecruz.countrytracker.core.designsystem.StarYellow
+import com.tecruz.countrytracker.core.designsystem.ratingOnSurface
+import com.tecruz.countrytracker.core.designsystem.ratingOutlineOnSurface
 import com.tecruz.countrytracker.core.domain.model.Country
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RatingCard(rating: Int, onRatingChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val filledStar = colors.ratingOnSurface
+    val outlinedStar = colors.ratingOutlineOnSurface
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
     ) {
         Column(
             modifier = Modifier
@@ -57,7 +59,7 @@ fun RatingCard(rating: Int, onRatingChange: (Int) -> Unit, modifier: Modifier = 
                 text = stringResource(R.string.your_rating),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = OnSurface,
+                color = colors.onSurface,
             )
             Text(
                 text = if (rating == 0) {
@@ -66,7 +68,7 @@ fun RatingCard(rating: Int, onRatingChange: (Int) -> Unit, modifier: Modifier = 
                     stringResource(R.string.rating_current, rating, Country.MAX_RATING)
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(12.dp))
             FlowRow(
@@ -92,7 +94,7 @@ fun RatingCard(rating: Int, onRatingChange: (Int) -> Unit, modifier: Modifier = 
                         Icon(
                             imageVector = if (i <= rating) Icons.Default.Star else Icons.Default.StarBorder,
                             contentDescription = null,
-                            tint = if (i <= rating) StarYellow else OnSurfaceVariant,
+                            tint = if (i <= rating) filledStar else outlinedStar,
                             modifier = Modifier
                                 .size(32.dp)
                                 .background(Color.Transparent),

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -18,11 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.OnPrimaryContainer
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.Outline
-import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
-import com.tecruz.countrytracker.core.designsystem.PrimaryLight
+import com.tecruz.countrytracker.core.designsystem.actionOnPrimaryContainer
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.label
 
@@ -37,6 +34,7 @@ fun FilterChips(
     onRegionSelect: (Region) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
     LazyRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -45,8 +43,8 @@ fun FilterChips(
             RegionFilterChip(
                 label = stringResource(R.string.filter_visited_only),
                 selected = showOnlyVisited,
-                selectedContainer = PrimaryGreen,
-                selectedContent = Color.White,
+                selectedContainer = colors.primary,
+                selectedContent = colors.onPrimary,
                 onClick = onToggleVisited,
             )
         }
@@ -55,8 +53,8 @@ fun FilterChips(
             RegionFilterChip(
                 label = Region.ALL.label(),
                 selected = selectedRegion == Region.ALL,
-                selectedContainer = PrimaryLight,
-                selectedContent = OnPrimaryContainer,
+                selectedContainer = colors.primaryContainer,
+                selectedContent = colors.actionOnPrimaryContainer,
                 onClick = { onRegionSelect(Region.ALL) },
             )
         }
@@ -65,8 +63,8 @@ fun FilterChips(
             RegionFilterChip(
                 label = region.label(),
                 selected = selectedRegion == region,
-                selectedContainer = PrimaryLight,
-                selectedContent = OnPrimaryContainer,
+                selectedContainer = colors.primaryContainer,
+                selectedContent = colors.actionOnPrimaryContainer,
                 onClick = { onRegionSelect(region) },
             )
         }
@@ -81,6 +79,7 @@ private fun RegionFilterChip(
     selectedContent: Color,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -106,16 +105,16 @@ private fun RegionFilterChip(
             selectedContainerColor = selectedContainer,
             selectedLabelColor = selectedContent,
             selectedLeadingIconColor = selectedContent,
-            // Unselected chips keep a light container in both themes, so
-            // their content must not inherit the dark-theme foreground.
-            containerColor = Color.White,
-            labelColor = OnSurface,
-            iconColor = OnSurface,
+            containerColor = colors.surface,
+            labelColor = colors.onSurface,
+            iconColor = colors.onSurface,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = if (selected) Color.Transparent else Outline.copy(alpha = 0.5f),
+            // An opaque outline keeps the component boundary above 3:1;
+            // the previous 50% alpha dropped it below that.
+            borderColor = colors.outline,
             selectedBorderColor = Color.Transparent,
         ),
     )

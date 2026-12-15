@@ -202,7 +202,9 @@ fun WorldMapCanvas(
                                 var x = -size.height
                                 while (x < size.width) {
                                     drawLine(
-                                        color = MapVisitedBorder.copy(alpha = 0.45f),
+                                        // Opaque: the previous 45% alpha hatch
+                                        // composited to less than 2:1 on the fill.
+                                        color = MapVisitedBorder,
                                         start = Offset(x, 0f),
                                         end = Offset(x + size.height, size.height),
                                         strokeWidth = 1.2f,

@@ -28,9 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.OnSurfaceVariant
-import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
+import com.tecruz.countrytracker.core.designsystem.actionOnBackground
+import com.tecruz.countrytracker.core.designsystem.graphicOnBackground
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.label
 import com.tecruz.countrytracker.core.presentation.localizedCountryName
@@ -48,12 +47,13 @@ fun MapCountryList(
     modifier: Modifier = Modifier,
     mappedCountryCodes: Set<String>? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.map_country_list_title),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = OnSurface,
+            color = colors.onBackground,
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .semantics { heading() },
@@ -94,19 +94,19 @@ fun MapCountryList(
                         Text(
                             text = displayName,
                             fontWeight = FontWeight.SemiBold,
-                            color = OnSurface,
+                            color = colors.onBackground,
                         )
                         Text(
                             text = regionLabel,
                             style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant,
+                            color = colors.onSurfaceVariant,
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (visited) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = PrimaryGreen,
+                                    tint = colors.graphicOnBackground,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -114,14 +114,14 @@ fun MapCountryList(
                             Text(
                                 text = visitStatus,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (visited) PrimaryGreen else OnSurfaceVariant,
+                                color = if (visited) colors.actionOnBackground else colors.onSurfaceVariant,
                             )
                         }
                         if (unmapped) {
                             Text(
                                 text = stringResource(R.string.map_unmapped_country),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = OnSurfaceVariant,
+                                color = colors.onSurfaceVariant,
                             )
                         }
                     }

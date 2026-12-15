@@ -14,11 +14,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -26,16 +26,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.OnSurfaceVariant
-import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
+import com.tecruz.countrytracker.core.designsystem.graphicOnSurface
 
 @Composable
 fun NotesCard(notes: String, onEditNotes: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
     ) {
         Column(
             modifier = Modifier
@@ -51,14 +50,14 @@ fun NotesCard(notes: String, onEditNotes: () -> Unit, modifier: Modifier = Modif
                     text = stringResource(R.string.notes_title),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = OnSurface,
+                    color = colors.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
                 IconButton(onClick = onEditNotes) {
                     Icon(
                         Icons.Default.Edit,
                         contentDescription = stringResource(R.string.content_desc_edit_notes),
-                        tint = PrimaryGreen,
+                        tint = colors.graphicOnSurface,
                     )
                 }
             }
@@ -69,14 +68,14 @@ fun NotesCard(notes: String, onEditNotes: () -> Unit, modifier: Modifier = Modif
                 Text(
                     text = notes,
                     fontSize = 14.sp,
-                    color = OnSurface,
+                    color = colors.onSurface,
                     lineHeight = 20.sp,
                 )
             } else {
                 Text(
                     text = stringResource(R.string.no_notes_placeholder),
                     fontSize = 14.sp,
-                    color = OnSurfaceVariant,
+                    color = colors.onSurfaceVariant,
                     lineHeight = 20.sp,
                 )
             }

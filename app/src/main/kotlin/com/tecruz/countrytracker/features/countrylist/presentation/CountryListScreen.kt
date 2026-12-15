@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,6 +68,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -101,14 +103,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.Background
 import com.tecruz.countrytracker.core.designsystem.LandColor
 import com.tecruz.countrytracker.core.designsystem.MapVisitedLight
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.OnSurfaceVariant
 import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
 import com.tecruz.countrytracker.core.designsystem.TopBarGradientEnd
 import com.tecruz.countrytracker.core.designsystem.TopBarGradientStart
+import com.tecruz.countrytracker.core.designsystem.actionOnBackground
+import com.tecruz.countrytracker.core.designsystem.actionOnSurface
+import com.tecruz.countrytracker.core.designsystem.errorOnErrorContainer
+import com.tecruz.countrytracker.core.designsystem.graphicOnBackground
+import com.tecruz.countrytracker.core.designsystem.graphicOnSurface
 import com.tecruz.countrytracker.core.designsystem.preview.DevicePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.DeviceThemePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.ExcludeFromGeneratedCoverageReport
@@ -284,10 +288,15 @@ fun CountryListScreen(
         snackbarHost = {
             if (snackbarHostState != null) {
                 SnackbarHost(hostState = snackbarHostState) { data ->
+                    val colors = MaterialTheme.colorScheme
                     Snackbar(
                         snackbarData = data,
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        containerColor = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                        // The default action colour targets the standard inverse
+                        // snackbar, not this error container.
+                        actionColor = colors.errorOnErrorContainer,
+                        actionContentColor = colors.errorOnErrorContainer,
                     )
                 }
             }
@@ -298,18 +307,33 @@ fun CountryListScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .background(Background),
+                .background(MaterialTheme.colorScheme.background),
         ) {
             // Tab Row with enhanced styling using M3 Expressive PrimaryTabRow
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(0.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             ) {
                 PrimaryTabRow(
                     selectedTabIndex = pagerState.currentPage,
-                    containerColor = Color.White,
-                    contentColor = PrimaryGreen,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.actionOnSurface,
+                    indicator = {
+                        TabRowDefaults.PrimaryIndicator(
+                            // Keep PrimaryTabRow's default sizing: match the
+                            // selected tab's content width.
+                            modifier = Modifier.tabIndicatorOffset(
+                                selectedTabIndex = pagerState.currentPage,
+                                matchContentSize = true,
+                            ),
+                            width = Dp.Unspecified,
+                            // Explicit so the rendered indicator is the role
+                            // the contrast tests actually check.
+                            color = MaterialTheme.colorScheme.graphicOnSurface,
+                        )
+                    },
                 ) {
                     tabItems.forEachIndexed { index, tabItem ->
                         Tab(
@@ -342,8 +366,8 @@ fun CountryListScreen(
                                     modifier = Modifier.size(24.dp),
                                 )
                             },
-                            selectedContentColor = PrimaryGreen,
-                            unselectedContentColor = OnSurfaceVariant,
+                            selectedContentColor = MaterialTheme.colorScheme.actionOnSurface,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -408,7 +432,7 @@ private fun MapTab(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Background)
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(scrollState),
     ) {
         Spacer(modifier = Modifier.height(12.dp))
@@ -421,7 +445,7 @@ private fun MapTab(
                 .padding(horizontal = horizontalPadding),
             shape = RoundedCornerShape(20.dp),
             elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             when {
                 state.visitedCodesStatus == DataReadStatus.Unavailable -> {
@@ -429,6 +453,7 @@ private fun MapTab(
                         message = UiText.StringResource(R.string.error_load_visited),
                         onRetry = retry,
                         modifier = Modifier.fillMaxWidth(),
+                        containerColor = MaterialTheme.colorScheme.surface,
                     )
                 }
                 mapState.status == DataReadStatus.Unavailable -> {
@@ -436,6 +461,7 @@ private fun MapTab(
                         message = mapState.error ?: UiText.StringResource(R.string.error_load_map),
                         onRetry = retry,
                         modifier = Modifier.fillMaxWidth(),
+                        containerColor = MaterialTheme.colorScheme.surface,
                     )
                 }
                 mapIsReady -> {
@@ -455,7 +481,7 @@ private fun MapTab(
                             .height(200.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        LoadingIndicator(color = PrimaryGreen)
+                        LoadingIndicator(color = MaterialTheme.colorScheme.graphicOnSurface)
                     }
                 }
             }
@@ -484,7 +510,7 @@ private fun MapTab(
                 ) {
                     Text(
                         text = if (showCountryList) hideListLabel else showListLabel,
-                        color = OnSurface,
+                        color = MaterialTheme.colorScheme.actionOnBackground,
                     )
                     Icon(
                         imageVector = if (showCountryList) {
@@ -493,7 +519,7 @@ private fun MapTab(
                             Icons.Default.KeyboardArrowDown
                         },
                         contentDescription = null,
-                        tint = OnSurface,
+                        tint = MaterialTheme.colorScheme.actionOnBackground,
                     )
                 }
             }
@@ -553,7 +579,7 @@ private fun MapTab(
                         .padding(vertical = 24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    LoadingIndicator(color = PrimaryGreen)
+                    LoadingIndicator(color = MaterialTheme.colorScheme.graphicOnBackground)
                 }
             }
             else -> {
@@ -572,13 +598,13 @@ private fun MapTab(
                 .padding(horizontal = horizontalPadding),
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(
-                containerColor = Color.White.copy(alpha = 0.6f),
+                containerColor = MaterialTheme.colorScheme.surface,
             ),
         ) {
             Text(
                 text = stringResource(R.string.map_hint),
                 style = MaterialTheme.typography.bodyMedium,
-                color = OnSurface,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
@@ -596,10 +622,17 @@ private fun LegendItem(color: Color, label: String) {
         Box(
             modifier = Modifier
                 .size(12.dp)
-                .background(color = color, shape = CircleShape),
+                .background(color = color, shape = CircleShape)
+                // The visited and land swatches are close to the screen
+                // background, so the boundary carries the shape instead.
+                .border(width = 1.dp, color = MaterialTheme.colorScheme.outline, shape = CircleShape),
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = OnSurface)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
     }
 }
 
@@ -664,7 +697,7 @@ private fun ListTab(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Background),
+            .background(MaterialTheme.colorScheme.background),
     ) {
         // Short landscape viewports, or a large font scale, can let the fixed
         // controls consume all available result space, so in those cases they
@@ -985,7 +1018,7 @@ private fun AnimatedCountryEntry(
 @Composable
 private fun LoadingResults(modifier: Modifier = Modifier) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        LoadingIndicator(color = PrimaryGreen)
+        LoadingIndicator(color = MaterialTheme.colorScheme.graphicOnBackground)
     }
 }
 
@@ -995,7 +1028,7 @@ private fun EmptyResults(modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.no_countries_found),
             style = MaterialTheme.typography.bodyLarge,
-            color = OnSurfaceVariant,
+            color = MaterialTheme.colorScheme.onBackground,
         )
     }
 }

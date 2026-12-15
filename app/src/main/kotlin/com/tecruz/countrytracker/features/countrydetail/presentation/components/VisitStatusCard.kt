@@ -21,6 +21,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,10 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.PrimaryContainer
-import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
-import com.tecruz.countrytracker.core.designsystem.VisitStatusGradientEnd
+import com.tecruz.countrytracker.core.designsystem.visitStatusGradientStops
+import com.tecruz.countrytracker.core.designsystem.visitStatusIconOnGradient
+import com.tecruz.countrytracker.core.designsystem.visitStatusOnGradient
 import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.core.presentation.currentLocale
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
@@ -55,6 +55,9 @@ fun VisitStatusCard(
     val formattedDate = remember(country.visitedDate, locale) {
         country.visitedDate?.let { CountryLocalization.formatDate(it, locale) }
     }
+    val colors = MaterialTheme.colorScheme
+    val contentColor = colors.visitStatusOnGradient
+    val iconColor = colors.visitStatusIconOnGradient
 
     Card(
         modifier = modifier,
@@ -65,9 +68,7 @@ fun VisitStatusCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(PrimaryContainer, VisitStatusGradientEnd),
-                    ),
+                    brush = Brush.linearGradient(colors = colors.visitStatusGradientStops),
                 )
                 .padding(16.dp),
         ) {
@@ -75,8 +76,8 @@ fun VisitStatusCard(
             Column {
                 if (stackActions) {
                     Column {
-                        VisitStatusHeading()
-                        MarkNotVisitedButton(onMarkAsUnvisited)
+                        VisitStatusHeading(contentColor = contentColor, iconColor = iconColor)
+                        MarkNotVisitedButton(onMarkAsUnvisited, contentColor)
                     }
                 } else {
                     Row(
@@ -84,8 +85,12 @@ fun VisitStatusCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VisitStatusHeading(modifier = Modifier.weight(1f))
-                        MarkNotVisitedButton(onMarkAsUnvisited)
+                        VisitStatusHeading(
+                            modifier = Modifier.weight(1f),
+                            contentColor = contentColor,
+                            iconColor = iconColor,
+                        )
+                        MarkNotVisitedButton(onMarkAsUnvisited, contentColor)
                     }
                 }
 
@@ -101,20 +106,20 @@ fun VisitStatusCard(
                             modifier = Modifier
                                 .size(20.dp)
                                 .clearAndSetSemantics {},
-                            tint = PrimaryGreen,
+                            tint = iconColor,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = formattedDate,
                             fontSize = 16.sp,
-                            color = OnSurface,
+                            color = contentColor,
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(onClick = onEditDate) {
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = stringResource(R.string.content_desc_edit_date),
-                                tint = PrimaryGreen,
+                                tint = iconColor,
                             )
                         }
                     }
@@ -125,12 +130,12 @@ fun VisitStatusCard(
 }
 
 @Composable
-private fun VisitStatusHeading(modifier: Modifier = Modifier) {
+private fun VisitStatusHeading(modifier: Modifier = Modifier, contentColor: Color, iconColor: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         Icon(
             imageVector = Icons.Default.CheckCircle,
             contentDescription = null,
-            tint = PrimaryGreen,
+            tint = iconColor,
             modifier = Modifier.size(20.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
@@ -138,20 +143,20 @@ private fun VisitStatusHeading(modifier: Modifier = Modifier) {
             text = stringResource(R.string.visited_status),
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = OnSurface,
+            color = contentColor,
         )
     }
 }
 
 @Composable
-private fun MarkNotVisitedButton(onMarkAsUnvisited: () -> Unit) {
+private fun MarkNotVisitedButton(onMarkAsUnvisited: () -> Unit, contentColor: Color) {
     TextButton(
         onClick = onMarkAsUnvisited,
         modifier = Modifier.heightIn(min = 48.dp),
     ) {
         Text(
             text = stringResource(R.string.mark_as_not_visited),
-            color = PrimaryGreen,
+            color = contentColor,
         )
     }
 }

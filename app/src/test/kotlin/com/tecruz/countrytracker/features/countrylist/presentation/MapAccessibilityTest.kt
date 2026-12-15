@@ -415,6 +415,81 @@ class MapAccessibilityTest {
             .assertWidthIsAtLeast(1.dp)
     }
 
+    @Test
+    fun `legend and accessible list toggle remain discoverable in the dark theme`() {
+        showMap(visitedCodes = setOf("FR"), darkTheme = true)
+
+        composeTestRule.onNodeWithText("Visited").assertExists()
+        composeTestRule.onNodeWithText("Not visited").assertExists()
+        composeTestRule.onNodeWithText("Show country list").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `visited and unvisited rows remain distinguishable in the dark theme`() {
+        showMap(
+            visitedCodes = setOf("FR"),
+            allCountries = listOf(unitedStates, france),
+            darkTheme = true,
+        )
+
+        composeTestRule.onNodeWithText("Show country list").performClick()
+
+        composeTestRule.onNodeWithTag("map_country_FR")
+            .assert(hasText("Visited", substring = true))
+        composeTestRule.onNodeWithTag("map_country_US")
+            .assert(hasText("Not visited", substring = true))
+    }
+
+    @Test
+    fun `both sources of visited state are honoured in the dark theme`() {
+        // France is visited on the model; the United States is only in the
+        // global visited-code set.
+        showMap(
+            visitedCodes = setOf("US"),
+            allCountries = listOf(unitedStates, france),
+            darkTheme = true,
+        )
+
+        composeTestRule.onNodeWithText("Show country list").performClick()
+
+        composeTestRule.onNodeWithTag("map_country_FR")
+            .assert(hasText("Visited", substring = true))
+        composeTestRule.onNodeWithTag("map_country_US")
+            .assert(hasText("Visited", substring = true))
+    }
+
+    @Test
+    fun `Portuguese labels remain available in the dark theme`() {
+        showMap(
+            visitedCodes = setOf("US"),
+            locale = Locale.forLanguageTag("pt-PT"),
+            darkTheme = true,
+        )
+
+        composeTestRule.onNodeWithContentDescription("Mapa-múndi com 1 país visitado")
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Mostrar lista de países")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `retry remains actionable in the dark theme`() {
+        var retried = false
+        showMap(
+            visitedCodes = setOf("FR"),
+            countriesStatus = DataReadStatus.Unavailable,
+            darkTheme = true,
+            onAction = { action ->
+                if (action is CountryListAction.OnRetry) retried = true
+            },
+        )
+
+        composeTestRule.onNodeWithText("Show country list").performClick()
+        composeTestRule.onNodeWithText("Retry").performScrollTo().performClick()
+        assertTrue(retried)
+    }
+
     private fun showMap(
         visitedCodes: Set<String>,
         countries: List<CountryListItem> = listOf(france),
@@ -427,11 +502,12 @@ class MapAccessibilityTest {
         countriesStatus: DataReadStatus = DataReadStatus.Ready,
         locale: Locale = Locale.ENGLISH,
         fontScale: Float = 1f,
+        darkTheme: Boolean = false,
         onAction: (CountryListAction) -> Unit = {},
     ) {
         composeTestRule.setContent {
             ProvideLocale(locale) {
-                CountryTrackerTheme {
+                CountryTrackerTheme(darkTheme = darkTheme) {
                     val density = LocalDensity.current
                     CompositionLocalProvider(
                         LocalWindowSizeClass provides compactWindow,
