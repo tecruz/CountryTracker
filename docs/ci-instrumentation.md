@@ -55,6 +55,12 @@ with `INSTRUMENTED_GRADLE_TIMEOUT`, `INSTRUMENTED_GRADLE_KILL_AFTER`,
 `INSTRUMENTED_XML_INSPECT_TIMEOUT`, `INSTRUMENTED_VERIFY_TIMEOUT`,
 `INSTRUMENTED_STALL_SECONDS` and `INSTRUMENTED_STALL_POLL_SECONDS`.
 
+Known limitation: cancelling the wrapper while Gradle is still running does not
+interrupt the Gradle watchdog. The watchdog runs synchronously, so a SIGTERM to
+the wrapper waits for it (up to the remaining shared deadline) before the signal
+handler can exit, and a forced kill may leave the stall monitor and watchdog
+running. The watchdog's own bound still applies to normal runs.
+
 ### APK installation timeout
 
 The wrapper passes
