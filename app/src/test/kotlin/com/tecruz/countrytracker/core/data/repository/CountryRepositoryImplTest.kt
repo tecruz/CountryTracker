@@ -7,9 +7,11 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -186,6 +188,43 @@ class CountryRepositoryImplTest {
         assertThrows(IllegalStateException::class.java) {
             kotlinx.coroutines.runBlocking { repository.updateNotes("XX", "notes") }
         }
+    }
+
+    @Test
+    fun catalogReadinessAcceptsExistingData() = runTest {
+        val repositoryWithReadiness = CountryRepositoryImpl(dao) { true }
+
+        assertTrue(repositoryWithReadiness.ensureCatalogAvailable())
+    }
+
+    @Test
+    fun catalogReadinessReturnsFalseForFailedInitialLoad() = runTest {
+        val repositoryWithReadiness = CountryRepositoryImpl(dao) { false }
+
+        assertFalse(repositoryWithReadiness.ensureCatalogAvailable())
+    }
+
+    @Test
+    fun retryRequestsCatalogReload() = runTest {
+        var requestedRetry: Boolean? = null
+        val repositoryWithReadiness = CountryRepositoryImpl(dao) { retry ->
+            requestedRetry = retry
+            true
+        }
+
+        repositoryWithReadiness.ensureCatalogAvailable(retry = true)
+
+        assertEquals(true, requestedRetry)
+    }
+
+    @Test
+    fun failedInitialCatalogIsNotReportedAsMissingCountry() = runTest {
+        val repositoryWithReadiness = CountryRepositoryImpl(dao) { false }
+
+        assertThrows(IllegalStateException::class.java) {
+            kotlinx.coroutines.runBlocking { repositoryWithReadiness.getCountryByCodeFlow("XX").first() }
+        }
+        coVerify(exactly = 0) { dao.getCountryByCodeFlow("XX") }
     }
 
     @Test

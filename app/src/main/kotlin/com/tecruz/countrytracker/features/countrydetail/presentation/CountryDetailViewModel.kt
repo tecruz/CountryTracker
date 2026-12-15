@@ -50,10 +50,10 @@ class CountryDetailViewModel(
      * Each retry generation starts a new read attempt. `catch` lives inside
      * `flatMapLatest` so a failure ends only that attempt and Retry still works.
      */
-    private val countryRead: Flow<CountryRead> = retryGeneration.flatMapLatest {
+    private val countryRead: Flow<CountryRead> = retryGeneration.flatMapLatest { generation ->
         flow<CountryRead> {
             emit(CountryRead.Loading)
-            getCountryByCodeUseCase(countryCode).collect { country ->
+            getCountryByCodeUseCase(countryCode, retryCatalog = generation > 0).collect { country ->
                 emit(CountryRead.Ready(country))
             }
         }.catch { failure ->

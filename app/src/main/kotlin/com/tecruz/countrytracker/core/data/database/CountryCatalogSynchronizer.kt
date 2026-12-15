@@ -37,23 +37,26 @@ internal object CountryCatalogSynchronizer {
      * Applies [countries] to [database] in a single transaction.
      *
      * An empty or invalid catalog is a no-op so existing rows and personal data survive a
-     * failed asset load; the next database open retries. A database failure rolls back every
-     * change made by this synchronization.
+     * failed asset load.
      */
-    fun synchronize(database: SupportSQLiteDatabase, countries: List<CountryEntity>) {
+    fun synchronize(database: SupportSQLiteDatabase, countries: List<CountryEntity>): CatalogSyncResult {
         if (!isValidCatalog(countries)) {
             Log.w(TAG, "Skipping catalog synchronization: empty or invalid catalog")
-            return
+            return CatalogSyncResult.InvalidCatalog
         }
 
-        database.beginTransaction()
-        try {
-            applyCatalog(database, countries)
-            database.setTransactionSuccessful()
+        return try {
+            database.beginTransaction()
+            try {
+                applyCatalog(database, countries)
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
+            CatalogSyncResult.Applied
         } catch (e: SQLiteException) {
             Log.e(TAG, "Catalog synchronization failed; rolling back", e)
-        } finally {
-            database.endTransaction()
+            CatalogSyncResult.DatabaseFailure
         }
     }
 
@@ -98,4 +101,11 @@ internal object CountryCatalogSynchronizer {
     private fun SupportSQLiteStatement.bind(vararg values: String) {
         values.forEachIndexed { index, value -> bindString(index + 1, value) }
     }
+}
+
+/** Outcome of one catalog synchronization attempt. */
+internal enum class CatalogSyncResult {
+    Applied,
+    InvalidCatalog,
+    DatabaseFailure,
 }

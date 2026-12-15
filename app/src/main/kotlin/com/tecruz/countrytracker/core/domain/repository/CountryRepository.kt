@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 /**
  * Unified repository interface for country data operations.
  */
+@Suppress("TooManyFunctions")
 interface CountryRepository {
 
     fun getVisitedCount(): Flow<Int>
@@ -23,7 +24,10 @@ interface CountryRepository {
 
     suspend fun getCountryByCode(code: String): Country?
 
-    fun getCountryByCodeFlow(code: String): Flow<Country?>
+    fun getCountryByCodeFlow(code: String, retryCatalog: Boolean = false): Flow<Country?>
+
+    /** Returns true when the catalog is usable, retrying initialization when requested. */
+    suspend fun ensureCatalogAvailable(retry: Boolean = false): Boolean
 
     suspend fun updateNotes(code: String, notes: String)
 

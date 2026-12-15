@@ -1,16 +1,30 @@
 package com.tecruz.countrytracker.core.data.repository
 
+import com.tecruz.countrytracker.core.data.database.CatalogAvailability
 import com.tecruz.countrytracker.core.data.database.CountryDao
+import com.tecruz.countrytracker.core.data.database.CountryDatabase
 import com.tecruz.countrytracker.core.data.mapper.toCountry
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.domain.repository.CountryRepository
+import com.tecruz.countrytracker.core.util.DispatcherProvider
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+/** Domain-facing catalog readiness check. */
+fun interface CatalogReadiness {
+    suspend fun ensureAvailable(retry: Boolean): Boolean
+}
 
 /**
  * Implementation of CountryRepository.
  */
-class CountryRepositoryImpl(private val countryDao: CountryDao) : CountryRepository {
+class CountryRepositoryImpl(
+    private val countryDao: CountryDao,
+    private val catalogReadiness: CatalogReadiness = CatalogReadiness { true },
+) : CountryRepository {
 
     override fun getVisitedCount(): Flow<Int> = countryDao.getVisitedCount()
 
@@ -31,8 +45,14 @@ class CountryRepositoryImpl(private val countryDao: CountryDao) : CountryReposit
 
     override suspend fun getCountryByCode(code: String): Country? = countryDao.getCountryByCode(code)?.toCountry()
 
-    override fun getCountryByCodeFlow(code: String): Flow<Country?> =
-        countryDao.getCountryByCodeFlow(code).map { it?.toCountry() }
+    override fun getCountryByCodeFlow(code: String, retryCatalog: Boolean): Flow<Country?> = flow {
+        check(catalogReadiness.ensureAvailable(retryCatalog)) {
+            "Country catalog is unavailable"
+        }
+        emitAll(countryDao.getCountryByCodeFlow(code).map { it?.toCountry() })
+    }
+
+    override suspend fun ensureCatalogAvailable(retry: Boolean): Boolean = catalogReadiness.ensureAvailable(retry)
 
     override suspend fun updateNotes(code: String, notes: String) {
         requireUpdatedRow(countryDao.updateNotes(code, notes))
@@ -64,5 +84,19 @@ class CountryRepositoryImpl(private val countryDao: CountryDao) : CountryReposit
      */
     private fun requireUpdatedRow(affectedRows: Int) {
         check(affectedRows == 1) { "Expected exactly one updated row but updated $affectedRows" }
+    }
+}
+
+/**
+ * Production readiness check: opens the database on IO and consults its catalog initializer.
+ * A retry reattempts synchronization on the same open database.
+ */
+internal class CountryCatalogReadiness(
+    private val database: CountryDatabase,
+    private val dispatcherProvider: DispatcherProvider,
+) : CatalogReadiness {
+    override suspend fun ensureAvailable(retry: Boolean): Boolean = withContext(dispatcherProvider.io) {
+        val sqlite = database.openHelper.writableDatabase
+        database.catalogInitializer().ensureAvailable(sqlite, retry) != CatalogAvailability.Unavailable
     }
 }

@@ -25,4 +25,5 @@ data class CountryListState(
     val statisticsStatus: DataReadStatus = DataReadStatus.Loading,
     val visitedCodesStatus: DataReadStatus = DataReadStatus.Loading,
     val regionsStatus: DataReadStatus = DataReadStatus.Loading,
+    val catalogStatus: DataReadStatus = DataReadStatus.Ready,
 )

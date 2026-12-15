@@ -2,6 +2,7 @@ package com.tecruz.countrytracker.core.data.database
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.tecruz.countrytracker.core.data.datasource.CountryDataLoader
 import com.tecruz.countrytracker.core.data.repository.CountryRepositoryImpl
 import com.tecruz.countrytracker.features.countrylist.domain.GetCountryStatisticsUseCase
 import com.tecruz.countrytracker.test.KoinResetRule
@@ -35,18 +36,48 @@ class CountryDatabaseCatalogTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         context.deleteDatabase(TEST_DATABASE)
-        database = CountryDatabase.build(context, TEST_DATABASE)
-        dao = database.countryDao()
+        context.deleteDatabase(OTHER_DATABASE)
     }
 
     @After
     fun tearDown() {
-        database.close()
+        if (::database.isInitialized) {
+            database.close()
+        }
         context.deleteDatabase(TEST_DATABASE)
+        context.deleteDatabase(OTHER_DATABASE)
+    }
+
+    private fun openDatabase(
+        name: String = TEST_DATABASE,
+        loadCountries: () -> List<CountryEntity> = {
+            CountryDataLoader.loadCountriesFromAssets(context)
+        },
+    ): CountryDatabase {
+        if (::database.isInitialized) {
+            database.close()
+        }
+        database = CountryDatabase.build(context, name, loadCountries)
+        dao = database.countryDao()
+        return database
+    }
+
+    private fun availability(retry: Boolean = false): CatalogAvailability =
+        database.catalogInitializer().ensureAvailable(database.openHelper.writableDatabase, retry)
+
+    private fun catalog(vararg codes: String): List<CountryEntity> = codes.map { code ->
+        CountryEntity(
+            code = code,
+            name = "Name $code",
+            region = "Europe",
+            flagEmoji = "🏳️",
+        )
     }
 
     @Test
     fun freshInstallationPopulatesCatalogWithDefaults() = runTest {
+        openDatabase()
+
         val rows = dao.getAllCountries().first()
 
         assertEquals(245, rows.size)
@@ -54,10 +85,12 @@ class CountryDatabaseCatalogTest {
         assertTrue(rows.all { it.visitedDate == null })
         assertTrue(rows.all { it.notes.isEmpty() })
         assertTrue(rows.all { it.rating == 0 })
+        assertEquals(CatalogAvailability.Ready, availability())
     }
 
     @Test
     fun reopeningRefreshesMetadataAndPreservesPersonalData() = runTest {
+        openDatabase()
         val visitDate = 1704067200123L
         val notes = "Café in São Paulo\nSecond visit — traveler's notes 🌎"
         dao.markAsVisited("US", visitDate, notes, 5)
@@ -70,9 +103,7 @@ class CountryDatabaseCatalogTest {
         )
         dao.deleteCountry(dao.getCountryByCode("FR")!!)
 
-        database.close()
-        database = CountryDatabase.build(context, TEST_DATABASE)
-        dao = database.countryDao()
+        openDatabase()
 
         val refreshed = dao.getCountryByCode("US")!!
         assertEquals("United States", refreshed.name)
@@ -88,6 +119,7 @@ class CountryDatabaseCatalogTest {
 
     @Test
     fun statisticsUsePersistedCatalogRowsAsDenominator() = runTest {
+        openDatabase()
         val statistics = GetCountryStatisticsUseCase(CountryRepositoryImpl(dao))
 
         var stats = statistics().first()
@@ -117,7 +149,146 @@ class CountryDatabaseCatalogTest {
         assertEquals(246, stats.totalCount)
     }
 
+    @Test
+    fun failedFirstOpenReportsUnavailable() = runTest {
+        openDatabase { emptyList() }
+
+        assertEquals(CatalogAvailability.Unavailable, availability())
+        assertEquals(0, dao.getAllCountries().first().size)
+    }
+
+    @Test
+    fun emptyFirstInstallCanRetryWithoutReopeningDatabase() = runTest {
+        var attempts = 0
+        openDatabase {
+            attempts++
+            if (attempts == 1) emptyList() else catalog("AA", "BB")
+        }
+        val instance = database
+
+        assertEquals(CatalogAvailability.Unavailable, availability())
+        assertEquals(CatalogAvailability.Ready, availability(retry = true))
+
+        val rows = dao.getAllCountries().first()
+        assertEquals(listOf("AA", "BB"), rows.map { it.code })
+        assertTrue(rows.all { !it.visited && it.visitedDate == null && it.notes == "" && it.rating == 0 })
+        assertTrue(instance === database)
+    }
+
+    @Test
+    fun repeatedFailedRetriesDoNotCreatePartialCatalog() = runTest {
+        openDatabase { emptyList() }
+
+        assertEquals(CatalogAvailability.Unavailable, availability())
+        assertEquals(CatalogAvailability.Unavailable, availability(retry = true))
+        assertEquals(CatalogAvailability.Unavailable, availability(retry = true))
+
+        assertEquals(0, dao.getAllCountries().first().size)
+    }
+
+    @Test
+    fun failedRefreshKeepsExistingDatabaseAvailable() = runTest {
+        openDatabase()
+        assertEquals(245, dao.getAllCountries().first().size)
+
+        openDatabase { emptyList() }
+
+        assertEquals(CatalogAvailability.ExistingData, availability())
+        assertEquals(CatalogAvailability.ExistingData, availability(retry = true))
+        assertEquals(245, dao.getAllCountries().first().size)
+        assertNotNull(dao.getCountryByCode("US"))
+    }
+
+    @Test
+    fun failedRefreshPreservesVisitedDateNotesAndRating() = runTest {
+        openDatabase()
+        val visitDate = 1704067200123L
+        dao.markAsVisited("US", visitDate, "Kept notes", 5)
+
+        openDatabase { emptyList() }
+        assertEquals(CatalogAvailability.ExistingData, availability())
+
+        val row = dao.getCountryByCode("US")!!
+        assertTrue(row.visited)
+        assertEquals(visitDate, row.visitedDate)
+        assertEquals("Kept notes", row.notes)
+        assertEquals(5, row.rating)
+    }
+
+    @Test
+    fun failedRefreshPreservesLegacyRows() = runTest {
+        openDatabase()
+        dao.insertCountry(
+            CountryEntity(
+                code = "ZZ",
+                name = "Legacy",
+                region = "Legacy",
+                visited = true,
+                visitedDate = 42L,
+                notes = "legacy notes",
+                rating = 2,
+                flagEmoji = "🏳️",
+            ),
+        )
+
+        openDatabase { emptyList() }
+        assertEquals(CatalogAvailability.ExistingData, availability())
+
+        val legacy = dao.getCountryByCode("ZZ")!!
+        assertEquals("Legacy", legacy.name)
+        assertTrue(legacy.visited)
+        assertEquals(42L, legacy.visitedDate)
+        assertEquals("legacy notes", legacy.notes)
+        assertEquals(2, legacy.rating)
+    }
+
+    @Test
+    fun successfulRetryPopulatesCatalogWithPersonalDefaults() = runTest {
+        var attempts = 0
+        openDatabase {
+            attempts++
+            if (attempts == 1) emptyList() else catalog("AA", "BB")
+        }
+
+        assertEquals(CatalogAvailability.Unavailable, availability())
+        assertEquals(CatalogAvailability.Ready, availability(retry = true))
+
+        val rows = dao.getAllCountries().first()
+        assertEquals(2, rows.size)
+        assertTrue(rows.all { !it.visited })
+        assertTrue(rows.all { it.visitedDate == null })
+        assertTrue(rows.all { it.notes.isEmpty() })
+        assertTrue(rows.all { it.rating == 0 })
+    }
+
+    @Test
+    fun retryDoesNotReapplyAnAlreadyRecoveredCatalog() = runTest {
+        var attempts = 0
+        openDatabase {
+            attempts++
+            if (attempts == 1) emptyList() else catalog("AA")
+        }
+
+        assertEquals(CatalogAvailability.Unavailable, availability())
+        assertEquals(CatalogAvailability.Ready, availability(retry = true))
+        assertEquals(CatalogAvailability.Ready, availability(retry = true))
+
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun databaseInstancesDoNotShareCatalogFailureState() = runTest {
+        openDatabase { emptyList() }
+        assertEquals(CatalogAvailability.Unavailable, availability())
+
+        openDatabase(name = OTHER_DATABASE) { catalog("AA") }
+
+        assertEquals(CatalogAvailability.Ready, availability())
+        assertEquals(1, dao.getAllCountries().first().size)
+    }
+
     private companion object {
         const val TEST_DATABASE = "country-database-catalog-test"
+        const val OTHER_DATABASE = "country-database-catalog-test-other"
     }
 }

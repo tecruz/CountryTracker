@@ -79,6 +79,7 @@ class CountryListViewModelTest {
         savedStateHandle = SavedStateHandle()
 
         // Default behavior for mocks
+        coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } returns true
         every { getAllCountriesUseCase.getAllCountries() } returns flowOf(testCountries)
         every { getCountryStatisticsUseCase() } returns flowOf(testStatistics)
         every { getAllRegionsUseCase() } returns flowOf(testRegions)

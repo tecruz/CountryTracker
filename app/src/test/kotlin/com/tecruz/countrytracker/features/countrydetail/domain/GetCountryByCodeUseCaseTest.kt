@@ -37,42 +37,52 @@ class GetCountryByCodeUseCaseTest {
 
     @Test
     fun `invoke should delegate to repository getCountryByCode and return result`() = runTest {
-        every { repository.getCountryByCodeFlow("US") } returns flowOf(testCountry)
+        every { repository.getCountryByCodeFlow("US", false) } returns flowOf(testCountry)
 
         val result = useCase("US").first()
 
         assertEquals(testCountry, result)
-        verify { repository.getCountryByCodeFlow("US") }
+        verify { repository.getCountryByCodeFlow("US", false) }
     }
 
     @Test
     fun `invoke should return null when country not found`() = runTest {
-        every { repository.getCountryByCodeFlow("XX") } returns flowOf(null)
+        every { repository.getCountryByCodeFlow("XX", false) } returns flowOf(null)
 
         val result = useCase("XX").first()
 
         assertNull(result)
-        verify { repository.getCountryByCodeFlow("XX") }
+        verify { repository.getCountryByCodeFlow("XX", false) }
     }
 
     @Test
     fun `invoke should pass country code to repository`() = runTest {
         val expected = testCountry.copy(code = "FR")
-        every { repository.getCountryByCodeFlow("FR") } returns flowOf(expected)
+        every { repository.getCountryByCodeFlow("FR", false) } returns flowOf(expected)
 
         val result = useCase("FR").first()
 
         assertEquals(expected, result)
-        verify { repository.getCountryByCodeFlow("FR") }
+        verify { repository.getCountryByCodeFlow("FR", false) }
+    }
+
+    @Test
+    fun `invoke should request a catalog retry when asked`() = runTest {
+        every { repository.getCountryByCodeFlow("US", true) } returns flowOf(testCountry)
+
+        val result = useCase("US", retryCatalog = true).first()
+
+        assertEquals(testCountry, result)
+        verify { repository.getCountryByCodeFlow("US", true) }
     }
 
     @Test
     fun `invoke should handle empty country code`() = runTest {
-        every { repository.getCountryByCodeFlow("") } returns flowOf(null)
+        every { repository.getCountryByCodeFlow("", false) } returns flowOf(null)
 
         val result = useCase("").first()
 
         assertNull(result)
-        verify { repository.getCountryByCodeFlow("") }
+        verify { repository.getCountryByCodeFlow("", false) }
     }
 }

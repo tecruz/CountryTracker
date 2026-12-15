@@ -91,7 +91,7 @@ class CountryDetailViewModelTest {
             every { unconfined } returns testDispatcher
         }
 
-        every { getCountryByCodeUseCase(countryCode) } returns flowOf(unvisitedCountry)
+        every { getCountryByCodeUseCase(countryCode, any()) } returns flowOf(unvisitedCountry)
     }
 
     @After
@@ -111,7 +111,7 @@ class CountryDetailViewModelTest {
     )
 
     private fun useVisitedCountry() {
-        every { getCountryByCodeUseCase(countryCode) } returns flowOf(visitedCountry)
+        every { getCountryByCodeUseCase(countryCode, any()) } returns flowOf(visitedCountry)
     }
 
     /** Waits for the next state where no write is outstanding. */
@@ -341,7 +341,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `should not update when country is null`() = runTest {
-        every { getCountryByCodeUseCase(countryCode) } returns flowOf(null)
+        every { getCountryByCodeUseCase(countryCode, any()) } returns flowOf(null)
 
         viewModel = createViewModel()
 
@@ -447,7 +447,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `read failure exposes unavailable instead of missing country`() = runTest {
-        every { getCountryByCodeUseCase(countryCode) } returns kotlinx.coroutines.flow.flow {
+        every { getCountryByCodeUseCase(countryCode, any()) } returns kotlinx.coroutines.flow.flow {
             error("read failed")
         }
         viewModel = createViewModel()
@@ -463,7 +463,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `synchronous read failure is recoverable`() = runTest {
-        every { getCountryByCodeUseCase(countryCode) } throws IllegalStateException("sync failure")
+        every { getCountryByCodeUseCase(countryCode, any()) } throws IllegalStateException("sync failure")
         viewModel = createViewModel()
 
         viewModel.state.test {
@@ -474,7 +474,7 @@ class CountryDetailViewModelTest {
 
     @Test
     fun `null country is not a read failure`() = runTest {
-        every { getCountryByCodeUseCase(countryCode) } returns flowOf(null)
+        every { getCountryByCodeUseCase(countryCode, any()) } returns flowOf(null)
         viewModel = createViewModel()
 
         viewModel.state.test {
@@ -489,7 +489,7 @@ class CountryDetailViewModelTest {
     @Test
     fun `retry starts a new read and restores country`() = runTest {
         var attempts = 0
-        every { getCountryByCodeUseCase(countryCode) } answers {
+        every { getCountryByCodeUseCase(countryCode, any()) } answers {
             attempts++
             if (attempts == 1) {
                 kotlinx.coroutines.flow.flow { error("first read failed") }
@@ -514,7 +514,7 @@ class CountryDetailViewModelTest {
     @Test
     fun `retry can fail repeatedly before succeeding`() = runTest {
         var attempts = 0
-        every { getCountryByCodeUseCase(countryCode) } answers {
+        every { getCountryByCodeUseCase(countryCode, any()) } answers {
             attempts++
             if (attempts < 3) {
                 kotlinx.coroutines.flow.flow { error("read failed") }
@@ -537,7 +537,7 @@ class CountryDetailViewModelTest {
     @Test
     fun `read failure after a successful emission disables edits`() = runTest {
         val gate = CompletableDeferred<Unit>()
-        every { getCountryByCodeUseCase(countryCode) } returns kotlinx.coroutines.flow.flow {
+        every { getCountryByCodeUseCase(countryCode, any()) } returns kotlinx.coroutines.flow.flow {
             emit(visitedCountry)
             gate.await()
             error("read failed")
@@ -561,7 +561,7 @@ class CountryDetailViewModelTest {
     @Test
     fun `clearing write error does not clear read failure`() = runTest {
         val gate = CompletableDeferred<Unit>()
-        every { getCountryByCodeUseCase(countryCode) } returns kotlinx.coroutines.flow.flow {
+        every { getCountryByCodeUseCase(countryCode, any()) } returns kotlinx.coroutines.flow.flow {
             emit(visitedCountry)
             gate.await()
             error("read failed")
@@ -591,7 +591,7 @@ class CountryDetailViewModelTest {
     @Test
     fun `slow read remains loading until first emission`() = runTest {
         val gate = CompletableDeferred<Country?>()
-        every { getCountryByCodeUseCase(countryCode) } returns kotlinx.coroutines.flow.flow {
+        every { getCountryByCodeUseCase(countryCode, any()) } returns kotlinx.coroutines.flow.flow {
             emit(gate.await())
         }
         viewModel = createViewModel()

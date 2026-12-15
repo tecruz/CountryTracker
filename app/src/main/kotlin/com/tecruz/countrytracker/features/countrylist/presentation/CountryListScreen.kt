@@ -352,20 +352,24 @@ fun CountryListScreen(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                when (page) {
-                    0 -> ListTab(
-                        state = state,
-                        onAction = onAction,
-                        contentPadding = cPadding,
-                        itemSpacing = iSpacing,
-                        gridColumns = windowSizeClass.gridColumns(),
-                    )
-                    1 -> MapTab(
-                        state = state,
-                        mapState = mapState,
-                        onAction = onAction,
-                        horizontalPadding = hPadding,
-                    )
+                if (state.catalogStatus == DataReadStatus.Unavailable) {
+                    CatalogFailure(onAction = onAction, modifier = Modifier.fillMaxSize())
+                } else {
+                    when (page) {
+                        0 -> ListTab(
+                            state = state,
+                            onAction = onAction,
+                            contentPadding = cPadding,
+                            itemSpacing = iSpacing,
+                            gridColumns = windowSizeClass.gridColumns(),
+                        )
+                        1 -> MapTab(
+                            state = state,
+                            mapState = mapState,
+                            onAction = onAction,
+                            horizontalPadding = hPadding,
+                        )
+                    }
                 }
             }
         }
@@ -990,6 +994,16 @@ private fun EmptyResults(modifier: Modifier = Modifier) {
             text = stringResource(R.string.no_countries_found),
             style = MaterialTheme.typography.bodyLarge,
             color = OnSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun CatalogFailure(onAction: (CountryListAction) -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        ReadFailureNotice(
+            message = UiText.StringResource(R.string.error_load_catalog),
+            onRetry = { onAction(CountryListAction.OnRetry) },
         )
     }
 }

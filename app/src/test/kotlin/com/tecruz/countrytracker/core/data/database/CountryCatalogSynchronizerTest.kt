@@ -48,10 +48,12 @@ class CountryCatalogSynchronizerTest {
 
     @Test
     fun emptyDatabaseIsPopulated() = runTest {
-        CountryCatalogSynchronizer.synchronize(
+        val result = CountryCatalogSynchronizer.synchronize(
             sqlite,
             listOf(country("AA", "Alpha"), country("BB", "Beta")),
         )
+
+        assertEquals(CatalogSyncResult.Applied, result)
 
         val rows = allRows()
         assertEquals(2, rows.size)
@@ -132,10 +134,22 @@ class CountryCatalogSynchronizerTest {
         CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha")))
         val before = allRows()
 
-        CountryCatalogSynchronizer.synchronize(sqlite, emptyList())
-        CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", name = " ")))
-        CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha"), country("AA", "Duplicate")))
-        CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("aa", "Lowercase code")))
+        assertEquals(CatalogSyncResult.InvalidCatalog, CountryCatalogSynchronizer.synchronize(sqlite, emptyList()))
+        assertEquals(
+            CatalogSyncResult.InvalidCatalog,
+            CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", name = " "))),
+        )
+        assertEquals(
+            CatalogSyncResult.InvalidCatalog,
+            CountryCatalogSynchronizer.synchronize(
+                sqlite,
+                listOf(country("AA", "Alpha"), country("AA", "Duplicate")),
+            ),
+        )
+        assertEquals(
+            CatalogSyncResult.InvalidCatalog,
+            CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("aa", "Lowercase code"))),
+        )
 
         assertEquals(before, allRows())
     }
@@ -154,11 +168,12 @@ class CountryCatalogSynchronizerTest {
             """.trimIndent(),
         )
 
-        CountryCatalogSynchronizer.synchronize(
+        val result = CountryCatalogSynchronizer.synchronize(
             sqlite,
             listOf(country("AA", "New name"), country("ZZ", "Zulu")),
         )
 
+        assertEquals(CatalogSyncResult.DatabaseFailure, result)
         assertEquals(before, allRows())
         assertNull(dao.getCountryByCode("ZZ"))
         assertEquals("Old name", dao.getCountryByCode("AA")!!.name)
@@ -210,6 +225,63 @@ class CountryCatalogSynchronizerTest {
         assertEquals(999L, preserved.visitedDate)
         assertEquals("real", preserved.notes)
         assertEquals(4, preserved.rating)
+    }
+
+    @Test
+    fun emptyCatalogReturnsInvalidWithoutWrites() = runTest {
+        val result = CountryCatalogSynchronizer.synchronize(sqlite, emptyList())
+
+        assertEquals(CatalogSyncResult.InvalidCatalog, result)
+        assertTrue(allRows().isEmpty())
+    }
+
+    @Test
+    fun invalidCatalogPreservesAllPersonalFields() = runTest {
+        CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha")))
+        dao.markAsVisited("AA", 1234L, "kept notes", 4)
+        val before = dao.getCountryByCode("AA")!!
+
+        CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", name = " ")))
+        CountryCatalogSynchronizer.synchronize(
+            sqlite,
+            listOf(country("AA", "Alpha"), country("AA", "Duplicate")),
+        )
+        CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha", region = "")))
+
+        assertEquals(before, dao.getCountryByCode("AA"))
+    }
+
+    @Test
+    fun transactionFailureReturnsFailureAndPreservesPersonalData() = runTest {
+        CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha")))
+        dao.markAsVisited("AA", 1234L, "kept notes", 4)
+        val before = dao.getCountryByCode("AA")!!
+        sqlite.execSQL(
+            """
+            CREATE TRIGGER reject_zz_insert BEFORE INSERT ON countries
+            WHEN NEW.code = 'ZZ'
+            BEGIN
+                SELECT RAISE(ABORT, 'rejected by test trigger');
+            END
+            """.trimIndent(),
+        )
+
+        val result = CountryCatalogSynchronizer.synchronize(
+            sqlite,
+            listOf(country("AA", "New name"), country("ZZ", "Zulu")),
+        )
+
+        assertEquals(CatalogSyncResult.DatabaseFailure, result)
+        assertEquals(before, dao.getCountryByCode("AA"))
+        assertNull(dao.getCountryByCode("ZZ"))
+    }
+
+    @Test
+    fun successfulSynchronizationReturnsApplied() = runTest {
+        val result = CountryCatalogSynchronizer.synchronize(sqlite, listOf(country("AA", "Alpha")))
+
+        assertEquals(CatalogSyncResult.Applied, result)
+        assertEquals(1, allRows().size)
     }
 
     private suspend fun allRows(): List<CountryEntity> = dao.getAllCountries().first()

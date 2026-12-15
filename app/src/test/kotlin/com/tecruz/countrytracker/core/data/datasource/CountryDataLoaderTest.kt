@@ -79,6 +79,37 @@ class CountryDataLoaderTest {
         assertEquals("🇫🇷", countries[0].flagEmoji)
     }
 
+    @Test
+    fun unreadableAssetReturnsNoPartialCatalog() {
+        val context = mockk<Context>(relaxed = true) {
+            every { assets } returns mockk(relaxed = true) {
+                every { open(any<String>()) } throws java.io.IOException("missing asset")
+            }
+        }
+
+        assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
+    @Test
+    fun emptyJsonObjectProducesInvalidCatalogInput() {
+        val context = contextWithAsset("{}")
+
+        assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
+    @Test
+    fun malformedCatalogDoesNotReturnValidPrefix() {
+        val context = contextWithAsset(
+            """
+            {
+              "US": {"name": "United States", "continent": "North America", "flag": "🇺🇸"},
+              "FR": {"name": "France", "continent": "Europe"
+            """.trimIndent(),
+        )
+
+        assertTrue(CountryDataLoader.loadCountriesFromAssets(context).isEmpty())
+    }
+
     private fun contextWithAsset(content: String): Context {
         val stream: InputStream = content.byteInputStream()
         return mockk(relaxed = true) {

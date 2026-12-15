@@ -24,8 +24,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -54,6 +56,7 @@ class CountryListRecoveryTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } returns true
         every { getAllCountriesUseCase.getAllCountries() } returns flowOf(countries)
         every { getCountryStatisticsUseCase() } returns flowOf(CountryStatistics(1, 2, 50))
         every { getAllRegionsUseCase() } returns flowOf(listOf("Europe", "North America"))
@@ -74,6 +77,7 @@ class CountryListRecoveryTest {
         val state = viewModel.state.first { !it.isLoading }
 
         assertEquals(DataReadStatus.Ready, state.countriesStatus)
+        assertEquals(DataReadStatus.Ready, state.catalogStatus)
         assertTrue(state.countries.isEmpty())
         assertNull(state.error)
     }
@@ -221,6 +225,123 @@ class CountryListRecoveryTest {
         assertEquals(UiText.StringResource(R.string.error_parse_map), failed.error)
         coVerify(exactly = 1) { worldMapGeometryLoader.load() }
     }
+
+    // region Catalog recovery
+
+    @Test
+    fun `failed initial catalog is unavailable rather than empty`() = runTest(testDispatcher) {
+        coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } returns false
+        val viewModel = viewModel()
+
+        val state = viewModel.state.first { !it.isLoading }
+
+        assertEquals(DataReadStatus.Unavailable, state.catalogStatus)
+        assertEquals(DataReadStatus.Unavailable, state.countriesStatus)
+        assertEquals(DataReadStatus.Unavailable, state.statisticsStatus)
+        assertEquals(DataReadStatus.Unavailable, state.regionsStatus)
+        assertEquals(DataReadStatus.Unavailable, state.visitedCodesStatus)
+        assertEquals(UiText.StringResource(R.string.error_load_catalog), state.error)
+        assertTrue(state.countries.isEmpty())
+        // The four database-backed streams must not start collecting.
+        verify(exactly = 0) { getAllCountriesUseCase.getAllCountries() }
+    }
+
+    @Test
+    fun `catalog retry reloads data and preserves filters`() = runTest(testDispatcher) {
+        var attempts = 0
+        coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } answers {
+            attempts++
+            firstArg<Boolean>()
+        }
+        val savedStateHandle = SavedStateHandle(
+            mapOf(
+                "search_query" to "fra",
+                "selected_region" to "Europe",
+                "show_only_visited" to true,
+            ),
+        )
+        val viewModel = viewModel(savedStateHandle)
+
+        val failed = viewModel.state.first { it.catalogStatus == DataReadStatus.Unavailable }
+        assertEquals("fra", failed.searchQuery)
+        assertEquals(Region.EUROPE, failed.selectedRegion)
+        assertTrue(failed.showOnlyVisited)
+
+        viewModel.onAction(CountryListAction.OnRetry)
+        val recovered = viewModel.state.first { it.catalogStatus == DataReadStatus.Ready }
+
+        assertEquals(2, attempts)
+        assertEquals(listOf(france), recovered.countries)
+        assertNull(recovered.error)
+        assertEquals("fra", recovered.searchQuery)
+        assertEquals(Region.EUROPE, recovered.selectedRegion)
+        assertTrue(recovered.showOnlyVisited)
+    }
+
+    @Test
+    fun `repeated catalog failures remain retryable`() = runTest(testDispatcher) {
+        var attempts = 0
+        coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } answers {
+            attempts++
+            attempts >= 3
+        }
+        val viewModel = viewModel()
+
+        viewModel.state.first { it.catalogStatus == DataReadStatus.Unavailable }
+        viewModel.onAction(CountryListAction.OnRetry)
+        runCurrent()
+        viewModel.onAction(CountryListAction.OnRetry)
+        val recovered = viewModel.state.first { it.catalogStatus == DataReadStatus.Ready }
+
+        assertEquals(3, attempts)
+        assertEquals(2, recovered.countries.size)
+    }
+
+    @Test
+    fun `failed catalog does not expose zero statistics`() = runTest(testDispatcher) {
+        coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } returns false
+        val viewModel = viewModel()
+
+        val state = viewModel.state.first { !it.isLoading }
+
+        assertEquals(DataReadStatus.Unavailable, state.statisticsStatus)
+        assertEquals(DataReadStatus.Unavailable, state.visitedCodesStatus)
+        assertNull(state.allCountries.firstOrNull())
+    }
+
+    @Test
+    fun `catalog readiness is checked once per read generation`() = runTest(testDispatcher) {
+        var attempts = 0
+        coEvery { getAllCountriesUseCase.ensureCatalogAvailable(any()) } answers {
+            attempts++
+            attempts > 1
+        }
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        runCurrent()
+
+        coVerify(exactly = 1) { getAllCountriesUseCase.ensureCatalogAvailable(false) }
+
+        viewModel.onAction(CountryListAction.OnRetry)
+        runCurrent()
+
+        coVerify(exactly = 2) { getAllCountriesUseCase.ensureCatalogAvailable(any()) }
+        coVerify(exactly = 1) { getAllCountriesUseCase.ensureCatalogAvailable(true) }
+    }
+
+    @Test
+    fun `search changes do not retry catalog initialization`() = runTest(testDispatcher) {
+        val viewModel = viewModel()
+        backgroundScope.launch { viewModel.state.collect {} }
+        runCurrent()
+
+        viewModel.onAction(CountryListAction.OnSearchQueryChange("fra"))
+        runCurrent()
+
+        coVerify(exactly = 1) { getAllCountriesUseCase.ensureCatalogAvailable(any()) }
+    }
+
+    // endregion
 
     private fun viewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) = CountryListViewModel(
         getAllCountriesUseCase,

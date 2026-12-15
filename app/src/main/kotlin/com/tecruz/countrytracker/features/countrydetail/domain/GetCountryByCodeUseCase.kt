@@ -7,7 +7,11 @@ import kotlinx.coroutines.flow.Flow
 /**
  * Use case for retrieving a country by its code.
  * Encapsulates the business logic for fetching country details.
+ *
+ * [retryCatalog] asks the data layer to reattempt catalog initialization when the
+ * initial database read failed.
  */
 class GetCountryByCodeUseCase(private val repository: CountryRepository) {
-    operator fun invoke(countryCode: String): Flow<Country?> = repository.getCountryByCodeFlow(countryCode)
+    operator fun invoke(countryCode: String, retryCatalog: Boolean = false): Flow<Country?> =
+        repository.getCountryByCodeFlow(countryCode, retryCatalog)
 }

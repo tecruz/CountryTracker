@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -81,21 +82,28 @@ class CountryListViewModel(
     /**
      * One reactive canonical snapshot. Search, region, and visited restrictions
      * are derived from it instead of re-querying Room for every keystroke.
+     *
+     * Catalog readiness is checked once per retry generation, before any of the
+     * four database-backed streams start collecting. Once available, each stream
+     * keeps its own independent read-failure outcome.
      */
-    private val countriesFlow = retryGeneration.flatMapLatest {
-        getAllCountriesUseCase.getAllCountries().asSnapshot(countriesError)
-    }
-
-    private val statisticsFlow = retryGeneration.flatMapLatest {
-        getCountryStatisticsUseCase().asSnapshot(statisticsError)
-    }
-
-    private val visitedCodesFlow = retryGeneration.flatMapLatest {
-        getVisitedCountryCodesUseCase().asSnapshot(visitedCodesError)
-    }
-
-    private val regionsFlow = retryGeneration.flatMapLatest {
-        getAllRegionsUseCase().asSnapshot(regionsError)
+    private val catalogDataFlow: Flow<CatalogSnapshot> = retryGeneration.flatMapLatest { generation ->
+        flow {
+            if (!getAllCountriesUseCase.ensureCatalogAvailable(retry = generation > 0)) {
+                emit(CatalogSnapshot.Unavailable)
+            } else {
+                emitAll(
+                    combine(
+                        getAllCountriesUseCase.getAllCountries().asSnapshot(countriesError),
+                        getCountryStatisticsUseCase().asSnapshot(statisticsError),
+                        getVisitedCountryCodesUseCase().asSnapshot(visitedCodesError),
+                        getAllRegionsUseCase().asSnapshot(regionsError),
+                    ) { countries, statistics, visitedCodes, regions ->
+                        CatalogSnapshot.Available(countries, statistics, visitedCodes, regions)
+                    },
+                )
+            }
+        }
     }
 
     private val filtersFlow = combine(
@@ -116,17 +124,23 @@ class CountryListViewModel(
      * [flatMapLatest] cancels the previous read when retry changes.
      */
     val state: StateFlow<CountryListState> = combine(
-        countriesFlow,
-        statisticsFlow,
-        visitedCodesFlow,
-        regionsFlow,
+        catalogDataFlow,
         filtersFlow,
-    ) { countries, statistics, visitedCodes, regions, filters ->
-        toCountryListState(countries, statistics, visitedCodes, regions, filters)
+    ) { catalog, filters ->
+        when (catalog) {
+            CatalogSnapshot.Unavailable -> catalogUnavailableState(filters)
+            is CatalogSnapshot.Available -> toCountryListState(
+                catalog.countries,
+                catalog.statistics,
+                catalog.visitedCodes,
+                catalog.regions,
+                filters,
+            )
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(SUBSCRIPTION_TIMEOUT_MS),
-        initialValue = CountryListState(isLoading = true),
+        initialValue = CountryListState(isLoading = true, catalogStatus = DataReadStatus.Loading),
     )
 
     /**
@@ -222,8 +236,27 @@ class CountryListViewModel(
             allRegions = regionValues.mapNotNull(Region::fromDatabaseValue).distinct(),
             regionsStatus = regions.toStatus(),
             countriesStatus = countries.toStatus(),
+            catalogStatus = DataReadStatus.Ready,
         )
     }
+
+    /**
+     * A single initialization failure, not four independent stream failures.
+     * Counts stay hidden behind the unavailable statuses.
+     */
+    private fun catalogUnavailableState(filters: FilterSnapshot): CountryListState = CountryListState(
+        searchQuery = filters.query,
+        debouncedSearchQuery = filters.debouncedQuery,
+        selectedRegion = filters.region,
+        showOnlyVisited = filters.visitedOnly,
+        isLoading = false,
+        error = UiText.StringResource(R.string.error_load_catalog),
+        catalogStatus = DataReadStatus.Unavailable,
+        countriesStatus = DataReadStatus.Unavailable,
+        statisticsStatus = DataReadStatus.Unavailable,
+        visitedCodesStatus = DataReadStatus.Unavailable,
+        regionsStatus = DataReadStatus.Unavailable,
+    )
 
     private fun primaryError(
         countries: Snapshot<List<CountryListItem>>,
@@ -248,6 +281,17 @@ class CountryListViewModel(
         val visitedOnly: Boolean,
         val isErrorDismissed: Boolean,
     )
+
+    private sealed interface CatalogSnapshot {
+        data object Unavailable : CatalogSnapshot
+
+        data class Available(
+            val countries: Snapshot<List<CountryListItem>>,
+            val statistics: Snapshot<CountryStatistics>,
+            val visitedCodes: Snapshot<Set<String>>,
+            val regions: Snapshot<List<String>>,
+        ) : CatalogSnapshot
+    }
 
     private sealed interface Snapshot<out T> {
         data class Ready<T>(val value: T) : Snapshot<T>

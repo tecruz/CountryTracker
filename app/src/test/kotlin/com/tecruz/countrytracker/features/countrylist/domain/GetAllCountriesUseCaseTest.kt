@@ -3,6 +3,8 @@ package com.tecruz.countrytracker.features.countrylist.domain
 import app.cash.turbine.test
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.domain.repository.CountryRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -54,6 +56,26 @@ class GetAllCountriesUseCaseTest {
         }
 
         verify { repository.getFilteredCountries("", "All", false) }
+    }
+
+    @Test
+    fun `ensureCatalogAvailable delegates the initial check`() = runTest {
+        coEvery { repository.ensureCatalogAvailable(false) } returns true
+
+        val available = useCase.ensureCatalogAvailable()
+
+        org.junit.Assert.assertTrue(available)
+        coVerify(exactly = 1) { repository.ensureCatalogAvailable(false) }
+    }
+
+    @Test
+    fun `ensureCatalogAvailable forwards an explicit retry`() = runTest {
+        coEvery { repository.ensureCatalogAvailable(true) } returns false
+
+        val available = useCase.ensureCatalogAvailable(retry = true)
+
+        org.junit.Assert.assertFalse(available)
+        coVerify(exactly = 1) { repository.ensureCatalogAvailable(true) }
     }
 
     @Test
