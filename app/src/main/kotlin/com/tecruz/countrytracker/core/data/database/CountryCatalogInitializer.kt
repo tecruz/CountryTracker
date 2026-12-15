@@ -52,8 +52,16 @@ internal class CountryCatalogInitializer(private val loadCountries: () -> List<C
         synchronize(database).also { availability = it }
     }
 
-    private fun synchronize(database: SupportSQLiteDatabase): CatalogAvailability =
-        when (CountryCatalogSynchronizer.synchronize(database, loadCountries())) {
+    private fun synchronize(database: SupportSQLiteDatabase): CatalogAvailability {
+        val countries = try {
+            loadCountries()
+        } catch (e: IllegalArgumentException) {
+            // A malformed catalog source (for example invalid Unicode escapes) must
+            // not abort database opening; existing rows stay available.
+            Log.e(TAG, "Country catalog source returned malformed data", e)
+            emptyList()
+        }
+        return when (CountryCatalogSynchronizer.synchronize(database, countries)) {
             CatalogSyncResult.Applied -> CatalogAvailability.Ready
             CatalogSyncResult.InvalidCatalog,
             CatalogSyncResult.DatabaseFailure,
@@ -63,6 +71,7 @@ internal class CountryCatalogInitializer(private val loadCountries: () -> List<C
                 CatalogAvailability.Unavailable
             }
         }
+    }
 
     /** Raw query on the open connection; never touches a DAO from inside [onOpen]. */
     private fun hasPersistedRows(database: SupportSQLiteDatabase): Boolean = try {

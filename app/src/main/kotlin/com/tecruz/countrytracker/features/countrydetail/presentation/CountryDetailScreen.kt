@@ -97,6 +97,9 @@ fun CountryDetailScreen(
     var showNotesDialog by rememberSaveable { mutableStateOf(false) }
     var notesSessionNotes by rememberSaveable { mutableStateOf("") }
     var pendingNotesSubmission by rememberSaveable { mutableStateOf<String?>(null) }
+    // Not saveable on purpose: a request from a previous process is not in flight
+    // here, so a recreated editor may still submit a new one.
+    var notesSubmissionInFlight by remember { mutableStateOf(false) }
     var showUnvisitedConfirmation by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val errorDismissText = stringResource(R.string.error_dismiss)
@@ -126,6 +129,8 @@ fun CountryDetailScreen(
             }
             if (showNotesDialog) {
                 showNotesDialog = false
+                pendingNotesSubmission = null
+                notesSubmissionInFlight = false
                 onAction(CountryDetailAction.OnClearNotesSaveState)
             }
         }
@@ -135,11 +140,18 @@ fun CountryDetailScreen(
     // The token is generated per save and survives recreation, so a reused or stale id
     // can never dismiss a newer editor session.
     LaunchedEffect(state.notesSaveState) {
-        val saved = state.notesSaveState as? NotesSaveState.Saved ?: return@LaunchedEffect
-        if (showNotesDialog && saved.submissionId == pendingNotesSubmission) {
-            pendingNotesSubmission = null
-            showNotesDialog = false
-            onAction(CountryDetailAction.OnClearNotesSaveState)
+        when (val saveState = state.notesSaveState) {
+            is NotesSaveState.Saved -> {
+                notesSubmissionInFlight = false
+                if (showNotesDialog && saveState.submissionId == pendingNotesSubmission) {
+                    pendingNotesSubmission = null
+                    showNotesDialog = false
+                    onAction(CountryDetailAction.OnClearNotesSaveState)
+                }
+            }
+            is NotesSaveState.Failed -> notesSubmissionInFlight = false
+            NotesSaveState.Idle -> notesSubmissionInFlight = false
+            NotesSaveState.Saving -> Unit
         }
     }
 
@@ -220,13 +232,20 @@ fun CountryDetailScreen(
             onDraftChange = { notesSessionNotes = it },
             onDismiss = {
                 pendingNotesSubmission = null
+                notesSubmissionInFlight = false
                 showNotesDialog = false
                 onAction(CountryDetailAction.OnClearNotesSaveState)
             },
             onSave = { notes ->
-                val submissionId = UUID.randomUUID().toString()
-                pendingNotesSubmission = submissionId
-                onAction(CountryDetailAction.OnUpdateNotes(notes, submissionId))
+                // Guard synchronously: the Saving state cannot reach composition before
+                // a second click in the same frame. The ViewModel accepts only the first
+                // request, so the pending token must stay with that one.
+                if (!notesSubmissionInFlight) {
+                    notesSubmissionInFlight = true
+                    val submissionId = UUID.randomUUID().toString()
+                    pendingNotesSubmission = submissionId
+                    onAction(CountryDetailAction.OnUpdateNotes(notes, submissionId))
+                }
             },
             isSaving = state.notesSaveState is NotesSaveState.Saving,
             saveError = (state.notesSaveState as? NotesSaveState.Failed)?.message,
@@ -360,6 +379,7 @@ fun CountryDetailScreen(
                     notes = country.notes,
                     onEditNotes = {
                         pendingNotesSubmission = null
+                        notesSubmissionInFlight = false
                         onAction(CountryDetailAction.OnClearNotesSaveState)
                         notesSessionNotes = country.notes
                         showNotesDialog = true
