@@ -98,8 +98,20 @@ mergers or removals therefore require an explicit, reviewed mapping or migration
 `countries_metadata.json` does not require a Room schema version increment unless the database
 structure also changes.
 
-An empty or invalid catalog is a no-op, so existing data survives a bad asset load and the next
-database open retries.
+An empty or invalid catalog is a no-op: no row is mutated, so existing data survives a bad asset
+load. `CountryCatalogInitializer` records the synchronization outcome per database instance:
+
+- An existing database with usable persisted rows stays available even when the refresh is
+  invalid or its transaction fails. Previously stored countries, visits, dates, notes and
+  ratings remain visible and unchanged.
+- A fresh database whose catalog cannot be read, validated or committed reports a recoverable
+  error instead of an empty successful list.
+- An explicit Retry re-reads the asset and reattempts synchronization against the same open
+  database, without restarting the application or recreating the database.
+- A failed transaction rolls back, so personal data is never partially overwritten.
+
+The raw `SELECT EXISTS(SELECT 1 FROM countries LIMIT 1)` check decides whether persisted rows
+are actually usable; a preference flag or a presumed prior installation is not enough.
 
 ## 6. Geographic coverage and statistics
 
