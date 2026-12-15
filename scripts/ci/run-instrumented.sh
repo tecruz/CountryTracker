@@ -24,6 +24,7 @@
 #   INSTRUMENTED_RETRY_MIN_REMAINING  minimum remaining seconds to authorize a retry
 #                                    (default: 360; the offline harness overrides it)
 #   INSTRUMENTED_XML_INSPECT_TIMEOUT  bound for one connected XML inspection (default: 30s)
+#   INSTRUMENTED_VERIFY_TIMEOUT  bound for one result-verification invocation (default: 60s)
 #   INSTRUMENTED_STALL_SECONDS  no TestRunner progress before a stall dump (default: 300)
 #   INSTRUMENTED_STALL_POLL_SECONDS  stall monitor poll interval (default: 30)
 set -euo pipefail
@@ -44,6 +45,7 @@ API_LEVEL="${INSTRUMENTED_API_LEVEL:-24}"
 INSTALL_APK_TIMEOUT="${INSTRUMENTED_INSTALL_APK_TIMEOUT:-120}"
 RETRY_MIN_REMAINING="${INSTRUMENTED_RETRY_MIN_REMAINING:-360}"
 XML_INSPECT_TIMEOUT="${INSTRUMENTED_XML_INSPECT_TIMEOUT:-30}"
+VERIFY_TIMEOUT="${INSTRUMENTED_VERIFY_TIMEOUT:-60s}"
 
 # A zero, negative or non-numeric override falls back to the production value
 # instead of disabling the monitor or making it spin.
@@ -276,14 +278,25 @@ take_stall_dump() {
 
   local sigquit_sent=false
   if [[ -n $pid ]]; then
-    local sigquit_status=0
+    local run_as_status=0 shell_sigquit_status=0
+    # The instrumented app is debuggable: run-as switches to its UID, which may
+    # signal its own process even when the adb shell UID may not.
     timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-      adb shell kill -3 "$pid" > "$dump_dir/sigquit.txt" 2>&1 || sigquit_status=$?
-    if ((sigquit_status == 0)); then
+      adb shell run-as com.tecruz.countrytracker kill -3 "$pid" \
+      > "$dump_dir/sigquit.txt" 2>&1 || run_as_status=$?
+    if ((run_as_status == 0)); then
       sigquit_sent=true
-      note="SIGQUIT sent to $pid"
+      note="SIGQUIT sent to $pid via run-as"
     else
-      note="SIGQUIT failed for $pid (exit $sigquit_status)"
+      # Keep a shell fallback for images that do permit signaling.
+      timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+        adb shell kill -3 "$pid" >> "$dump_dir/sigquit.txt" 2>&1 || shell_sigquit_status=$?
+      if ((shell_sigquit_status == 0)); then
+        sigquit_sent=true
+        note="SIGQUIT sent to $pid via shell"
+      else
+        note="SIGQUIT failed for $pid (run-as exit $run_as_status, shell exit $shell_sigquit_status)"
+      fi
     fi
   fi
 
@@ -291,67 +304,93 @@ take_stall_dump() {
     # Give the runtime a moment to write the ANR trace.
     sleep 3
 
-    local debuggable=""
-    raw=$(timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-      adb shell getprop ro.debuggable 2> /dev/null || true)
-    read -r debuggable _ <<< "${raw//$'\r'/}" || true
-    if [[ $debuggable == 1 ]]; then
-      local root_status=0
-      timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-        adb root > "$dump_dir/adb-root.txt" 2>&1 || root_status=$?
-      if ((root_status == 0)); then
-        timeout --signal=TERM --kill-after=2s 20s \
-          adb wait-for-device >> "$dump_dir/adb-root.txt" 2>&1 \
-          || note="$note; wait-for-device failed"
+    # Prefer retrieving the trace without restarting adbd: for a debuggable app
+    # run-as can read /data/anr while instrumentation is still active.
+    local newest="" trace_copied=false
+    newest=$(timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+      adb shell run-as com.tecruz.countrytracker ls -t /data/anr 2> /dev/null || true)
+    newest=${newest//$'\r'/}
+    newest=${newest%%$'\n'*}
+    if [[ -n $newest && $newest != */* ]]; then
+      if timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+        adb shell run-as com.tecruz.countrytracker cat "/data/anr/$newest" \
+        > "$dump_dir/anr-$newest" 2>&1; then
+        trace_copied=true
+        note="$note; ANR trace copied via run-as ($newest)"
       else
-        note="$note; adb root failed (exit $root_status)"
-      fi
-      if timeout --signal=TERM --kill-after=2s 20s \
-        adb pull /data/anr "$dump_dir/anr" > "$dump_dir/pull-anr.txt" 2>&1; then
-        note="$note; /data/anr pulled"
-      else
-        local newest=""
-        newest=$(timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-          adb shell 'ls -t /data/anr 2>/dev/null | head -n 1' 2> /dev/null || true)
-        newest=${newest//$'\r'/}
-        newest=${newest%%$'\n'*}
-        if [[ -n $newest && $newest != */* ]]; then
-          if timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-            adb shell cat "/data/anr/$newest" > "$dump_dir/anr-$newest" 2>&1; then
-            note="$note; newest ANR file copied ($newest)"
-          else
-            note="$note; ANR file copy failed"
-          fi
-        else
-          note="$note; /data/anr unavailable"
-        fi
+        note="$note; run-as ANR copy failed"
       fi
     else
-      note="$note; ro.debuggable=${debuggable:-unknown}, ANR pull skipped"
+      note="$note; run-as /data/anr unavailable"
     fi
 
-    local dumpsys_status=0
-    timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-      adb shell dumpsys activity activities > "$dump_dir/activities-full.txt" 2>&1 \
-      || dumpsys_status=$?
-    if ((dumpsys_status != 0)); then
-      note="$note; dumpsys activity failed (exit $dumpsys_status)"
+    # adb root restarts adbd. Only fall back to it after a stall already exists,
+    # and only on a debuggable image, accepting that the instrumentation is
+    # already stalled.
+    if [[ $trace_copied != true ]]; then
+      local debuggable=""
+      raw=$(timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+        adb shell getprop ro.debuggable 2> /dev/null || true)
+      read -r debuggable _ <<< "${raw//$'\r'/}" || true
+      if [[ $debuggable == 1 ]]; then
+        local root_status=0
+        timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+          adb root > "$dump_dir/adb-root.txt" 2>&1 || root_status=$?
+        if ((root_status == 0)); then
+          timeout --signal=TERM --kill-after=2s 20s \
+            adb wait-for-device >> "$dump_dir/adb-root.txt" 2>&1 \
+            || note="$note; wait-for-device failed"
+        else
+          note="$note; adb root failed (exit $root_status)"
+        fi
+        if timeout --signal=TERM --kill-after=2s 20s \
+          adb pull /data/anr "$dump_dir/anr" > "$dump_dir/pull-anr.txt" 2>&1; then
+          note="$note; /data/anr pulled"
+        else
+          newest=$(timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+            adb shell 'ls -t /data/anr 2>/dev/null | head -n 1' 2> /dev/null || true)
+          newest=${newest//$'\r'/}
+          newest=${newest%%$'\n'*}
+          if [[ -n $newest && $newest != */* ]]; then
+            if timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+              adb shell cat "/data/anr/$newest" > "$dump_dir/anr-$newest" 2>&1; then
+              note="$note; newest ANR file copied ($newest)"
+            else
+              note="$note; ANR file copy failed"
+            fi
+          else
+            note="$note; /data/anr unavailable"
+          fi
+        fi
+      else
+        note="$note; ro.debuggable=${debuggable:-unknown}, ANR pull skipped"
+      fi
     fi
-    head -n 80 "$dump_dir/activities-full.txt" > "$dump_dir/activities.txt" 2> /dev/null || true
-    rm -f "$dump_dir/activities-full.txt"
-
-    dumpsys_status=0
-    timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
-      adb shell dumpsys window > "$dump_dir/window-full.txt" 2>&1 \
-      || dumpsys_status=$?
-    grep -aE 'mCurrentFocus|mFocusedApp|mFocusedWindow|mLastFocus' \
-      "$dump_dir/window-full.txt" 2> /dev/null \
-      | head -n 20 > "$dump_dir/window-focus.txt" 2> /dev/null || true
-    if ((dumpsys_status != 0)); then
-      note="$note; dumpsys window failed (exit $dumpsys_status)"
-    fi
-    rm -f "$dump_dir/window-full.txt"
   fi
+
+  # Window/activity state is independent evidence and is collected regardless
+  # of whether SIGQUIT was available.
+  local dumpsys_status=0
+  timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+    adb shell dumpsys activity activities > "$dump_dir/activities-full.txt" 2>&1 \
+    || dumpsys_status=$?
+  if ((dumpsys_status != 0)); then
+    note="$note; dumpsys activity failed (exit $dumpsys_status)"
+  fi
+  head -n 80 "$dump_dir/activities-full.txt" > "$dump_dir/activities.txt" 2> /dev/null || true
+  rm -f "$dump_dir/activities-full.txt"
+
+  dumpsys_status=0
+  timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+    adb shell dumpsys window > "$dump_dir/window-full.txt" 2>&1 \
+    || dumpsys_status=$?
+  grep -aE 'mCurrentFocus|mFocusedApp|mFocusedWindow|mLastFocus' \
+    "$dump_dir/window-full.txt" 2> /dev/null \
+    | head -n 20 > "$dump_dir/window-focus.txt" 2> /dev/null || true
+  if ((dumpsys_status != 0)); then
+    note="$note; dumpsys window failed (exit $dumpsys_status)"
+  fi
+  rm -f "$dump_dir/window-full.txt"
 
   local dump_state=failed
   if [[ $sigquit_sent == true ]]; then
@@ -366,11 +405,11 @@ take_stall_dump() {
 }
 
 # Poll the attempt-local logcat stream. A dump is attempted once when the
-# TestRunner line count has not moved for STALL_SECONDS and the last line is an
-# unmatched started marker.
+# TestRunner line count has not moved for STALL_SECONDS and an individual test
+# has started without a matching completion.
 stall_monitor_loop() {
   local stream=$1 attempt_number=$2
-  local last_count=-1 last_change now count last_line started finished
+  local last_count=-1 last_change now count
   local dumped=0 sleep_pid="" stop=0
   trap 'stop=1; kill "$sleep_pid" 2> /dev/null || true' TERM
   last_change=$(date +%s)
@@ -394,23 +433,34 @@ stall_monitor_loop() {
     ((now - last_change >= STALL_SECONDS)) || continue
     ((dumped == 0)) || continue
 
-    last_line=$(grep -a 'TestRunner:' "$stream" | tail -n 1 || true)
-    [[ $last_line == *"TestRunner: started:"* ]] || continue
-    started=$(grep -acE 'TestRunner.*started:' "$stream" || true)
-    finished=$(grep -acE 'TestRunner.*(finished|failed):' "$stream" || true)
-    (( ${started:-0} > ${finished:-0} )) || continue
+    analyze_marker_stream "$stream"
+    [[ $marker_unmatched_start == true ]] || continue
 
     dumped=1
-    take_stall_dump "$attempt_number" "${last_line#*TestRunner: started: }"
+    take_stall_dump "$attempt_number" "${marker_last_started:-unknown test}"
   done
 }
 
 start_stall_monitor() {
   local attempt_number=$1
   local monitor_log
-  monitor_log=$(mktemp "$RUNNER_TEMP/instrumented-stall-monitor.${attempt_number}.XXXXXX.log")
+  # A best-effort monitor must never abort the run. If its log cannot be
+  # allocated, disable the monitor for this attempt and let Gradle continue.
+  if ! monitor_log=$(mktemp "$RUNNER_TEMP/instrumented-stall-monitor.${attempt_number}.XXXXXX.log"); then
+    echo "stall monitor disabled for attempt $attempt_number: cannot allocate monitor log" >&2
+    stall_monitor_pid=""
+    return 0
+  fi
   temp_files+=("$monitor_log")
-  stall_monitor_loop "$logcat_stream" "$attempt_number" > "$monitor_log" 2>&1 &
+  # Run the monitor and every adb/timeout child in a dedicated process group
+  # (setsid), so stopping it terminates an in-progress dump as well as the
+  # monitor shell. The child receives the helper functions and their inputs.
+  diagnostics_dir="$diagnostics_dir" \
+    STALL_SECONDS="$STALL_SECONDS" \
+    STALL_POLL_SECONDS="$STALL_POLL_SECONDS" \
+    STALL_ADB_TIMEOUT="$STALL_ADB_TIMEOUT" \
+    setsid bash -c "$(declare -f analyze_marker_stream stall_monitor_loop take_stall_dump write_stall_status); stall_monitor_loop \"\$1\" \"\$2\"" \
+    _ "$logcat_stream" "$attempt_number" > "$monitor_log" 2>&1 &
   stall_monitor_pid=$!
   # Kept outside the temp cleanup so a completed run can be audited for
   # leftover monitor processes.
@@ -418,19 +468,29 @@ start_stall_monitor() {
     2> /dev/null || true
 }
 
-# Bounded stop: TERM, a short grace period, then KILL and reap. A dump in
-# progress can delay the trap by at most one bounded adb call.
+# Bounded stop: TERM the monitor's process group, a short grace period, then
+# KILL the group and reap the monitor. Signalling the group (rather than only
+# the monitor shell) guarantees that an active adb/timeout dump child cannot
+# outlive the attempt.
 stop_stall_monitor() {
   local pid=${stall_monitor_pid:-}
   stall_monitor_pid=""
   [[ -n $pid ]] || return 0
-  if kill -0 "$pid" 2> /dev/null; then
+  local i
+  # The monitor may not have completed setsid yet, so the group may not exist
+  # in the first moments after launch; fall back to the monitor process itself.
+  if kill -0 -- "-$pid" 2> /dev/null; then
+    kill -TERM -- "-$pid" 2> /dev/null || true
+  else
     kill -TERM "$pid" 2> /dev/null || true
-    local i
-    for i in 1 2 3 4 5; do
-      kill -0 "$pid" 2> /dev/null || break
-      sleep 0.2
-    done
+  fi
+  for i in 1 2 3 4 5; do
+    kill -0 "$pid" 2> /dev/null || break
+    sleep 0.2
+  done
+  if kill -0 -- "-$pid" 2> /dev/null; then
+    kill -KILL -- "-$pid" 2> /dev/null || true
+  else
     kill -KILL "$pid" 2> /dev/null || true
   fi
   wait "$pid" 2> /dev/null || true
@@ -543,13 +603,48 @@ PY
   fi
 }
 
+# Analyze the individual TestRunner lifecycle markers in one stream.
+# Suite-level "run started/finished" lines are ignored. A test is completed by
+# either its failed: or finished: line (AndroidX emits both for a failure), so a
+# failed test is never counted twice. Sets marker_last_started to the most recent
+# started test and marker_unmatched_start when a started test has no matching
+# completion.
+analyze_marker_stream() {
+  local file=$1
+  marker_last_started=""
+  marker_unmatched_start=false
+  [[ -f $file ]] || return 0
+  local line kind name key
+  local -A active=()
+  while IFS= read -r line; do
+    if [[ $line =~ TestRunner:\ (started|finished|failed):\ (.*)$ ]]; then
+      kind=${BASH_REMATCH[1]}
+      name=${BASH_REMATCH[2]}
+      case $kind in
+        started)
+          active[$name]=1
+          marker_last_started=$name
+          ;;
+        finished | failed)
+          if [[ -n ${active[$name]+present} ]]; then
+            unset 'active[$name]'
+          fi
+          ;;
+      esac
+    fi
+  done < "$file"
+  for key in "${!active[@]}"; do
+    marker_unmatched_start=true
+    break
+  done
+}
+
 # Scan one log source for execution markers. started/finished/failed all prove
 # that the runner executed something and therefore veto a retry, as do
 # instrumentation progress/result lines, completed-test summaries, failing-test
 # summaries and assertion exceptions.
 scan_marker_file() {
   local file=$1
-  local started finished line
   [[ -f $file ]] || return 0
 
   if file_match 'TestRunner.*(started|finished|failed):' "$file"; then
@@ -558,16 +653,12 @@ scan_marker_file() {
   if file_match 'INSTRUMENTATION_STATUS|INSTRUMENTATION_RESULT|tests completed|There were failing tests|AssertionError|junit\.framework\.AssertionFailedError' "$file"; then
     execution_evidence=true
   fi
-  if file_match 'TestRunner.*started:' "$file"; then
+  analyze_marker_stream "$file"
+  if [[ -n $marker_last_started ]]; then
     test_start_detected=true
-    line=$(grep -aE 'TestRunner.*started:' "$file" | tail -n 1 || true)
-    last_started_test=${line#*started: }
+    last_started_test=$marker_last_started
   fi
-  started=$(grep -acE 'TestRunner.*started:' "$file" || true)
-  finished=$(grep -acE 'TestRunner.*(finished|failed):' "$file" || true)
-  started=${started:-0}
-  finished=${finished:-0}
-  if ((started > finished)); then
+  if [[ $marker_unmatched_start == true ]]; then
     unmatched_start=true
   fi
 }
@@ -918,16 +1009,23 @@ collect_diagnostics_bounded() {
 }
 
 # Move the current diagnostics aside so a retry cannot overwrite them.
+# Explicit failure propagation is required because this function runs in an
+# `if !` condition, where Bash suppresses errexit. The destination is verified
+# before retry preparation continues.
 preserve_attempt_one_diagnostics() {
   local target="$diagnostics_dir/attempt-1"
-  rm -rf "$target"
-  mkdir -p "$target"
+  rm -rf "$target" || return 1
+  mkdir -p "$target" || return 1
   local entry
   for entry in "$diagnostics_dir"/*; do
     [[ -e $entry ]] || continue
     [[ $entry == "$target" ]] && continue
-    mv "$entry" "$target/"
+    mv "$entry" "$target/" || return 1
   done
+  [[ -f $target/gradle.log ]] || return 1
+  [[ -f $target/logcat-stream.txt ]] || return 1
+  [[ -d $target/partial-results ]] || return 1
+  [[ $(read_marker "$target/essential-evidence.txt") == ok ]] || return 1
 }
 
 # --- lifecycle ------------------------------------------------------------
@@ -987,21 +1085,23 @@ run_gradle_attempt() {
   remaining=$((shared_deadline - now))
   remaining_budget=$remaining
 
-  if ((remaining <= 0)); then
-    echo "Gradle watchdog expired before attempt $attempt_number" >&2
-    gradle_status=124
-    return 0
-  fi
-
   # Retry preparation (result deletion, temporary log creation) runs after the
   # earlier authorization check, so enforce the minimum again immediately
-  # before launching attempt 2. The first failure status is returned unchanged.
+  # before launching attempt 2. This must precede the generic expired-deadline
+  # branch, including when no time (or negative time) remains: the first failure
+  # status is returned unchanged.
   if ((attempt_number > 1 && remaining < RETRY_MIN_REMAINING)); then
     echo "Insufficient remaining budget for attempt $attempt_number (${remaining}s < ${RETRY_MIN_REMAINING}s)" >&2
     retry_label=no
     retry_reason="insufficient remaining budget"
     gradle_status=$failure_status
     return 2
+  fi
+
+  if ((remaining <= 0)); then
+    echo "Gradle watchdog expired before attempt $attempt_number" >&2
+    gradle_status=124
+    return 0
   fi
 
   echo "=== Gradle attempt $attempt_number: task=$gradle_task remaining=${remaining}s ==="
@@ -1021,6 +1121,19 @@ run_gradle_attempt() {
   set -e
 }
 
+# Bound result verification. Expiry is a terminal verification failure: it
+# returns nonzero in phase=verify, so on_exit classifies it as a
+# result-verification failure and never retries.
+run_result_verification() {
+  local status=0
+  timeout --signal=TERM --kill-after=2s "$VERIFY_TIMEOUT" \
+    python3 "$REPO_ROOT/scripts/ci/verify-instrumented-results.py" "$API_LEVEL" || status=$?
+  if ((status == 124)); then
+    echo "result verification timed out after $VERIFY_TIMEOUT" >&2
+  fi
+  return "$status"
+}
+
 # --- attempt 1 ------------------------------------------------------------
 
 phase=gradle
@@ -1034,7 +1147,7 @@ stop_logcat_capture
 
 if ((gradle_status == 0)); then
   phase=verify
-  python3 "$REPO_ROOT/scripts/ci/verify-instrumented-results.py" "$API_LEVEL"
+  run_result_verification
   phase=done
   exit 0
 fi
@@ -1112,7 +1225,7 @@ stop_logcat_capture
 
 if ((gradle_status == 0)); then
   phase=verify
-  python3 "$REPO_ROOT/scripts/ci/verify-instrumented-results.py" "$API_LEVEL"
+  run_result_verification
   echo "Recovered on attempt 2; attempt-1 diagnostics remain under $diagnostics_dir/attempt-1" >&2
   phase=done
   exit 0

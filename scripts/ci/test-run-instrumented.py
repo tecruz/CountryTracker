@@ -370,10 +370,42 @@ case "${1:-}" in
         if [[ -f $state_dir/stall-pid-missing ]]; then
           exit 1
         fi
+        if [[ -f $state_dir/pidof-sleep ]]; then
+          # Model a dump child that is still running when the monitor is
+          # stopped; the test checks that the whole process group dies.
+          echo "$$" >> "$state_dir/dump-descendant-pids.log"
+          sleep 30 &
+          echo "$!" >> "$state_dir/dump-descendant-pids.log"
+          wait
+          exit 0
+        fi
         echo 4242
         ;;
+      "run-as com.tecruz.countrytracker kill -3 "*)
+        if [[ -f $state_dir/run-as-denied ]]; then
+          echo "run-as: package not debuggable" >&2
+          exit 1
+        fi
+        echo "SIGQUIT via run-as $*"
+        ;;
       kill\ -3\ *)
-        echo "SIGQUIT $*"
+        # adbd drops to the shell UID, which cannot signal the app process.
+        echo "kill: Operation not permitted" >&2
+        exit 1
+        ;;
+      "run-as com.tecruz.countrytracker ls -t /data/anr")
+        if [[ -f $state_dir/run-as-denied || -f $state_dir/run-as-read-denied ]]; then
+          echo "ls: /data/anr: Permission denied" >&2
+          exit 1
+        fi
+        echo anr_0
+        ;;
+      "run-as com.tecruz.countrytracker cat /data/anr/anr_0")
+        if [[ -f $state_dir/run-as-denied || -f $state_dir/run-as-read-denied ]]; then
+          echo "cat: /data/anr/anr_0: Permission denied" >&2
+          exit 1
+        fi
+        echo "ANR trace for com.tecruz.countrytracker"
         ;;
       "dumpsys activity activities")
         echo "ACTIVITY MANAGER ACTIVITIES"
@@ -693,6 +725,25 @@ def require_dead_stall_monitors(box: Sandbox) -> None:
             "run-instrumented.sh" not in cmdline,
             f"stall monitor process {pid} survived: {cmdline!r}",
         )
+
+
+def process_is_alive(pid: int) -> bool:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    # State is the first field after the parenthesized command name.
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"
+
+
+def require_processes_dead(pids: list[int], timeout: float = 5.0) -> None:
+    remaining = list(pids)
+    deadline = time.monotonic() + timeout
+    while remaining and time.monotonic() < deadline:
+        remaining = [pid for pid in remaining if process_is_alive(pid)]
+        if remaining:
+            time.sleep(0.05)
+    require(not remaining, f"dump descendants survived: {remaining}")
 
 
 # --- scenarios ------------------------------------------------------------
@@ -1333,16 +1384,24 @@ def stall_with_unmatched_start_triggers_exactly_one_dump() -> None:
             f"expected one pidof call: {calls}",
         )
         require(
-            count_adb_calls(box, "shell kill -3 4242") == 1,
-            f"expected one SIGQUIT: {calls}",
+            count_adb_calls(box, "shell run-as com.tecruz.countrytracker kill -3 4242") == 1,
+            f"expected one run-as SIGQUIT: {calls}",
         )
         require(
-            count_adb_calls(box, "pull /data/anr") == 1,
-            f"expected one ANR pull: {calls}",
+            count_adb_calls(box, "shell run-as com.tecruz.countrytracker cat /data/anr/anr_0") == 1,
+            f"expected one run-as ANR read: {calls}",
         )
         require(
-            (box.diagnostics() / "stall-dump" / "anr" / "anr_0").exists(),
-            "pulled ANR trace missing",
+            count_adb_calls(box, "shell kill -3") == 0,
+            f"plain shell SIGQUIT must not be needed: {calls}",
+        )
+        require(
+            count_adb_calls(box, "root") == 0,
+            f"run-as retrieval must not restart adbd: {calls}",
+        )
+        require(
+            (box.diagnostics() / "stall-dump" / "anr-anr_0").exists(),
+            "run-as ANR trace missing",
         )
         require(
             "mCurrentFocus" in read(box.diagnostics() / "stall-dump" / "window-focus.txt"),
@@ -1596,6 +1655,263 @@ def capture_startup_delay_does_not_veto_recovery() -> None:
             box.failure_text("attempt-1/failure.txt"),
             "logcat_capture_healthy",
             "true",
+        )
+
+
+# --- third review round regressions ---------------------------------------
+
+
+def test_marker(kind: str, name: str) -> str:
+    return f"12-15 00:00:05.000  100  200 I TestRunner: {kind}: {name}"
+
+
+@scenario
+def sigquit_denied_still_collects_dumpsys() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="8s",
+        flags=("run-as-denied",),
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        calls = adb_calls(box)
+        require(
+            count_adb_calls(box, "shell run-as com.tecruz.countrytracker kill -3 4242") == 1,
+            f"expected one run-as SIGQUIT attempt: {calls}",
+        )
+        require(
+            count_adb_calls(box, "shell kill -3 4242") == 1,
+            f"expected the denied shell fallback: {calls}",
+        )
+        require(
+            count_adb_calls(box, "pull /data/anr") == 0,
+            f"no ANR pull without SIGQUIT: {calls}",
+        )
+        require_field(box.failure_text(), "stall_dump", "failed")
+        require("SIGQUIT failed" in box.failure_text(), box.failure_text())
+        require(
+            "mCurrentFocus" in read(box.diagnostics() / "stall-dump" / "window-focus.txt"),
+            "dumpsys window was skipped when SIGQUIT failed",
+        )
+        require(
+            "mResumedActivity" in read(box.diagnostics() / "stall-dump" / "activities.txt"),
+            "dumpsys activity was skipped when SIGQUIT failed",
+        )
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def run_as_read_denial_falls_back_to_root() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="8s",
+        flags=("run-as-read-denied",),
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        calls = adb_calls(box)
+        require(count_adb_calls(box, "root") == 1, f"expected one adb root fallback: {calls}")
+        require(
+            count_adb_calls(box, "pull /data/anr") == 1,
+            f"expected the root ANR pull: {calls}",
+        )
+        require(
+            (box.diagnostics() / "stall-dump" / "anr" / "anr_0").exists(),
+            "root ANR pull was not preserved",
+        )
+        require_field(box.failure_text(), "stall_dump", "taken")
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def stopping_the_stall_monitor_kills_active_dump_descendants() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="6s",
+        flags=("pidof-sleep",),
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        pids = [
+            int(line)
+            for line in read(box.state / "dump-descendant-pids.log").splitlines()
+            if line.strip().isdigit()
+        ]
+        require(pids, "the dump never started its adb/sleep descendants")
+        require_processes_dead(pids)
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def suite_start_and_failed_then_finished_tests_do_not_hide_a_stall() -> None:
+    first = "first(example.SampleTest)"
+    second = "second(example.SampleTest)"
+    stalled = "stalled(example.SampleTest)"
+    lines = (
+        "12-15 00:00:04.000  100  200 I TestRunner: run started: 3 tests",
+        test_marker("started", first),
+        test_marker("failed", first),
+        test_marker("finished", first),
+        test_marker("started", second),
+        test_marker("failed", second),
+        test_marker("finished", second),
+        test_marker("started", stalled),
+    )
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=lines,
+        timeout="8s",
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require(
+            count_adb_calls(box, "shell pidof com.tecruz.countrytracker") == 1,
+            f"expected exactly one dump: {adb_calls(box)}",
+        )
+        require_field(box.failure_text(), "unmatched_start", "true")
+        require_field(box.failure_text(), "last_started_test", stalled)
+        require(
+            stalled in read(box.diagnostics() / "stall-dump" / "status.txt"),
+            "the dump did not target the latest unmatched start",
+        )
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def failed_diagnostics_relocation_vetoes_retry_and_keeps_evidence() -> None:
+    with sandbox(
+        plan=("installer-failure-empty-xml", "installer-failure-second"),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        box._write_executable(
+            box.root / "bin" / "mv",
+            """#!/usr/bin/env bash
+set -u
+for arg in "$@"; do
+  if [[ $arg == */gradle.log ]]; then
+    echo "mv: simulated failure" >&2
+    exit 1
+  fi
+done
+exec /bin/mv "$@"
+""",
+        )
+        result = box.run()
+        require(result.returncode == 1, f"expected first failure status, got {result.returncode}")
+        require(box.invocations() == 1, f"retry must be cancelled, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "diagnostics preservation failed")
+        require(
+            (box.diagnostics() / "gradle.log").exists(),
+            "the original Gradle log was lost after a failed relocation",
+        )
+        require(
+            not (box.diagnostics() / "attempt-1" / "gradle.log").exists(),
+            "the failed relocation must not be reported as preserved",
+        )
+        require(
+            (box.connected_results() / "TEST-empty.xml").exists(),
+            "original results were removed without complete preservation",
+        )
+
+
+@scenario
+def verification_timeout_is_terminal() -> None:
+    real_python = shutil.which("python3")
+    require(real_python is not None, "python3 is not available")
+    for plan in (("success",), ("installer-failure-empty-xml", "success")):
+        with sandbox(
+            plan=plan,
+            retry_min=1,
+            timeout="30s",
+            env_extra={"INSTRUMENTED_VERIFY_TIMEOUT": "1s"},
+        ) as box:
+            box._write_executable(
+                box.root / "bin" / "python3",
+                f"""#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ $arg == *verify-instrumented-results.py ]]; then
+    exec sleep 30
+  fi
+done
+exec {real_python} "$@"
+""",
+            )
+            started = time.monotonic()
+            result = box.run()
+            elapsed = time.monotonic() - started
+            output = result.stdout + result.stderr
+            require(result.returncode == 124, f"expected verification timeout, got {result.returncode}\n{output}")
+            require(elapsed < 25, f"verification was not bounded: {elapsed:.1f}s")
+            require_field(box.failure_text(), "classification", "result-verification failure")
+            require_field(box.failure_text(), "retry", "no")
+            require("Recovered on attempt 2" not in output, output)
+
+
+@scenario
+def successful_gradle_with_nonregular_xml_fails_verification_quickly() -> None:
+    with sandbox(plan=("success",), timeout="30s") as box:
+        results = box.connected_results()
+        results.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(results / "TEST-pipe.xml")
+        started = time.monotonic()
+        result = box.run()
+        elapsed = time.monotonic() - started
+        require(result.returncode != 0, f"expected verification failure, got {result.returncode}")
+        require(elapsed < 20, f"verification blocked on a non-regular XML input: {elapsed:.1f}s")
+        require_field(box.failure_text(), "classification", "result-verification failure")
+        require("not a regular XML result file" in result.stderr, result.stderr)
+
+
+@scenario
+def retry_budget_exhausted_during_result_cleanup_returns_first_status() -> None:
+    with sandbox(
+        plan=("installer-failure", "success"),
+        timeout="8s",
+        retry_min=1,
+        env_extra={"FAKE_RM_SLEEP": "8"},
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected first failure status 1, got {result.returncode}")
+        require(box.invocations() == 1, f"second attempt must not start, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "insufficient remaining budget")
+        require("Insufficient remaining budget for attempt 2" in result.stderr, result.stderr)
+
+
+@scenario
+def monitor_log_allocation_failure_does_not_abort_the_run() -> None:
+    real_mktemp = shutil.which("mktemp")
+    require(real_mktemp is not None, "mktemp is not available")
+    with sandbox(plan=("success",), timeout="20s") as box:
+        box._write_executable(
+            box.root / "bin" / "mktemp",
+            f"""#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ $arg == *instrumented-stall-monitor* ]]; then
+    echo "mktemp: simulated failure" >&2
+    exit 7
+  fi
+done
+exec {real_mktemp} "$@"
+""",
+        )
+        result = box.run()
+        output = result.stdout + result.stderr
+        require(result.returncode == 0, f"monitor allocation failure aborted the run: {result.returncode}\n{output}")
+        require(box.invocations() == 1, f"expected one invocation, got {box.invocations()}")
+        require("stall monitor disabled" in output, output)
+        require(
+            not list((box.root / "runner-temp").glob("instrumented-stall-monitor.*.pid")),
+            "the monitor should be disabled for the attempt",
         )
 
 

@@ -19,7 +19,9 @@ from __future__ import annotations
 import argparse
 import glob
 import io
+import os
 import re
+import stat
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
@@ -391,6 +393,12 @@ def _parse_results(
     issues: list[ResultDocumentIssue] = []
 
     for path in paths:
+        try:
+            mode = os.stat(path).st_mode
+        except OSError as exc:
+            raise VerificationError(f"cannot read {path}: {exc}") from exc
+        if not stat.S_ISREG(mode):
+            raise VerificationError(f"not a regular XML result file: {path}")
         try:
             root = ET.parse(path).getroot()
         except ET.ParseError as exc:
@@ -792,6 +800,32 @@ class SampleTest {
             )
             if actual != 1:
                 failures.append(f"malformed XML on API {api_level}: expected 1, got {actual}")
+
+    # A non-regular XML input must be rejected without opening it (a FIFO would
+    # otherwise block the verifier forever).
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        _write_source(root)
+        reports = root / CONNECTED_REPORTS
+        results = root / CONNECTED_RESULTS
+        reports.mkdir(parents=True)
+        results.mkdir(parents=True)
+        (results / "TEST-valid.xml").write_text(
+            '<testsuite name="example.SampleTest" tests="1" failures="0" errors="0">'
+            '<testcase classname="example.SampleTest" name="passes"/></testsuite>',
+            encoding="utf-8",
+        )
+        os.mkfifo(results / "TEST-pipe.xml")
+        actual = verify(
+            "24",
+            repo_root=root,
+            reports_dir=reports,
+            results_dir=results,
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+        if actual != 1:
+            failures.append(f"non-regular XML input: expected 1, got {actual}")
 
     if failures:
         for failure in failures:
