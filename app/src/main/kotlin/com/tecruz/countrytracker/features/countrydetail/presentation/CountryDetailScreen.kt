@@ -258,10 +258,16 @@ fun CountryDetailScreen(
             draft = notesSessionNotes,
             onDraftChange = { notesSessionNotes = it },
             onDismiss = {
-                pendingNotesSubmission = null
-                notesSubmissionInFlight = false
-                showNotesDialog = false
-                onAction(CountryDetailAction.OnClearNotesSaveState)
+                // Guard synchronously: a dismissal (Cancel, back, outside tap) can be
+                // queued before the Saving state reaches composition. Closing here would
+                // clear the pending token while persistence continues, losing the draft
+                // if it fails. The guard is released by every terminal outcome.
+                if (!notesSubmissionInFlight) {
+                    pendingNotesSubmission = null
+                    notesSubmissionInFlight = false
+                    showNotesDialog = false
+                    onAction(CountryDetailAction.OnClearNotesSaveState)
+                }
             },
             onSave = { notes ->
                 // Guard synchronously: the Saving state cannot reach composition before
@@ -274,9 +280,11 @@ fun CountryDetailScreen(
                     onAction(CountryDetailAction.OnUpdateNotes(notes, submissionId))
                 }
             },
-            // The active submission, not just the Saving outcome, keeps the dialog
-            // locked: clearing the outcome must not re-enable editing mid-save.
-            isSaving = state.notesSaveState is NotesSaveState.Saving ||
+            // The in-flight request and the active submission, not just the Saving
+            // outcome, keep the dialog locked: neither a queued dismissal nor clearing
+            // the outcome may re-enable editing or close the editor mid-save.
+            isSaving = notesSubmissionInFlight ||
+                state.notesSaveState is NotesSaveState.Saving ||
                 state.activeNotesSubmissionId != null,
             saveError = (state.notesSaveState as? NotesSaveState.Failed)?.message,
         )
