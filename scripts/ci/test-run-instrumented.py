@@ -1,0 +1,807 @@
+#!/usr/bin/env python3
+"""Offline regression tests for ``scripts/ci/run-instrumented.sh``.
+
+The real wrapper, readiness probe and result verifier are copied into a
+throwaway repository layout together with fake ``gradlew`` and ``adb``
+executables. No Android tooling, emulator or network access is needed.
+
+Run with ``--self-test`` (used by CI) or without arguments.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+WRAPPER = REPO_ROOT / "scripts" / "ci" / "run-instrumented.sh"
+READINESS = REPO_ROOT / "scripts" / "ci" / "wait-for-emulator.sh"
+VERIFIER = REPO_ROOT / "scripts" / "ci" / "verify-instrumented-results.py"
+
+INSTALL_PROPERTY = "-Pandroid.experimental.testOptions.installApkTimeout=120"
+
+FAKE_GRADLEW = r"""#!/usr/bin/env bash
+set -u
+state_dir="${FAKE_STATE_DIR:?}"
+count_file="$state_dir/gradle-count"
+count=0
+[[ -f $count_file ]] && count=$(cat "$count_file")
+count=$((count + 1))
+echo "$count" > "$count_file"
+printf '%s\n' "$*" >> "$state_dir/gradle-args.log"
+date +%s > "$state_dir/gradle-start-$count"
+echo "$$" > "$state_dir/gradle-pid-$count"
+
+plan="$state_dir/gradle-plan"
+action=""
+if [[ -f $plan ]]; then
+  action=$(sed -n "${count}p" "$plan")
+fi
+[[ -n $action ]] || action=success
+
+installer_exception() {
+  cat >&2 <<'EOF'
+ConnectedDevice > Installing APK [emulator-5554]
+java.lang.RuntimeException: Failed to install APK /tmp/sandbox/app/build/outputs/apk/debug/app-debug.apk: Error: Unable to install the application
+	at com.android.tools.idea.testing.AdbApkInstaller.installApk(AdbApkInstaller.kt:41)
+AndroidTestRunner failed on emulator-5554
+EOF
+}
+
+write_result() {
+  local kind=$1
+  mkdir -p app/build/reports/androidTests/connected
+  mkdir -p app/build/outputs/androidTest-results/connected
+  case $kind in
+    valid)
+      cat > app/build/outputs/androidTest-results/connected/TEST-example.SampleTest.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="example.SampleTest" tests="1" failures="0" errors="0">
+  <testcase classname="example.SampleTest" name="passes" time="0.01"/>
+</testsuite>
+XML
+      ;;
+    empty)
+      cat > app/build/outputs/androidTest-results/connected/TEST-empty.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="example.SampleTest" tests="0" failures="0" errors="0"/>
+XML
+      ;;
+    testcase)
+      cat > app/build/outputs/androidTest-results/connected/TEST-example.SampleTest.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="example.SampleTest" tests="1" failures="0" errors="0">
+  <testcase classname="example.SampleTest" name="passes" time="0.01"/>
+</testsuite>
+XML
+      ;;
+    truncated)
+      printf '%s\n' '<testsuite><testcase classname="example.SampleTest" name="passes"' \
+        > app/build/outputs/androidTest-results/connected/TEST-truncated.xml
+      ;;
+  esac
+}
+
+case "$action" in
+  success)
+    write_result valid
+    echo "BUILD SUCCESSFUL"
+    exit 0
+    ;;
+  success-empty)
+    write_result empty
+    echo "BUILD SUCCESSFUL"
+    exit 0
+    ;;
+  success-no-results)
+    echo "BUILD SUCCESSFUL"
+    exit 0
+    ;;
+  installer-failure)
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-empty-xml)
+    write_result empty
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-testcase-xml)
+    write_result testcase
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-truncated-xml)
+    write_result truncated
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-transport)
+    echo "adb: device offline" >&2
+    installer_exception
+    exit 1
+    ;;
+  installer-failure-install-failed)
+    echo "java.lang.RuntimeException: Failed to install APK /tmp/app.apk: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]" >&2
+    exit 1
+    ;;
+  transport-failure)
+    echo "adb: device offline" >&2
+    exit 1
+    ;;
+  generic-install-activity)
+    echo "Running tests on devices"
+    echo "Installing APK app-debug.apk"
+    exit 1
+    ;;
+  assertion-failure)
+    echo "TestRunner: failed: passes(example.SampleTest)" >&2
+    echo "There were failing tests."
+    exit 1
+    ;;
+  build-failure)
+    echo "Could not resolve com.example:missing:1.0" >&2
+    exit 1
+    ;;
+  hang)
+    exec sleep 60
+    ;;
+  hang-with-installer-text)
+    installer_exception
+    exec sleep 60
+    ;;
+  sleep-then-installer-failure)
+    sleep "${FAKE_GRADLE_SLEEP:-3}"
+    installer_exception
+    exit 1
+    ;;
+  *)
+    echo "unknown fake gradle action: $action" >&2
+    exit 1
+    ;;
+esac
+"""
+
+FAKE_ADB = r"""#!/usr/bin/env bash
+set -u
+state_dir="${FAKE_STATE_DIR:?}"
+printf '%s\n' "$*" >> "$state_dir/adb-args.log"
+
+case "${1:-}" in
+  get-state)
+    if [[ -f $state_dir/device-offline ]]; then
+      echo offline
+    else
+      echo device
+    fi
+    ;;
+  devices)
+    echo "List of devices attached"
+    if [[ -f $state_dir/device-offline ]]; then
+      echo "emulator-5554 offline"
+    else
+      echo "emulator-5554 device"
+    fi
+    ;;
+  shell)
+    shift
+    case "$*" in
+      "getprop sys.boot_completed")
+        if [[ -f $state_dir/device-offline ]]; then
+          echo 0
+        else
+          echo 1
+        fi
+        ;;
+      getprop)
+        echo "[ro.build.version.sdk]: [24]"
+        ;;
+      "pm path android")
+        echo "package:/system/framework/framework-res.apk"
+        ;;
+      date*)
+        echo "12-15 00:00:00.000"
+        ;;
+      *)
+        echo ""
+        ;;
+    esac
+    ;;
+  logcat)
+    if [[ " $* " == *" -d "* ]]; then
+      if [[ -f $state_dir/diag-hang ]]; then
+        sleep 30
+      fi
+      if [[ -f $state_dir/diag-sleep ]]; then
+        sleep 1
+      fi
+      if [[ -f $state_dir/logcat-snapshot ]]; then
+        cat "$state_dir/logcat-snapshot"
+      else
+        echo "12-15 00:00:02.000  100  200 I TestRunner: finished: historical(example.OldTest)"
+      fi
+      exit 0
+    fi
+    echo "$$" >> "$state_dir/logcat-pids.log"
+    echo "12-15 00:00:05.000  100  200 I ActivityManager: start proc com.tecruz.countrytracker"
+    if [[ -f $state_dir/logcat-plan ]]; then
+      cat "$state_dir/logcat-plan"
+    fi
+    if [[ -f $state_dir/logcat-exit-immediately ]]; then
+      exit 1
+    fi
+    trap 'exit 0' TERM
+    while :; do sleep 0.1; done
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+"""
+
+SAMPLE_TEST = """package example
+
+class SampleTest {
+    @Test
+    fun passes() {}
+}
+"""
+
+
+def read(path: Path, default: str = "") -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return default
+
+
+class Sandbox:
+    """Isolated repository layout exercising the real wrapper."""
+
+    def __init__(
+        self,
+        *,
+        api: str = "24",
+        task: str = "connectedDebugAndroidTest",
+        plan: tuple[str, ...] = ("success",),
+        logcat_plan: tuple[str, ...] = (),
+        timeout: str = "10s",
+        retry_min: int | None = None,
+        diagnostics_timeout: str = "5s",
+        flags: tuple[str, ...] = (),
+        env_extra: dict[str, str] | None = None,
+    ) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="n09-wrapper-")
+        self.root = Path(self._tmp.name)
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.api = api
+        self.task = task
+        self.timeout = timeout
+        self.retry_min = retry_min
+        self.diagnostics_timeout = diagnostics_timeout
+        self.env_extra = env_extra or {}
+
+        ci_dir = self.root / "scripts" / "ci"
+        ci_dir.mkdir(parents=True)
+        shutil.copy2(WRAPPER, ci_dir / "run-instrumented.sh")
+        shutil.copy2(READINESS, ci_dir / "wait-for-emulator.sh")
+        shutil.copy2(VERIFIER, ci_dir / "verify-instrumented-results.py")
+
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        self._write_executable(bin_dir / "adb", FAKE_ADB)
+        self._write_executable(self.root / "gradlew", FAKE_GRADLEW)
+
+        source = self.root / "app" / "src" / "androidTest" / "kotlin" / "example" / "SampleTest.kt"
+        source.parent.mkdir(parents=True)
+        source.write_text(SAMPLE_TEST, encoding="utf-8")
+
+        (self.state / "gradle-plan").write_text("\n".join(plan) + "\n", encoding="utf-8")
+        if logcat_plan:
+            (self.state / "logcat-plan").write_text(
+                "\n".join(logcat_plan) + "\n", encoding="utf-8"
+            )
+        for flag in flags:
+            (self.state / flag).write_text("", encoding="utf-8")
+
+    @staticmethod
+    def _write_executable(path: Path, content: str) -> None:
+        path.write_text(content, encoding="utf-8")
+        path.chmod(0o755)
+
+    def environment(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env["PATH"] = str(self.root / "bin") + os.pathsep + env["PATH"]
+        env["RUNNER_TEMP"] = str(self.root / "runner-temp")
+        env["FAKE_STATE_DIR"] = str(self.state)
+        env["INSTRUMENTED_GRADLE_TIMEOUT"] = self.timeout
+        env["INSTRUMENTED_GRADLE_KILL_AFTER"] = "2s"
+        env["INSTRUMENTED_DIAGNOSTICS_TIMEOUT"] = self.diagnostics_timeout
+        env["INSTRUMENTED_API_LEVEL"] = self.api
+        if self.retry_min is not None:
+            env["INSTRUMENTED_RETRY_MIN_REMAINING"] = str(self.retry_min)
+        env.pop("ANDROID_HOME", None)
+        env.pop("ANDROID_SDK_ROOT", None)
+        env.update(self.env_extra)
+        return env
+
+    def command(self) -> list[str]:
+        return ["bash", str(self.root / "scripts" / "ci" / "run-instrumented.sh"), self.task]
+
+    def run(self, timeout: int = 120) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            self.command(),
+            cwd=self.root,
+            env=self.environment(),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
+    def start(self) -> subprocess.Popen[str]:
+        return subprocess.Popen(
+            self.command(),
+            cwd=self.root,
+            env=self.environment(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            start_new_session=True,
+        )
+
+    def invocations(self) -> int:
+        return int(read(self.state / "gradle-count", "0") or "0")
+
+    def gradle_args(self) -> list[str]:
+        return [line for line in read(self.state / "gradle-args.log").splitlines() if line]
+
+    def diagnostics(self) -> Path:
+        return self.root / "app" / "build" / "reports" / "instrumented-diagnostics"
+
+    def failure_text(self, relative: str = "failure.txt") -> str:
+        return read(self.diagnostics() / relative)
+
+    def logcat_pids(self) -> list[int]:
+        return [
+            int(line)
+            for line in read(self.state / "logcat-pids.log").splitlines()
+            if line.strip().isdigit()
+        ]
+
+    def close(self) -> None:
+        self._tmp.cleanup()
+
+
+@contextmanager
+def sandbox(**kwargs):
+    box = Sandbox(**kwargs)
+    try:
+        yield box
+    finally:
+        box.close()
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def require_field(text: str, field: str, value: str) -> None:
+    require(
+        re.search(rf"^{re.escape(field)}: {re.escape(value)}$", text, re.MULTILINE) is not None,
+        f"expected '{field}: {value}' in:\n{text}",
+    )
+
+
+def require_no_more_than_two_invocations(box: Sandbox) -> None:
+    require(box.invocations() <= 2, f"Gradle invoked {box.invocations()} times")
+
+
+def require_install_properties(box: Sandbox, task: str) -> None:
+    args = box.gradle_args()
+    for invocation in args:
+        require(task in invocation, f"missing task {task!r} in {invocation!r}")
+        require(INSTALL_PROPERTY in invocation, f"missing install property in {invocation!r}")
+        require("timeout_msec" not in invocation, f"unexpected timeout_msec in {invocation!r}")
+
+
+def require_dead_logcat(box: Sandbox) -> None:
+    for pid in box.logcat_pids():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            continue
+        except PermissionError:
+            continue
+        raise AssertionError(f"logcat capture process {pid} survived")
+
+
+# --- scenarios ------------------------------------------------------------
+
+SCENARIOS: list[tuple[str, callable]] = []
+
+
+def scenario(function):
+    SCENARIOS.append((function.__name__.replace("_", " "), function))
+    return function
+
+
+@scenario
+def successful_api24_fixture() -> None:
+    with sandbox(api="24", task="connectedDebugAndroidTest") as box:
+        result = box.run()
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(box.invocations() == 1, f"expected one invocation, got {box.invocations()}")
+        require_install_properties(box, "connectedDebugAndroidTest")
+        require("API 24 inventory complete: 1 eligible tests" in result.stdout, result.stdout)
+        require_dead_logcat(box)
+
+
+@scenario
+def successful_api37_fixture() -> None:
+    with sandbox(api="37.0", task="jacocoAndroidTestReport") as box:
+        result = box.run()
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(box.invocations() == 1, f"expected one invocation, got {box.invocations()}")
+        require_install_properties(box, "jacocoAndroidTestReport")
+        require("1 instrumented tests executed" in result.stdout, result.stdout)
+        require("inventory complete" not in result.stdout, "API 37 must not enforce the API 24 inventory")
+
+
+@scenario
+def explicit_installer_failure_followed_by_success() -> None:
+    with sandbox(
+        plan=("installer-failure", "success"),
+        retry_min=1,
+        timeout="60s",
+        flags=("diag-sleep",),
+    ) as box:
+        result = box.run()
+        output = result.stdout + result.stderr
+        require(result.returncode == 0, f"expected recovery, got {result.returncode}\n{output}")
+        require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
+        require_install_properties(box, "connectedDebugAndroidTest")
+        require(box.failure_text("attempt-1/failure.txt") != "", "attempt-1 diagnostics missing")
+        require_field(box.failure_text("attempt-1/failure.txt"), "retry", "yes")
+        require_field(box.failure_text("attempt-1/failure.txt"), "attempt", "1")
+        require_field(
+            box.failure_text("attempt-1/failure.txt"),
+            "classification",
+            "confirmed installer failure",
+        )
+        require_field(
+            box.failure_text("attempt-1/failure.txt"),
+            "retry_reason",
+            "explicit pre-instrumentation installer failure",
+        )
+        require("Recovered on attempt 2" in output, output)
+        require("classification: confirmed installer failure" in output, output)
+        require("retry: yes" in output, output)
+        require(
+            "retry_reason: explicit pre-instrumentation installer failure" in output, output
+        )
+        require(output.count("instrumented tests executed") == 1, output)
+
+        # The second watchdog comes from the first deadline and is reduced by
+        # Gradle execution plus diagnostics collection.
+        remaining = [
+            int(match.group(1))
+            for match in re.finditer(r"Gradle attempt \d+: task=\S+ remaining=(\d+)s", output)
+        ]
+        require(len(remaining) == 2, f"expected two watchdog values: {remaining}")
+        require(remaining[1] < remaining[0], f"second watchdog not reduced: {remaining}")
+        require_dead_logcat(box)
+
+
+@scenario
+def explicit_installer_failure_with_valid_empty_suite_xml() -> None:
+    with sandbox(plan=("installer-failure-empty-xml", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 0, f"expected recovery, got {result.returncode}\n{result.stdout}")
+        require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
+        require_field(box.failure_text("attempt-1/failure.txt"), "connected_xml", "empty")
+        require_field(box.failure_text("attempt-1/failure.txt"), "retry", "yes")
+
+
+@scenario
+def explicit_installer_failure_on_both_attempts() -> None:
+    with sandbox(plan=("installer-failure", "installer-failure"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected second failure, got {result.returncode}")
+        require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
+        require(box.failure_text() != "", "final diagnostics missing")
+        require_field(box.failure_text(), "attempt", "2")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "retry already consumed")
+        require_field(box.failure_text(), "exit_code", "1")
+        require(box.failure_text("attempt-1/failure.txt") != "", "attempt-1 diagnostics lost")
+
+
+@scenario
+def installer_failure_followed_by_different_failure() -> None:
+    with sandbox(plan=("installer-failure", "assertion-failure"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected second failure, got {result.returncode}")
+        require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
+        require_field(box.failure_text(), "attempt", "2")
+        require_field(box.failure_text(), "retry", "no")
+        require("failing tests" in box.failure_text("gradle.log").lower()
+                or "TestRunner" in box.failure_text("gradle.log"), "second failure evidence missing")
+
+
+@scenario
+def watchdog_expiry_without_xml() -> None:
+    with sandbox(plan=("hang",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require(box.invocations() == 1, f"watchdog must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "watchdog expired")
+        require(not (box.diagnostics() / "attempt-1").exists(), "unexpected attempt-1")
+        require_dead_logcat(box)
+
+
+@scenario
+def installer_exception_before_watchdog_expiry() -> None:
+    with sandbox(plan=("hang-with-installer-text",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require(box.invocations() == 1, f"watchdog must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "installer_failure_detected", "true")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "watchdog expired")
+
+
+@scenario
+def installer_exception_after_test_start_marker_without_xml() -> None:
+    marker = "12-15 00:00:05.000  100  200 I TestRunner: started: passes(example.SampleTest)"
+    with sandbox(
+        plan=("installer-failure", "success"),
+        logcat_plan=(marker,),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"start marker must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "test_start_detected", "true")
+        require_field(box.failure_text(), "retry_reason", "TestRunner start marker observed")
+        require("passes(example.SampleTest)" in box.failure_text(), "started test not retained")
+
+
+@scenario
+def installer_exception_with_testcase_xml_without_marker() -> None:
+    with sandbox(plan=("installer-failure-testcase-xml", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"testcase XML must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "testcase_xml_present", "true")
+        require_field(box.failure_text(), "retry_reason", "testcase XML present")
+        require(
+            (box.diagnostics() / "partial-results" / "TEST-example.SampleTest.xml").exists(),
+            "partial XML was not preserved",
+        )
+
+
+@scenario
+def installer_exception_with_truncated_testcase_xml() -> None:
+    with sandbox(plan=("installer-failure-truncated-xml", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"truncated XML must veto retry, got {box.invocations()}")
+        require_field(box.failure_text(), "testcase_xml_present", "true")
+        require_field(box.failure_text(), "retry_reason", "testcase XML present")
+
+
+@scenario
+def installer_exception_with_insufficient_remaining_budget() -> None:
+    with sandbox(
+        plan=("sleep-then-installer-failure", "success"),
+        timeout="8s",
+        env_extra={"FAKE_GRADLE_SLEEP": "2"},
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"budget veto expected, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "insufficient remaining budget")
+
+
+@scenario
+def installer_exception_with_missing_or_interrupted_capture() -> None:
+    with sandbox(
+        plan=("installer-failure", "success"),
+        retry_min=1,
+        timeout="60s",
+        flags=("logcat-exit-immediately",),
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"capture veto expected, got {box.invocations()}")
+        require_field(box.failure_text(), "logcat_capture_healthy", "false")
+        require_field(box.failure_text(), "retry_reason", "capture unavailable")
+
+
+@scenario
+def explicit_adb_transport_failure() -> None:
+    with sandbox(plan=("transport-failure",), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"transport failure must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+
+
+@scenario
+def installer_failure_containing_explicit_transport_error() -> None:
+    with sandbox(plan=("installer-failure-transport", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"transport veto expected, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "adb transport failure")
+
+
+@scenario
+def deterministic_apk_rejection() -> None:
+    with sandbox(plan=("installer-failure-install-failed", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"rejection must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "deterministic APK rejection")
+
+
+@scenario
+def generic_timeout_or_unrelated_installation_message() -> None:
+    with sandbox(plan=("generic-install-activity", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"activity alone must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "no explicit installer exception")
+
+
+@scenario
+def assertion_failure_or_runtime_crash() -> None:
+    with sandbox(plan=("assertion-failure", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"assertion failure must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+
+
+@scenario
+def build_or_dependency_failure() -> None:
+    with sandbox(plan=("build-failure", "success"), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"build failure must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+
+
+@scenario
+def readiness_failure() -> None:
+    with sandbox(flags=("device-offline",), env_extra={
+        "EMULATOR_READY_TIMEOUT_SECONDS": "2",
+        "EMULATOR_POLL_SECONDS": "1",
+        "ADB_TIMEOUT_SECONDS": "2",
+    }) as box:
+        result = box.run()
+        require(result.returncode != 0, f"expected readiness failure, got {result.returncode}")
+        require(box.invocations() == 0, f"Gradle must not run, got {box.invocations()}")
+        require_field(box.failure_text(), "classification", "boot/readiness failure")
+
+
+@scenario
+def failed_result_verification() -> None:
+    with sandbox(plan=("success-no-results",), retry_min=1, timeout="60s") as box:
+        result = box.run()
+        require(result.returncode != 0, f"expected verification failure, got {result.returncode}")
+        require(box.invocations() == 1, f"verification failure must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "classification", "result-verification failure")
+
+
+@scenario
+def successful_second_invocation_without_fresh_valid_results() -> None:
+    with sandbox(
+        plan=("installer-failure-empty-xml", "success-no-results"),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode != 0, f"expected verification failure, got {result.returncode}")
+        require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
+        require(box.failure_text("attempt-1/failure.txt") != "", "attempt-1 diagnostics lost")
+        require("no executed instrumented tests" in result.stdout + result.stderr
+                or "connected test report directory not found" in result.stdout + result.stderr,
+                result.stdout + result.stderr)
+
+
+@scenario
+def hanging_diagnostic_command_remains_bounded() -> None:
+    started = time.monotonic()
+    with sandbox(
+        plan=("installer-failure", "success"),
+        timeout="8s",
+        diagnostics_timeout="3s",
+        flags=("diag-hang",),
+    ) as box:
+        result = box.run()
+        elapsed = time.monotonic() - started
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(elapsed < 30, f"diagnostics were not bounded: {elapsed:.1f}s")
+        require_field(box.failure_text(), "exit_code", "1")
+
+
+@scenario
+def background_capture_cleaned_up_after_interruption() -> None:
+    with sandbox(plan=("hang",), timeout="60s") as box:
+        process = box.start()
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if (box.state / "gradle-start-1").exists():
+                break
+            time.sleep(0.05)
+        require((box.state / "gradle-start-1").exists(), "Gradle never started")
+        process.send_signal(signal.SIGTERM)
+        # Model the CI process-group termination of the foreground Gradle child
+        # so the shell can run its TERM/EXIT traps; logcat itself is not
+        # signalled and must be cleaned up by the wrapper.
+        gradle_pid = read(box.state / "gradle-pid-1").strip()
+        if gradle_pid.isdigit():
+            try:
+                os.kill(int(gradle_pid), signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        try:
+            process.wait(timeout=30)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            if process.stdout is not None:
+                process.stdout.close()
+        require(box.logcat_pids(), "logcat capture never started")
+        require_dead_logcat(box)
+        # Clean up the orphaned fake Gradle sleep left by the interruption.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+# --- runner ---------------------------------------------------------------
+
+
+def run_scenarios() -> int:
+    failures: list[str] = []
+    for description, function in SCENARIOS:
+        try:
+            function()
+        except AssertionError as exc:
+            failures.append(f"{description}: {exc}")
+            print(f"FAIL {description}: {exc}", file=sys.stderr)
+        else:
+            print(f"ok   {description}")
+    if failures:
+        print(f"{len(failures)} of {len(SCENARIOS)} wrapper scenarios failed", file=sys.stderr)
+        return 1
+    print(f"run-instrumented wrapper self-test OK ({len(SCENARIOS)} scenarios)")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true", help="run the offline scenarios")
+    parser.parse_args(argv)
+    return run_scenarios()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
