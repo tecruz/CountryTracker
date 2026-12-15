@@ -24,6 +24,8 @@
 #   INSTRUMENTED_RETRY_MIN_REMAINING  minimum remaining seconds to authorize a retry
 #                                    (default: 360; the offline harness overrides it)
 #   INSTRUMENTED_XML_INSPECT_TIMEOUT  bound for one connected XML inspection (default: 30s)
+#   INSTRUMENTED_STALL_SECONDS  no TestRunner progress before a stall dump (default: 300)
+#   INSTRUMENTED_STALL_POLL_SECONDS  stall monitor poll interval (default: 30)
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -42,6 +44,21 @@ API_LEVEL="${INSTRUMENTED_API_LEVEL:-24}"
 INSTALL_APK_TIMEOUT="${INSTRUMENTED_INSTALL_APK_TIMEOUT:-120}"
 RETRY_MIN_REMAINING="${INSTRUMENTED_RETRY_MIN_REMAINING:-360}"
 XML_INSPECT_TIMEOUT="${INSTRUMENTED_XML_INSPECT_TIMEOUT:-30}"
+
+# A zero, negative or non-numeric override falls back to the production value
+# instead of disabling the monitor or making it spin.
+positive_int_or() {
+  local value=$1 default=$2
+  if [[ $value =~ ^[0-9]+$ ]] && ((10#$value > 0)); then
+    echo "$((10#$value))"
+  else
+    echo "$default"
+  fi
+}
+
+STALL_SECONDS=$(positive_int_or "${INSTRUMENTED_STALL_SECONDS:-300}" 300)
+STALL_POLL_SECONDS=$(positive_int_or "${INSTRUMENTED_STALL_POLL_SECONDS:-30}" 30)
+STALL_ADB_TIMEOUT=10
 
 RUNNER_TEMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 mkdir -p "$RUNNER_TEMP"
@@ -85,6 +102,8 @@ logcat_stream=""
 logcat_pid=""
 logcat_capture_healthy=false
 logcat_capture_note=""
+
+stall_monitor_pid=""
 
 classification=unknown
 installer_failure_detected=false
@@ -153,6 +172,7 @@ start_logcat_capture() {
 
   adb logcat -v threadtime > "$logcat_stream" 2>&1 &
   logcat_pid=$!
+  start_stall_monitor "$attempt_number"
   if ((clear_status == 0)); then
     logcat_capture_healthy=true
   fi
@@ -173,8 +193,236 @@ check_logcat_capture() {
 
 # Bounded so a stalled capture cannot consume the job timeout.
 stop_logcat_capture() {
+  stop_stall_monitor
   local pid=${logcat_pid:-}
   logcat_pid=""
+  [[ -n $pid ]] || return 0
+  if kill -0 "$pid" 2> /dev/null; then
+    kill -TERM "$pid" 2> /dev/null || true
+    local i
+    for i in 1 2 3 4 5; do
+      kill -0 "$pid" 2> /dev/null || break
+      sleep 0.2
+    done
+    kill -KILL "$pid" 2> /dev/null || true
+  fi
+  wait "$pid" 2> /dev/null || true
+}
+
+# --- stall monitor --------------------------------------------------------
+
+# Best-effort thread dump for a test that started and then made no progress.
+# The monitor runs in the background beside the logcat capture and is stopped
+# and reaped with it. It never influences the wrapper's exit status: every
+# device call is bounded, every failure is recorded, and the dump is attempted
+# at most once per attempt.
+
+# Record the status fields in the stall status file. Values are single-line.
+write_stall_status() {
+  local status_file=$1 dump_state=$2 stalled_test=$3 attempt_number=$4 note=$5
+  {
+    echo "stall_dump: $dump_state"
+    echo "stalled_test: $stalled_test"
+    echo "attempt: $attempt_number"
+    echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "note: ${note:-none}"
+  } > "$status_file" 2> /dev/null || true
+}
+
+# Read one status field; missing files or fields report "none".
+stall_field() {
+  local key=$1 file=$2 value
+  if [[ ! -f $file ]]; then
+    echo none
+    return 0
+  fi
+  value=$(grep -a "^$key: " "$file" | tail -n 1 || true)
+  if [[ -z $value ]]; then
+    echo none
+  else
+    echo "${value#"$key": }"
+  fi
+}
+
+take_stall_dump() {
+  local attempt_number=$1
+  local stalled_test=$2
+  local dump_dir="$diagnostics_dir/stall-dump"
+  local status_file="$dump_dir/status.txt"
+  mkdir -p "$dump_dir" 2> /dev/null || return 0
+
+  write_stall_status "$status_file" attempted "$stalled_test" "$attempt_number" "collecting"
+  {
+    echo "Stall thread dump"
+    echo "================="
+    echo "TestRunner reported 'started: $stalled_test' with no matching"
+    echo "finished/failed marker and no new TestRunner line for at least"
+    echo "${STALL_SECONDS}s (poll ${STALL_POLL_SECONDS}s, attempt $attempt_number)."
+    echo "Best effort: every adb call is bounded and failures are recorded."
+    echo
+  } > "$dump_dir/README.txt" 2> /dev/null || true
+
+  local note=""
+  local raw="" pid=""
+  raw=$(timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+    adb shell pidof com.tecruz.countrytracker 2> /dev/null || true)
+  read -r pid _ <<< "${raw//$'\r'/}" || true
+  if [[ -z $pid ]]; then
+    note="app process not found"
+  elif [[ ! $pid =~ ^[0-9]+$ ]]; then
+    note="unexpected pid '$pid'"
+    pid=""
+  fi
+
+  local sigquit_sent=false
+  if [[ -n $pid ]]; then
+    local sigquit_status=0
+    timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+      adb shell kill -3 "$pid" > "$dump_dir/sigquit.txt" 2>&1 || sigquit_status=$?
+    if ((sigquit_status == 0)); then
+      sigquit_sent=true
+      note="SIGQUIT sent to $pid"
+    else
+      note="SIGQUIT failed for $pid (exit $sigquit_status)"
+    fi
+  fi
+
+  if [[ $sigquit_sent == true ]]; then
+    # Give the runtime a moment to write the ANR trace.
+    sleep 3
+
+    local debuggable=""
+    raw=$(timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+      adb shell getprop ro.debuggable 2> /dev/null || true)
+    read -r debuggable _ <<< "${raw//$'\r'/}" || true
+    if [[ $debuggable == 1 ]]; then
+      local root_status=0
+      timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+        adb root > "$dump_dir/adb-root.txt" 2>&1 || root_status=$?
+      if ((root_status == 0)); then
+        timeout --signal=TERM --kill-after=2s 20s \
+          adb wait-for-device >> "$dump_dir/adb-root.txt" 2>&1 \
+          || note="$note; wait-for-device failed"
+      else
+        note="$note; adb root failed (exit $root_status)"
+      fi
+      if timeout --signal=TERM --kill-after=2s 20s \
+        adb pull /data/anr "$dump_dir/anr" > "$dump_dir/pull-anr.txt" 2>&1; then
+        note="$note; /data/anr pulled"
+      else
+        local newest=""
+        newest=$(timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+          adb shell 'ls -t /data/anr 2>/dev/null | head -n 1' 2> /dev/null || true)
+        newest=${newest//$'\r'/}
+        newest=${newest%%$'\n'*}
+        if [[ -n $newest && $newest != */* ]]; then
+          if timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+            adb shell cat "/data/anr/$newest" > "$dump_dir/anr-$newest" 2>&1; then
+            note="$note; newest ANR file copied ($newest)"
+          else
+            note="$note; ANR file copy failed"
+          fi
+        else
+          note="$note; /data/anr unavailable"
+        fi
+      fi
+    else
+      note="$note; ro.debuggable=${debuggable:-unknown}, ANR pull skipped"
+    fi
+
+    local dumpsys_status=0
+    timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+      adb shell dumpsys activity activities > "$dump_dir/activities-full.txt" 2>&1 \
+      || dumpsys_status=$?
+    if ((dumpsys_status != 0)); then
+      note="$note; dumpsys activity failed (exit $dumpsys_status)"
+    fi
+    head -n 80 "$dump_dir/activities-full.txt" > "$dump_dir/activities.txt" 2> /dev/null || true
+    rm -f "$dump_dir/activities-full.txt"
+
+    dumpsys_status=0
+    timeout --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s" \
+      adb shell dumpsys window > "$dump_dir/window-full.txt" 2>&1 \
+      || dumpsys_status=$?
+    grep -aE 'mCurrentFocus|mFocusedApp|mFocusedWindow|mLastFocus' \
+      "$dump_dir/window-full.txt" 2> /dev/null \
+      | head -n 20 > "$dump_dir/window-focus.txt" 2> /dev/null || true
+    if ((dumpsys_status != 0)); then
+      note="$note; dumpsys window failed (exit $dumpsys_status)"
+    fi
+    rm -f "$dump_dir/window-full.txt"
+  fi
+
+  local dump_state=failed
+  if [[ $sigquit_sent == true ]]; then
+    dump_state=taken
+  fi
+  write_stall_status "$status_file" "$dump_state" "$stalled_test" "$attempt_number" "$note"
+  {
+    echo "stall_dump: $dump_state"
+    echo "stalled_test: $stalled_test"
+    echo "note: ${note:-none}"
+  } >> "$dump_dir/README.txt" 2> /dev/null || true
+}
+
+# Poll the attempt-local logcat stream. A dump is attempted once when the
+# TestRunner line count has not moved for STALL_SECONDS and the last line is an
+# unmatched started marker.
+stall_monitor_loop() {
+  local stream=$1 attempt_number=$2
+  local last_count=-1 last_change now count last_line started finished
+  local dumped=0 sleep_pid="" stop=0
+  trap 'stop=1; kill "$sleep_pid" 2> /dev/null || true' TERM
+  last_change=$(date +%s)
+
+  while ((stop == 0)); do
+    sleep "$STALL_POLL_SECONDS" &
+    sleep_pid=$!
+    wait "$sleep_pid" 2> /dev/null || true
+    sleep_pid=""
+    ((stop == 0)) || break
+    [[ -f $stream ]] || continue
+
+    count=$(grep -ac 'TestRunner:' "$stream" || true)
+    count=${count:-0}
+    now=$(date +%s)
+    if [[ $count != "$last_count" ]]; then
+      last_count=$count
+      last_change=$now
+      continue
+    fi
+    ((now - last_change >= STALL_SECONDS)) || continue
+    ((dumped == 0)) || continue
+
+    last_line=$(grep -a 'TestRunner:' "$stream" | tail -n 1 || true)
+    [[ $last_line == *"TestRunner: started:"* ]] || continue
+    started=$(grep -acE 'TestRunner.*started:' "$stream" || true)
+    finished=$(grep -acE 'TestRunner.*(finished|failed):' "$stream" || true)
+    (( ${started:-0} > ${finished:-0} )) || continue
+
+    dumped=1
+    take_stall_dump "$attempt_number" "${last_line#*TestRunner: started: }"
+  done
+}
+
+start_stall_monitor() {
+  local attempt_number=$1
+  local monitor_log
+  monitor_log=$(mktemp "$RUNNER_TEMP/instrumented-stall-monitor.${attempt_number}.XXXXXX.log")
+  temp_files+=("$monitor_log")
+  stall_monitor_loop "$logcat_stream" "$attempt_number" > "$monitor_log" 2>&1 &
+  stall_monitor_pid=$!
+  # Kept outside the temp cleanup so a completed run can be audited for
+  # leftover monitor processes.
+  echo "$stall_monitor_pid" > "$RUNNER_TEMP/instrumented-stall-monitor.${attempt_number}.pid" \
+    2> /dev/null || true
+}
+
+# Bounded stop: TERM, a short grace period, then KILL and reap. A dump in
+# progress can delay the trap by at most one bounded adb call.
+stop_stall_monitor() {
+  local pid=${stall_monitor_pid:-}
+  stall_monitor_pid=""
   [[ -n $pid ]] || return 0
   if kill -0 "$pid" 2> /dev/null; then
     kill -TERM "$pid" 2> /dev/null || true
@@ -510,6 +758,9 @@ write_failure_summary() {
     echo "execution_evidence: $execution_evidence"
     echo "last_started_test: ${last_started_test:-none}"
     echo "unmatched_start: $unmatched_start"
+    echo "stall_dump: $(stall_field stall_dump "$out_dir/stall-dump/status.txt")"
+    echo "stall_dump_test: $(stall_field stalled_test "$out_dir/stall-dump/status.txt")"
+    echo "stall_dump_note: $(stall_field note "$out_dir/stall-dump/status.txt")"
     echo "classification: $classification"
     echo "installer_failure_detected: $installer_failure_detected"
     echo "retry: $retry_label"

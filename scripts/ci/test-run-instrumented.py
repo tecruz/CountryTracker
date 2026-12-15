@@ -353,16 +353,56 @@ case "${1:-}" in
           echo 1
         fi
         ;;
+      "getprop ro.debuggable")
+        if [[ -f $state_dir/not-debuggable ]]; then
+          echo 0
+        else
+          echo 1
+        fi
+        ;;
       getprop)
         echo "[ro.build.version.sdk]: [24]"
         ;;
       "pm path android")
         echo "package:/system/framework/framework-res.apk"
         ;;
+      "pidof com.tecruz.countrytracker")
+        if [[ -f $state_dir/stall-pid-missing ]]; then
+          exit 1
+        fi
+        echo 4242
+        ;;
+      kill\ -3\ *)
+        echo "SIGQUIT $*"
+        ;;
+      "dumpsys activity activities")
+        echo "ACTIVITY MANAGER ACTIVITIES"
+        echo "  mResumedActivity: ActivityRecord{1 u0 com.tecruz.countrytracker/.MainActivity}"
+        ;;
+      "dumpsys window")
+        echo "WINDOW MANAGER WINDOWS"
+        echo "  mCurrentFocus=Window{1 u0 com.tecruz.countrytracker/com.tecruz.countrytracker.MainActivity}"
+        echo "  mFocusedApp=ActivityRecord{1 u0 com.tecruz.countrytracker/.MainActivity}"
+        ;;
       *)
         echo ""
         ;;
     esac
+    ;;
+  root)
+    echo "adbd is already running as root"
+    ;;
+  wait-for-device)
+    echo "waiting for device"
+    ;;
+  pull)
+    source_path=${2:-}
+    destination=${3:-}
+    if [[ -n $destination ]]; then
+      mkdir -p "$destination"
+      echo "ANR trace placeholder for $source_path" > "$destination/anr_0"
+    fi
+    echo "1 file pulled"
     ;;
   logcat)
     if [[ " $* " == *" -c "* ]]; then
@@ -404,7 +444,14 @@ case "${1:-}" in
       exit 1
     fi
     trap 'exit 0' TERM
-    while :; do sleep 0.1; done
+    while :; do
+      if [[ -f $state_dir/logcat-tick ]]; then
+        sleep "$(cat "$state_dir/logcat-tick")"
+        echo "12-15 00:00:06.000  100  200 I TestRunner: finished: tick(example.SampleTest)"
+      else
+        sleep 0.1
+      fi
+    done
     ;;
   *)
     exit 0
@@ -615,6 +662,37 @@ def require_dead_logcat(box: Sandbox) -> None:
         except PermissionError:
             continue
         raise AssertionError(f"logcat capture process {pid} survived")
+
+
+def adb_calls(box: Sandbox) -> list[str]:
+    return [line for line in read(box.state / "adb-args.log").splitlines() if line]
+
+
+def count_adb_calls(box: Sandbox, prefix: str) -> int:
+    return sum(1 for call in adb_calls(box) if call.startswith(prefix))
+
+
+def require_dead_stall_monitors(box: Sandbox) -> None:
+    pid_files = sorted((box.root / "runner-temp").glob("instrumented-stall-monitor.*.pid"))
+    require(pid_files, "the stall monitor never started")
+    for path in pid_files:
+        pid = int(read(path).strip() or "0")
+        require(pid > 0, f"invalid monitor pid in {path}")
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            continue
+        except PermissionError:
+            continue
+        cmdline = ""
+        try:
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace")
+        except OSError:
+            pass
+        require(
+            "run-instrumented.sh" not in cmdline,
+            f"stall monitor process {pid} survived: {cmdline!r}",
+        )
 
 
 # --- scenarios ------------------------------------------------------------
@@ -1215,11 +1293,136 @@ def background_capture_cleaned_up_after_interruption() -> None:
                 process.stdout.close()
         require(box.logcat_pids(), "logcat capture never started")
         require_dead_logcat(box)
+        require_dead_stall_monitors(box)
         # Clean up the orphaned fake Gradle sleep left by the interruption.
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+# --- stall thread dump ----------------------------------------------------
+
+STALL_ENV = {
+    "INSTRUMENTED_STALL_SECONDS": "1",
+    "INSTRUMENTED_STALL_POLL_SECONDS": "1",
+}
+STALL_STARTED = (
+    "12-15 00:00:05.000  100  200 I TestRunner: "
+    "started: worldMap(example.WorldMapTest)"
+)
+STALL_FINISHED = (
+    "12-15 00:00:06.000  100  200 I TestRunner: "
+    "finished: worldMap(example.WorldMapTest)"
+)
+
+
+@scenario
+def stall_with_unmatched_start_triggers_exactly_one_dump() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="10s",
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        calls = adb_calls(box)
+        require(
+            count_adb_calls(box, "shell pidof com.tecruz.countrytracker") == 1,
+            f"expected one pidof call: {calls}",
+        )
+        require(
+            count_adb_calls(box, "shell kill -3 4242") == 1,
+            f"expected one SIGQUIT: {calls}",
+        )
+        require(
+            count_adb_calls(box, "pull /data/anr") == 1,
+            f"expected one ANR pull: {calls}",
+        )
+        require(
+            (box.diagnostics() / "stall-dump" / "anr" / "anr_0").exists(),
+            "pulled ANR trace missing",
+        )
+        require(
+            "mCurrentFocus" in read(box.diagnostics() / "stall-dump" / "window-focus.txt"),
+            "window focus lines missing",
+        )
+        require_field(box.failure_text(), "stall_dump", "taken")
+        require_field(box.failure_text(), "stall_dump_test", "worldMap(example.WorldMapTest)")
+        require("SIGQUIT sent to 4242" in box.failure_text(), box.failure_text())
+        require_dead_stall_monitors(box)
+        require_dead_logcat(box)
+
+
+@scenario
+def no_stall_dump_when_last_test_line_finished() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED, STALL_FINISHED),
+        timeout="6s",
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require(count_adb_calls(box, "shell pidof") == 0, f"unexpected dump: {adb_calls(box)}")
+        require(
+            not (box.diagnostics() / "stall-dump" / "status.txt").exists(),
+            "a dump was recorded for a finished test",
+        )
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def no_stall_dump_while_test_lines_keep_arriving() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="6s",
+        env_extra={
+            "INSTRUMENTED_STALL_SECONDS": "2",
+            "INSTRUMENTED_STALL_POLL_SECONDS": "1",
+        },
+    ) as box:
+        (box.state / "logcat-tick").write_text("0.3", encoding="utf-8")
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require(count_adb_calls(box, "shell pidof") == 0, f"unexpected dump: {adb_calls(box)}")
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def stall_dump_failure_keeps_the_exit_status() -> None:
+    with sandbox(
+        plan=("hang",),
+        logcat_plan=(STALL_STARTED,),
+        timeout="8s",
+        flags=("stall-pid-missing",),
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"dump failure changed the status: {result.returncode}")
+        require(
+            count_adb_calls(box, "shell pidof com.tecruz.countrytracker") == 1,
+            f"expected one pidof attempt: {adb_calls(box)}",
+        )
+        require(count_adb_calls(box, "shell kill -3") == 0, "SIGQUIT sent without a pid")
+        require_field(box.failure_text(), "stall_dump", "failed")
+        require("app process not found" in box.failure_text(), box.failure_text())
+        require_dead_stall_monitors(box)
+
+
+@scenario
+def stall_monitor_is_reaped_on_success_failure_and_watchdog() -> None:
+    for plan, timeout in (
+        (("success",), "10s"),
+        (("assertion-failure",), "10s"),
+        (("hang",), "2s"),
+    ):
+        with sandbox(plan=plan, timeout=timeout) as box:
+            box.run()
+            require_dead_stall_monitors(box)
+            require_dead_logcat(box)
 
 
 # --- second review round regressions --------------------------------------

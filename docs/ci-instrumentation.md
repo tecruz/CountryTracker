@@ -39,6 +39,7 @@ wrapper) alive.
 | Initial readiness | 180-second shared probe deadline |
 | Connected APK installation | 120 seconds per installer invocation |
 | Gradle execution | One shared 20-minute deadline |
+| Stall detection | 300 seconds without a new `TestRunner:` line, polled every 30 seconds |
 | Minimum remaining budget for retry | 360 seconds |
 | Gradle forced termination grace | 30 seconds |
 | One connected XML inspection | 30 seconds |
@@ -49,8 +50,9 @@ wrapper) alive.
 The 20-minute watchdog, the 30-second kill grace and the 75-second diagnostics
 timeout keep their previous production values. Offline tests can override them
 with `INSTRUMENTED_GRADLE_TIMEOUT`, `INSTRUMENTED_GRADLE_KILL_AFTER`,
-`INSTRUMENTED_DIAGNOSTICS_TIMEOUT`, `INSTRUMENTED_RETRY_MIN_REMAINING` and
-`INSTRUMENTED_XML_INSPECT_TIMEOUT`.
+`INSTRUMENTED_DIAGNOSTICS_TIMEOUT`, `INSTRUMENTED_RETRY_MIN_REMAINING`,
+`INSTRUMENTED_XML_INSPECT_TIMEOUT`, `INSTRUMENTED_STALL_SECONDS` and
+`INSTRUMENTED_STALL_POLL_SECONDS`.
 
 ### APK installation timeout
 
@@ -150,6 +152,35 @@ so a stalled capture cannot consume the job timeout. Capture failure vetoes
 automatic retry but does not fail an otherwise successful, verified suite. The
 bounded `adb logcat -d` snapshot remains a secondary evidence source.
 
+## Stall thread dump
+
+While Gradle runs, a background monitor polls the attempt-local logcat stream
+every `INSTRUMENTED_STALL_POLL_SECONDS` (default 30) and counts the
+`TestRunner:` lines. When the count has not changed for
+`INSTRUMENTED_STALL_SECONDS` (default 300) and the last line is a `started:`
+marker with no matching `finished:`/`failed:` marker, it attempts one
+best-effort thread dump per attempt:
+
+1. `adb shell pidof com.tecruz.countrytracker` (instrumentation runs in the app
+   process).
+2. `adb shell kill -3 <pid>` (SIGQUIT), followed by a three-second wait for the
+   runtime to write the ANR trace.
+3. Only when `getprop ro.debuggable` is `1`: `adb root`, a bounded
+   `adb wait-for-device`, then `adb pull /data/anr` (falling back to `cat` of the
+   newest ANR file).
+4. Bounded `dumpsys activity activities` and `dumpsys window` focus lines.
+
+Every adb call is wrapped in `timeout`. Output goes to
+`app/build/reports/instrumented-diagnostics/stall-dump/` (`status.txt`,
+`README.txt`, `sigquit.txt`, `anr/`, `activities.txt`, `window-focus.txt` and
+per-command logs). Failures are recorded in `status.txt`/`README.txt` and never
+change the wrapper's exit status; `failure.txt` repeats `stall_dump`,
+`stall_dump_test` and `stall_dump_note`. The monitor starts with the logcat
+capture and is stopped and reaped with it (TERM, a short grace period, KILL), so
+it cannot outlive the attempt or block the job. `adb root` may restart adbd and
+end the logcat capture; that only affects retry eligibility, which a watchdog
+hang never uses.
+
 ## Diagnostics
 
 Diagnostics live under `app/build/reports/instrumented-diagnostics/`. Ordinary
@@ -166,6 +197,7 @@ instrumented-diagnostics/
 │   ├── logcat.txt
 │   ├── last-tests.txt
 │   ├── partial-results/
+│   ├── stall-dump/
 │   └── ...existing device and host diagnostics
 ├── failure.txt
 ├── essential-evidence.txt
@@ -174,6 +206,7 @@ instrumented-diagnostics/
 ├── logcat.txt
 ├── last-tests.txt
 ├── partial-results/
+├── stall-dump/
 └── ...existing device and host diagnostics
 ```
 
@@ -232,6 +265,7 @@ invocation. `scripts/ci/verify-instrumented-results.py` is shared by both APIs:
 |---|---|
 | API 24 runs `49376052439` and `49442980765` | Readiness succeeded; evidence supports a pre-test streamed APK installation stall, with PackageManager shell errors following watchdog termination |
 | API 37 runs `49423509132` and `49376052439` | Job-level cancellation during the device phase without sufficient runtime diagnostics to identify the cause |
+| API 37 run `49525243916` | `WorldMapColoringTest.worldMap_inLandscapeOrientation_isDisplayed` started at 11:13:36; the activity was recreated for landscape at 11:13:38 and then nothing happened for 17 minutes (idle app, only GC) until the 20-minute watchdog killed Gradle. The test thread was blocked in something unbounded, probably `composeTestRule.waitForIdle()` or `composeTestRule.activity` after the rotation, but no thread dump existed. The HeroCard animation fix was present in this run, so the animation hypothesis does not explain the API 37 hang |
 | PR #163 | Reported system crash after 136 of 192 tests; distinct from boot and pre-test installation failures |
 | API 37 job `152198239506` | Successful comparison with approximately four minutes of connected execution |
 
@@ -251,15 +285,21 @@ Observations and hypotheses are deliberately separated:
   `uiAutomation.executeShellCommand(...).close()` and restore it in `finally`,
   with a fixed propagation sleep. Closing the returned descriptor does not wait
   for the shell command, so the set and restore were unsynchronized.
-- **Hypothesis (unproven):** that mutation contributed to historical runtime
-  hangs or crashes. The animation test now passes an explicit policy input, so
-  it no longer touches device-global state; its contribution to past failures
-  cannot be proven from the available logs.
+- **Hypothesis (unproven for API 24):** that mutation contributed to historical
+  runtime hangs or crashes. The animation test now passes an explicit policy
+  input, so it no longer touches device-global state. The hypothesis is refuted
+  for the API 37 hang in run `49525243916`: the fix was present and the hang
+  still happened. Its contribution to earlier API 24 failures cannot be proven
+  from the available logs.
 - **Unresolved:** the underlying cause of the API 24 installer blockage.
 - **Unresolved:** the installer timeout may not interrupt every blocked
   transport or cleanup path.
 - **Candidates for API 37:** snapshot restoration, graphics emulation,
-  Compose/Espresso idling, dialogs and IME behavior.
+  Compose/Espresso idling, dialogs and IME behavior. Run `49525243916` narrows
+  the hang to the post-rotation path of a Compose test (landscape recreation
+  followed by no progress), which is consistent with a blocked
+  `waitForIdle()`/activity access but is not yet proven; the stall dump is
+  intended to capture the thread stack on the next occurrence.
 
 To distinguish failure classes from artifacts: boot/readiness failures show
 failed adb, boot-completion or package-manager probes before Gradle; installer
@@ -284,7 +324,12 @@ budget that crosses the threshold during second-capture or later retry
 preparation), watchdog expiry and classification with XML evidence,
 verification-failure summaries that retain the current attempt's evidence,
 diagnostic write failures that preserve the Gradle status, bounded diagnostics
-and interruption cleanup. The fake capture publishes a ready marker after its
+and interruption cleanup. Stall-monitor fixtures cover an unmatched `started:`
+line triggering exactly one `pidof`/`kill -3`/`/data/anr` dump, no dump when the
+last line is `finished:` or when `TestRunner:` lines keep arriving, a failed
+dump that preserves the watchdog exit status, and monitor cleanup on success,
+failure, watchdog and interruption. The fake capture publishes a ready marker
+after its
 initial output, and fake Gradle waits for it under a bounded deadline, so
 artificial capture-startup delays cannot produce a spurious "capture
 unavailable" veto; the explicit missing-capture fixture remains separate.
