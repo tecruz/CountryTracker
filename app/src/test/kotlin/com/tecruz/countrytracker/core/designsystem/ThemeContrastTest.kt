@@ -3,6 +3,7 @@ package com.tecruz.countrytracker.core.designsystem
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.tecruz.countrytracker.test.KoinResetRule
 import org.junit.Assert.assertEquals
@@ -35,6 +36,7 @@ class ThemeContrastTest {
         assertEquals(LightColorScheme.primary, scheme.primary)
         assertEquals(LightColorScheme.error, scheme.error)
         assertDialogPairs(scheme)
+        assertSurfacePairs(scheme)
     }
 
     @Test
@@ -45,16 +47,21 @@ class ThemeContrastTest {
         assertEquals(DarkColorScheme.primary, scheme.primary)
         assertEquals(DarkColorScheme.error, scheme.error)
         assertDialogPairs(scheme)
+        assertSurfacePairs(scheme)
     }
 
     @Test
     fun `dynamic light theme resolves contrast safe dialog pairs`() {
-        assertDialogPairs(resolvedScheme(darkTheme = false, dynamicColor = true))
+        val scheme = resolvedScheme(darkTheme = false, dynamicColor = true)
+        assertDialogPairs(scheme)
+        assertSurfacePairs(scheme)
     }
 
     @Test
     fun `dynamic dark theme resolves contrast safe dialog pairs`() {
-        assertDialogPairs(resolvedScheme(darkTheme = true, dynamicColor = true))
+        val scheme = resolvedScheme(darkTheme = true, dynamicColor = true)
+        assertDialogPairs(scheme)
+        assertSurfacePairs(scheme)
     }
 
     @Test
@@ -90,6 +97,10 @@ class ThemeContrastTest {
         assertFalse(dynamicRequested)
         assertEquals(LightColorScheme.surface, light.surface)
         assertEquals(DarkColorScheme.surface, dark.surface)
+        assertDialogPairs(light)
+        assertSurfacePairs(light)
+        assertDialogPairs(dark)
+        assertSurfacePairs(dark)
     }
 
     private fun resolvedScheme(darkTheme: Boolean, dynamicColor: Boolean): ColorScheme {
@@ -115,6 +126,65 @@ class ThemeContrastTest {
         assertContrast(scheme.errorOnSurface, background, minimum = 4.5)
         // Unfocused border.
         assertContrast(scheme.outlineOnSurface, background, minimum = 3.0)
+    }
+
+    private fun assertSurfacePairs(scheme: ColorScheme) {
+        // Search, tabs and the date picker share the surface.
+        assertContrast(scheme.onSurface, scheme.surface, minimum = 4.5)
+        assertContrast(scheme.onSurfaceVariant, scheme.surface, minimum = 4.5)
+        assertContrast(scheme.actionOnSurface, scheme.surface, minimum = 4.5)
+        assertContrast(scheme.onPrimary, scheme.primary, minimum = 4.5)
+        // Tab indicator uses the same graphic role production configures.
+        assertContrast(scheme.graphicOnSurface, scheme.surface, minimum = 3.0)
+        // Filter chips resolve their selected-region foreground through
+        // actionOnPrimaryContainer, not onPrimaryContainer directly.
+        assertContrast(scheme.actionOnPrimaryContainer, scheme.primaryContainer, minimum = 4.5)
+        assertContrast(scheme.actionOnPrimaryContainer, scheme.primaryContainer, minimum = 3.0)
+        // Saving indicator on the primary-container pill.
+        assertContrast(scheme.onPrimaryContainer, scheme.primaryContainer, minimum = 3.0)
+
+        // Screen-level content sits on the background.
+        assertContrast(scheme.onBackground, scheme.background, minimum = 4.5)
+        assertContrast(scheme.onSurfaceVariant, scheme.background, minimum = 4.5)
+        assertContrast(scheme.actionOnBackground, scheme.background, minimum = 4.5)
+        assertContrast(scheme.graphicOnBackground, scheme.background, minimum = 3.0)
+
+        // Country cards.
+        (scheme.countryItemNeutralStops + scheme.countryItemVisitedStops).forEach { stop ->
+            assertContrast(scheme.onSurface, stop, minimum = 4.5)
+            assertContrast(scheme.onSurfaceVariant, stop, minimum = 4.5)
+        }
+        scheme.countryItemVisitedStops.forEach { stop ->
+            assertContrast(scheme.countryItemVisitedCheck, stop, minimum = 3.0)
+        }
+
+        // Statistics.
+        scheme.statsGradientStops.forEach { stop ->
+            assertContrast(scheme.statsTextOnGradient, stop, minimum = 4.5)
+            assertContrast(scheme.statsIconOnGradient(StatsIconComplete), stop, minimum = 3.0)
+            assertContrast(scheme.statsIconOnGradient(StatsIconVisited), stop, minimum = 3.0)
+        }
+
+        // Visit status.
+        scheme.visitStatusGradientStops.forEach { stop ->
+            assertContrast(scheme.visitStatusOnGradient, stop, minimum = 4.5)
+            assertContrast(scheme.visitStatusIconOnGradient, stop, minimum = 3.0)
+        }
+
+        // Hero across the whole pulse range.
+        scheme.heroGradientStops.forEach { stop ->
+            listOf(0.2f, 0.3f).forEach { alpha ->
+                val pulsed = scheme.heroPulse.copy(alpha = alpha).compositeOver(stop)
+                assertContrast(scheme.heroHeadingOnGradient, pulsed, minimum = 4.5)
+                assertContrast(scheme.heroSupportingOnGradient, pulsed, minimum = 4.5)
+            }
+        }
+
+        // Rating, notes and the error snackbar.
+        assertContrast(scheme.ratingOnSurface, scheme.surface, minimum = 3.0)
+        assertContrast(scheme.ratingOutlineOnSurface, scheme.surface, minimum = 3.0)
+        assertContrast(scheme.graphicOnSurface, scheme.surface, minimum = 3.0)
+        assertContrast(scheme.errorOnErrorContainer, scheme.errorContainer, minimum = 4.5)
     }
 
     private fun assertContrast(foreground: Color, background: Color, minimum: Double) {

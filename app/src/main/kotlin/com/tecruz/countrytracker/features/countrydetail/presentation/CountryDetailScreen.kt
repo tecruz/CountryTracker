@@ -46,9 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.Background
 import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
-import com.tecruz.countrytracker.core.designsystem.Surface
+import com.tecruz.countrytracker.core.designsystem.actionOnBackground
+import com.tecruz.countrytracker.core.designsystem.actionOnSurface
+import com.tecruz.countrytracker.core.designsystem.errorOnErrorContainer
 import com.tecruz.countrytracker.core.designsystem.preview.DevicePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.DeviceThemePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.ExcludeFromGeneratedCoverageReport
@@ -199,6 +200,7 @@ fun CountryDetailScreen(
             initialSelectedDateMillis = country.visitedDate ?: System.currentTimeMillis(),
         )
 
+        val pickerColors = datePickerColors()
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
@@ -214,25 +216,25 @@ fun CountryDetailScreen(
                         showDatePicker = false
                     },
                 ) {
-                    Text(stringResource(R.string.ok), color = PrimaryGreen)
+                    Text(
+                        stringResource(R.string.ok),
+                        color = MaterialTheme.colorScheme.actionOnSurface,
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text(stringResource(R.string.cancel))
+                    Text(
+                        stringResource(R.string.cancel),
+                        color = MaterialTheme.colorScheme.actionOnSurface,
+                    )
                 }
             },
-            colors = DatePickerDefaults.colors(
-                containerColor = Surface,
-            ),
+            colors = pickerColors,
         ) {
             DatePicker(
                 state = datePickerState,
-                colors = DatePickerDefaults.colors(
-                    selectedDayContainerColor = PrimaryGreen,
-                    todayContentColor = PrimaryGreen,
-                    todayDateBorderColor = PrimaryGreen,
-                ),
+                colors = pickerColors,
             )
         }
     }
@@ -293,11 +295,12 @@ fun CountryDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .semantics { contentDescription = loadingLabel },
             contentAlignment = Alignment.Center,
         ) {
-            LoadingIndicator(color = PrimaryGreen)
+            LoadingIndicator(color = MaterialTheme.colorScheme.actionOnBackground)
         }
         return
     }
@@ -307,6 +310,7 @@ fun CountryDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
                 .padding(cPadding),
@@ -326,7 +330,13 @@ fun CountryDetailScreen(
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
-            Button(onClick = onNavigateBack, colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)) {
+            Button(
+                onClick = onNavigateBack,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            ) {
                 Text(stringResource(R.string.content_desc_back))
             }
         }
@@ -364,10 +374,15 @@ fun CountryDetailScreen(
         },
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
+                val colors = MaterialTheme.colorScheme
                 Snackbar(
                     snackbarData = data,
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    containerColor = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                    // The default action colour targets the inverse snackbar,
+                    // not this error container.
+                    actionColor = colors.errorOnErrorContainer,
+                    actionContentColor = colors.errorOnErrorContainer,
                 )
             }
         },
@@ -377,7 +392,7 @@ fun CountryDetailScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .background(Background)
+                .background(MaterialTheme.colorScheme.background)
                 .verticalScroll(rememberScrollState())
                 .padding(cPadding),
         ) {
@@ -435,7 +450,8 @@ fun CountryDetailScreen(
                         .fillMaxWidth()
                         .heightIn(min = 56.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryGreen,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                     shape = RoundedCornerShape(16.dp),
                     enabled = !state.isSaving,
@@ -445,7 +461,11 @@ fun CountryDetailScreen(
                             modifier = Modifier
                                 .size(24.dp)
                                 .semantics { contentDescription = savingLabel },
-                            indicatorColor = Color.White,
+                            // The indicator sits on a primary-container pill, not
+                            // on the primary button fill, so pair it with the
+                            // matching on-primary-container foreground.
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     } else {
                         Icon(Icons.Default.Check, contentDescription = null)
@@ -460,6 +480,33 @@ fun CountryDetailScreen(
             }
         }
     }
+}
+
+/**
+ * One date-picker configuration shared by the dialog and the calendar so the
+ * two cannot drift into different foreground/background pairs.
+ */
+@Composable
+private fun datePickerColors(): DatePickerColors {
+    val colors = MaterialTheme.colorScheme
+    return DatePickerDefaults.colors(
+        containerColor = colors.surface,
+        titleContentColor = colors.onSurface,
+        headlineContentColor = colors.onSurface,
+        weekdayContentColor = colors.onSurfaceVariant,
+        subheadContentColor = colors.onSurfaceVariant,
+        navigationContentColor = colors.actionOnSurface,
+        yearContentColor = colors.onSurfaceVariant,
+        currentYearContentColor = colors.actionOnSurface,
+        selectedYearContentColor = colors.onPrimary,
+        selectedYearContainerColor = colors.primary,
+        dayContentColor = colors.onSurface,
+        selectedDayContentColor = colors.onPrimary,
+        selectedDayContainerColor = colors.primary,
+        todayContentColor = colors.actionOnSurface,
+        todayDateBorderColor = colors.actionOnSurface,
+        dividerColor = colors.outlineVariant,
+    )
 }
 
 // region Previews

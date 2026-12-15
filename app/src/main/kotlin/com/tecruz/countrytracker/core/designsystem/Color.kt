@@ -2,6 +2,7 @@ package com.tecruz.countrytracker.core.designsystem
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
 // Light Theme Colors
@@ -55,8 +56,18 @@ val LandColor = Color(0xFFF8F9FA)
 val LandShadow = Color(0xFFE9ECEF)
 val MapVisitedLight = Color(0xFF66BB6A)
 val MapVisitedDark = Color(0xFF43A047)
-val MapBorder = Color(0xFFCED4DA)
-val MapVisitedBorder = Color(0xFF2E7D32)
+
+// Darkened from #CED4DA, which was only 1.42:1 on the light land stop and
+// 1.26:1 on the shadow stop, then from #707973, which still only reached
+// 2.00:1 on the darkest ocean stop, and then from #545B57, which reached just
+// 2.03:1 where the canvas's 20% country shadow darkens that ocean stop.
+// Unvisited outlines cross both land and ocean, so this keeps at least 3:1 on
+// every stop, including shadowed coastlines (3.08:1 worst case).
+val MapBorder = Color(0xFF3A403D)
+
+// Darkened from #2E7D32 so the visited outline and hatch stay above 3:1
+// against both visited fills (the darkest stop was previously ~1.55:1).
+val MapVisitedBorder = Color(0xFF103817)
 val CountryShadow = Color(0x33000000)
 
 // Detail Screen Colors
@@ -147,6 +158,24 @@ internal fun resolveContrastingColor(background: Color, minimumContrast: Double,
     }
 }
 
+/**
+ * Returns the first of [candidates] that reaches [minimumContrast] against
+ * every background in [backgrounds], falling back to black or white when none
+ * does. Used for gradient stops, where one foreground must serve all of them.
+ */
+internal fun resolveContrastingColor(
+    backgrounds: List<Color>,
+    minimumContrast: Double,
+    candidates: List<Color>,
+): Color {
+    candidates.firstOrNull { candidate ->
+        backgrounds.all { candidate.contrastRatio(it) >= minimumContrast }
+    }?.let { return it }
+    val whiteWorst = backgrounds.minOf { Color.White.contrastRatio(it) }
+    val blackWorst = backgrounds.minOf { Color.Black.contrastRatio(it) }
+    return if (whiteWorst >= blackWorst) Color.White else Color.Black
+}
+
 /** Action foreground (focused border, cursor, enabled buttons) on [ColorScheme.surface]. */
 internal val ColorScheme.actionOnSurface: Color
     get() = resolveContrastingColor(surface, NORMAL_TEXT_CONTRAST, listOf(primary, onSurface))
@@ -158,3 +187,143 @@ internal val ColorScheme.errorOnSurface: Color
 /** Outline foreground (unfocused border) on [ColorScheme.surface]. */
 internal val ColorScheme.outlineOnSurface: Color
     get() = resolveContrastingColor(surface, GRAPHIC_CONTRAST, listOf(outline, onSurface))
+
+/** Action foreground (links, buttons, focus) on [ColorScheme.background]. */
+internal val ColorScheme.actionOnBackground: Color
+    get() = resolveContrastingColor(
+        background,
+        NORMAL_TEXT_CONTRAST,
+        listOf(primary, secondary, onBackground),
+    )
+
+/** Action foreground on [ColorScheme.primaryContainer]. */
+internal val ColorScheme.actionOnPrimaryContainer: Color
+    get() = resolveContrastingColor(
+        primaryContainer,
+        NORMAL_TEXT_CONTRAST,
+        listOf(onPrimaryContainer, primary, onSurface),
+    )
+
+/** Meaningful graphic (icon, indicator) on [ColorScheme.surface]. */
+internal val ColorScheme.graphicOnSurface: Color
+    get() = resolveContrastingColor(surface, GRAPHIC_CONTRAST, listOf(primary, onSurface))
+
+/** Meaningful graphic (icon, indicator) on [ColorScheme.background]. */
+internal val ColorScheme.graphicOnBackground: Color
+    get() = resolveContrastingColor(background, GRAPHIC_CONTRAST, listOf(primary, onBackground))
+
+/** Filled rating star on [ColorScheme.surface]. */
+internal val ColorScheme.ratingOnSurface: Color
+    get() = resolveContrastingColor(surface, GRAPHIC_CONTRAST, listOf(StarYellow, onSurface))
+
+/** Outlined rating star on [ColorScheme.surface]. */
+internal val ColorScheme.ratingOutlineOnSurface: Color
+    get() = resolveContrastingColor(surface, GRAPHIC_CONTRAST, listOf(onSurfaceVariant, onSurface))
+
+/** Error message or action on [ColorScheme.errorContainer]. */
+internal val ColorScheme.errorOnErrorContainer: Color
+    get() = resolveContrastingColor(
+        errorContainer,
+        NORMAL_TEXT_CONTRAST,
+        listOf(onErrorContainer, onError, error),
+    )
+
+/** Whether this scheme has a light background, used to keep branded gradients. */
+internal val ColorScheme.isLightScheme: Boolean
+    get() = background.luminance() > 0.5
+
+// Shared gradient stops. Production components and contrast tests consume the
+// same definitions so the tested stop is the stop that is actually rendered.
+
+/** Statistics card gradient stops. */
+internal val ColorScheme.statsGradientStops: List<Color>
+    get() = if (isLightScheme) {
+        listOf(StatsGradientStart, StatsGradientMid, StatsGradientEnd)
+    } else {
+        listOf(primaryContainer, lerp(primaryContainer, secondaryContainer, 0.5f), secondaryContainer)
+    }
+
+/** Statistics value/label foreground resolved against every gradient stop. */
+internal val ColorScheme.statsTextOnGradient: Color
+    get() = resolveContrastingColor(
+        statsGradientStops,
+        NORMAL_TEXT_CONTRAST,
+        listOf(StatsValueColor, onPrimaryContainer, onSurface),
+    )
+
+/** Statistics icon foreground for [preferred], resolved against every stop. */
+internal fun ColorScheme.statsIconOnGradient(preferred: Color): Color = resolveContrastingColor(
+    statsGradientStops,
+    GRAPHIC_CONTRAST,
+    listOf(preferred, StatsIconTotal, primary, onPrimaryContainer, onSurface),
+)
+
+/** Subordinate decorative divider on the statistics gradient. */
+internal val ColorScheme.statsDividerOnGradient: Color
+    get() = onPrimaryContainer.copy(alpha = 0.2f)
+
+/** Hero card gradient stops. */
+internal val ColorScheme.heroGradientStops: List<Color>
+    get() = listOf(secondaryContainer, lerp(secondaryContainer, tertiaryContainer, 0.4f))
+
+/** Hero country name resolved against every gradient stop. */
+internal val ColorScheme.heroHeadingOnGradient: Color
+    get() = resolveContrastingColor(
+        heroGradientStops,
+        NORMAL_TEXT_CONTRAST,
+        listOf(onSecondaryContainer, onSurface),
+    )
+
+/** Hero region text resolved against every gradient stop. */
+internal val ColorScheme.heroSupportingOnGradient: Color
+    get() = resolveContrastingColor(
+        heroGradientStops,
+        NORMAL_TEXT_CONTRAST,
+        listOf(onSurfaceVariant, onSecondaryContainer, onSurface),
+    )
+
+/**
+ * Decorative pulse overlay. Light schemes lighten and dark schemes darken so
+ * the animated highlight cannot wash out the content foreground.
+ */
+internal val ColorScheme.heroPulse: Color
+    get() = if (isLightScheme) Color.White else Color.Black
+
+/** Visit status card gradient stops. */
+internal val ColorScheme.visitStatusGradientStops: List<Color>
+    get() = listOf(primaryContainer, lerp(primaryContainer, secondaryContainer, 0.5f))
+
+/** Visit headings, date and removal action resolved against every stop. */
+internal val ColorScheme.visitStatusOnGradient: Color
+    get() = resolveContrastingColor(
+        visitStatusGradientStops,
+        NORMAL_TEXT_CONTRAST,
+        listOf(onPrimaryContainer, onSurface),
+    )
+
+/** Visit status icons resolved against every stop at the graphic threshold. */
+internal val ColorScheme.visitStatusIconOnGradient: Color
+    get() = resolveContrastingColor(
+        visitStatusGradientStops,
+        GRAPHIC_CONTRAST,
+        listOf(primary, onPrimaryContainer, onSurface),
+    )
+
+/** Neutral country card gradient stops. */
+internal val ColorScheme.countryItemNeutralStops: List<Color>
+    get() = listOf(surface, lerp(surface, surfaceVariant, 0.35f))
+
+/** Visited country card gradient stops: a subtle primary-container tint. */
+internal val ColorScheme.countryItemVisitedStops: List<Color>
+    get() = listOf(
+        lerp(surface, primaryContainer, 0.55f),
+        lerp(surface, primaryContainer, 0.30f),
+    )
+
+/** Visited checkmark resolved against every visited-card stop. */
+internal val ColorScheme.countryItemVisitedCheck: Color
+    get() = resolveContrastingColor(
+        countryItemVisitedStops,
+        GRAPHIC_CONTRAST,
+        listOf(primary, onPrimaryContainer, onSurface),
+    )

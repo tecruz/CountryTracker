@@ -34,6 +34,7 @@ import com.tecruz.countrytracker.features.countrydetail.presentation.model.Count
 import com.tecruz.countrytracker.test.ProvideLocale
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +42,9 @@ import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -320,15 +324,118 @@ class CountryDetailAccessibilityTest {
         composeTestRule.onNodeWithText("Tentar novamente").assertDoesNotExist()
     }
 
+    @Test
+    fun `marking a country as visited dispatches the selected date in the dark theme`() {
+        var markedDate: Long? = null
+        showDetail(
+            country = unvisitedCountry,
+            darkTheme = true,
+            onAction = { action ->
+                if (action is CountryDetailAction.OnMarkAsVisited) markedDate = action.date
+            },
+        )
+
+        composeTestRule.onNodeWithText("Mark as Visited").performScrollTo().performClick()
+
+        // Pick a day in the second week: always composed and visible in the
+        // calendar viewport, then derive the expected UTC-midnight millis from
+        // the same calendar the picker uses. Material 3 prefixes today's label
+        // with "Today", so avoid today to keep the text lookup unambiguous.
+        val today = LocalDate.now(ZoneOffset.UTC)
+        val selectedDay = if (today.dayOfMonth == 8) 9 else 8
+        val selectedDate = LocalDate.of(today.year, today.month, selectedDay)
+        val selectedLabel = selectedDate.format(
+            DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.ENGLISH),
+        )
+        composeTestRule.onNodeWithText(selectedLabel).performClick()
+        composeTestRule.onNodeWithText("OK").performClick()
+
+        val expectedDate = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        assertEquals(expectedDate, markedDate)
+    }
+
+    @Test
+    fun `removal confirmation dispatches in the dark theme`() {
+        var unvisited = false
+        showDetail(
+            country = visitedCountry,
+            darkTheme = true,
+            onAction = { action ->
+                if (action is CountryDetailAction.OnMarkAsUnvisited) unvisited = true
+            },
+        )
+
+        val resources = RuntimeEnvironment.getApplication().resources
+        composeTestRule.onNodeWithText(resources.getString(R.string.mark_as_not_visited))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithText(resources.getString(R.string.confirm_unvisit_action))
+            .performClick()
+
+        assertTrue(unvisited)
+    }
+
+    @Test
+    fun `rating semantics remain correct in the dark theme`() {
+        var changedRating: Int? = null
+        showDetail(
+            country = visitedCountry.copy(rating = 2),
+            darkTheme = true,
+            onAction = { action ->
+                if (action is CountryDetailAction.OnUpdateRating) changedRating = action.rating
+            },
+        )
+
+        composeTestRule.onNodeWithContentDescription("Rate 2 stars").assertIsSelected()
+        composeTestRule.onNodeWithContentDescription("Rate 4 stars")
+            .assertIsNotSelected()
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(4, changedRating)
+    }
+
+    @Test
+    fun `edit controls and notes content remain available in the dark theme`() {
+        showDetail(country = visitedCountry, darkTheme = true)
+
+        composeTestRule.onNodeWithContentDescription("Edit visit date").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bom vinho").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `notes placeholder remains available in the dark theme`() {
+        showDetail(country = visitedCountry.copy(notes = ""), darkTheme = true)
+
+        composeTestRule.onNodeWithText(
+            "No notes yet. Tap edit to add your memories!",
+        ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `dark theme keeps visit status usable at two hundred percent`() {
+        showDetail(country = visitedCountry, fontScale = 2f, darkTheme = true)
+
+        composeTestRule.onNodeWithText("Visited", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Mark as not visited")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(1.dp)
+    }
+
     private fun showDetail(
         country: CountryDetailUi,
         locale: Locale = Locale.ENGLISH,
         fontScale: Float = 1f,
+        darkTheme: Boolean = false,
         onAction: (CountryDetailAction) -> Unit = {},
     ) {
         composeTestRule.setContent {
             ProvideLocale(locale) {
-                CountryTrackerTheme {
+                CountryTrackerTheme(darkTheme = darkTheme) {
                     val density = LocalDensity.current
                     CompositionLocalProvider(
                         LocalWindowSizeClass provides compactWindow,

@@ -21,6 +21,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -39,15 +40,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tecruz.countrytracker.R
-import com.tecruz.countrytracker.core.designsystem.PrimaryGreen
-import com.tecruz.countrytracker.core.designsystem.StatsGradientEnd
-import com.tecruz.countrytracker.core.designsystem.StatsGradientMid
-import com.tecruz.countrytracker.core.designsystem.StatsGradientStart
 import com.tecruz.countrytracker.core.designsystem.StatsIconComplete
 import com.tecruz.countrytracker.core.designsystem.StatsIconTotal
 import com.tecruz.countrytracker.core.designsystem.StatsIconVisited
-import com.tecruz.countrytracker.core.designsystem.StatsLabelColor
-import com.tecruz.countrytracker.core.designsystem.StatsValueColor
+import com.tecruz.countrytracker.core.designsystem.statsDividerOnGradient
+import com.tecruz.countrytracker.core.designsystem.statsGradientStops
+import com.tecruz.countrytracker.core.designsystem.statsIconOnGradient
+import com.tecruz.countrytracker.core.designsystem.statsTextOnGradient
 import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.core.presentation.currentLocale
 
@@ -62,6 +61,12 @@ fun StatsCard(visitedCount: Int, totalCount: Int, percentage: Int, modifier: Mod
     val completeDescription = stringResource(R.string.stats_complete_percentage, percentageText)
     val fontScale = LocalDensity.current.fontScale
 
+    val colors = MaterialTheme.colorScheme
+    val gradientStops = colors.statsGradientStops
+    val valueColor = colors.statsTextOnGradient
+    val labelColor = colors.statsTextOnGradient
+    val dividerColor = colors.statsDividerOnGradient
+
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -75,9 +80,7 @@ fun StatsCard(visitedCount: Int, totalCount: Int, percentage: Int, modifier: Mod
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(StatsGradientStart, StatsGradientMid, StatsGradientEnd),
-                    ),
+                    brush = Brush.linearGradient(colors = gradientStops),
                 )
                 .padding(28.dp),
         ) {
@@ -93,24 +96,30 @@ fun StatsCard(visitedCount: Int, totalCount: Int, percentage: Int, modifier: Mod
                             icon = Icons.Default.Flag,
                             value = visitedCount.toString(),
                             label = stringResource(R.string.stats_visited),
-                            iconTint = StatsIconVisited,
+                            iconTint = colors.statsIconOnGradient(StatsIconVisited),
                             description = visitedDescription,
+                            valueColor = valueColor,
+                            labelColor = labelColor,
                         )
-                        HorizontalDivider(color = PrimaryGreen.copy(alpha = 0.2f))
+                        HorizontalDivider(color = dividerColor)
                         StatItem(
                             icon = Icons.Default.Public,
                             value = totalCount.toString(),
                             label = stringResource(R.string.stats_total),
-                            iconTint = StatsIconTotal,
+                            iconTint = colors.statsIconOnGradient(StatsIconTotal),
                             description = totalDescription,
+                            valueColor = valueColor,
+                            labelColor = labelColor,
                         )
-                        HorizontalDivider(color = PrimaryGreen.copy(alpha = 0.2f))
+                        HorizontalDivider(color = dividerColor)
                         StatItem(
                             icon = Icons.AutoMirrored.Filled.TrendingUp,
                             value = percentageText,
                             label = stringResource(R.string.stats_complete),
-                            iconTint = StatsIconComplete,
+                            iconTint = colors.statsIconOnGradient(StatsIconComplete),
                             description = completeDescription,
+                            valueColor = valueColor,
+                            labelColor = labelColor,
                         )
                     }
                 } else {
@@ -123,34 +132,40 @@ fun StatsCard(visitedCount: Int, totalCount: Int, percentage: Int, modifier: Mod
                             icon = Icons.Default.Flag,
                             value = visitedCount.toString(),
                             label = stringResource(R.string.stats_visited),
-                            iconTint = StatsIconVisited,
+                            iconTint = colors.statsIconOnGradient(StatsIconVisited),
                             description = visitedDescription,
+                            valueColor = valueColor,
+                            labelColor = labelColor,
                         )
                         HorizontalDivider(
                             modifier = Modifier
                                 .height(60.dp)
                                 .width(2.dp),
-                            color = PrimaryGreen.copy(alpha = 0.2f),
+                            color = dividerColor,
                         )
                         StatItem(
                             icon = Icons.Default.Public,
                             value = totalCount.toString(),
                             label = stringResource(R.string.stats_total),
-                            iconTint = StatsIconTotal,
+                            iconTint = colors.statsIconOnGradient(StatsIconTotal),
                             description = totalDescription,
+                            valueColor = valueColor,
+                            labelColor = labelColor,
                         )
                         HorizontalDivider(
                             modifier = Modifier
                                 .height(60.dp)
                                 .width(2.dp),
-                            color = PrimaryGreen.copy(alpha = 0.2f),
+                            color = dividerColor,
                         )
                         StatItem(
                             icon = Icons.AutoMirrored.Filled.TrendingUp,
                             value = percentageText,
                             label = stringResource(R.string.stats_complete),
-                            iconTint = StatsIconComplete,
+                            iconTint = colors.statsIconOnGradient(StatsIconComplete),
                             description = completeDescription,
+                            valueColor = valueColor,
+                            labelColor = labelColor,
                         )
                     }
                 }
@@ -167,6 +182,8 @@ fun StatItem(
     iconTint: Color,
     modifier: Modifier = Modifier,
     description: String = "$label $value",
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -183,7 +200,7 @@ fun StatItem(
             text = value,
             fontSize = 40.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = StatsValueColor,
+            color = valueColor,
             lineHeight = 40.sp,
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -191,7 +208,7 @@ fun StatItem(
             text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = StatsLabelColor,
+            color = labelColor,
             letterSpacing = 0.8.sp,
             textAlign = TextAlign.Center,
         )

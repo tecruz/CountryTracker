@@ -13,11 +13,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tecruz.countrytracker.R
+import com.tecruz.countrytracker.core.designsystem.actionOnSurface
+import com.tecruz.countrytracker.core.designsystem.errorOnSurface
 
 @Composable
 fun UnvisitedConfirmationDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
+        // The dialog surface is pinned so the destructive and cancellation
+        // actions are resolved against the container they actually use.
+        containerColor = colors.surface,
+        titleContentColor = colors.onSurface,
+        textContentColor = colors.onSurfaceVariant,
         title = { Text(stringResource(R.string.confirm_unvisit_title)) },
         text = {
             // Long Portuguese copy at 200% font scale stays scrollable so the
@@ -34,13 +42,16 @@ fun UnvisitedConfirmationDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             TextButton(onClick = onConfirm) {
                 Text(
                     stringResource(R.string.confirm_unvisit_action),
-                    color = MaterialTheme.colorScheme.error,
+                    color = colors.errorOnSurface,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
+                Text(
+                    stringResource(R.string.cancel),
+                    color = colors.actionOnSurface,
+                )
             }
         },
     )

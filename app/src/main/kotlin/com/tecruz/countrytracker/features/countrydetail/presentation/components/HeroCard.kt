@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,10 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.tecruz.countrytracker.core.designsystem.HeroCardGradientEnd
-import com.tecruz.countrytracker.core.designsystem.OnSurface
-import com.tecruz.countrytracker.core.designsystem.OnSurfaceVariant
-import com.tecruz.countrytracker.core.designsystem.SecondaryContainer
+import com.tecruz.countrytracker.core.designsystem.heroGradientStops
+import com.tecruz.countrytracker.core.designsystem.heroHeadingOnGradient
+import com.tecruz.countrytracker.core.designsystem.heroPulse
+import com.tecruz.countrytracker.core.designsystem.heroSupportingOnGradient
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.label
 import com.tecruz.countrytracker.core.presentation.localizedCountryName
@@ -55,6 +56,7 @@ fun HeroCard(
 
     val displayName = localizedCountryName(country.code, country.name)
     val regionLabel = Region.fromDatabaseValue(country.region)?.label() ?: country.region
+    val colors = MaterialTheme.colorScheme
 
     Card(
         modifier = modifier.heightIn(min = 240.dp),
@@ -65,9 +67,7 @@ fun HeroCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(SecondaryContainer, HeroCardGradientEnd),
-                    ),
+                    brush = Brush.linearGradient(colors = colors.heroGradientStops),
                 )
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center,
@@ -78,7 +78,9 @@ fun HeroCard(
                     .background(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = pulseAlpha),
+                                // Light schemes lighten, dark schemes darken,
+                                // so the pulse never washes out the text.
+                                colors.heroPulse.copy(alpha = pulseAlpha),
                                 Color.Transparent,
                             ),
                         ),
@@ -99,7 +101,7 @@ fun HeroCard(
                     text = displayName,
                     fontSize = 32.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = OnSurface,
+                    color = colors.heroHeadingOnGradient,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -107,7 +109,7 @@ fun HeroCard(
                     text = regionLabel,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    color = OnSurfaceVariant,
+                    color = colors.heroSupportingOnGradient,
                     textAlign = TextAlign.Center,
                 )
             }
