@@ -147,4 +147,123 @@
     <!-- Maps -->
     <string name="maps_api_key_missing_title">Mapa indisponível</string>
     <string name="maps_api_key_missing_message">Chave da API do Google Maps não configurada</string>
+
+    <!-- Travel record export and import -->
+    <string name="transfer_more_options">Mais opções</string>
+    <string name="transfer_export">Exportar registos de viagem</string>
+    <string name="transfer_import">Importar registos de viagem</string>
+    <string name="transfer_export_warning_title">Exportar registos de viagem?</string>
+    <string name="transfer_export_warning_includes">O ficheiro inclui as datas das suas visitas, notas e avaliações.</string>
+    <string name="transfer_export_warning_not_encrypted">Não está encriptado. Qualquer pessoa com acesso ao ficheiro pode lê-lo.</string>
+    <string name="transfer_export_warning_cloud">Um serviço de armazenamento na nuvem poderá enviar o ficheiro para os seus servidores.</string>
+    <string name="transfer_export_warning_retention">Remover visitas, limpar os dados da aplicação ou desinstalá-la não elimina os ficheiros exportados. Elimine separadamente as cópias que já não pretende guardar.</string>
+    <string name="transfer_export_continue">Continuar</string>
+    <string name="transfer_picker_title">Escolher um documento</string>
+    <string name="transfer_awaiting_picker">Escolha um documento no seletor do sistema.</string>
+    <string name="transfer_awaiting_picker_restored">O seletor do sistema poderá continuar aberto. Se não estiver, comece novamente ou abandone este pedido.</string>
+    <string name="transfer_start_again">Começar novamente</string>
+    <string name="transfer_abandon">Abandonar</string>
+    <string name="transfer_preview_title">Rever importação</string>
+    <string name="transfer_mode_merge">Combinar</string>
+    <string name="transfer_mode_merge_description">Adicionar novas visitas e manter as visitas existentes.</string>
+    <string name="transfer_mode_replace">Substituir</string>
+    <string name="transfer_mode_replace_description">Utilizar as visitas do ficheiro e remover as visitas locais que não constam do mesmo.</string>
+    <string name="transfer_replace_unavailable_unknown">Não é possível substituir porque o ficheiro contém países desconhecidos neste dispositivo.</string>
+    <string name="transfer_replace_unavailable_empty">Não é possível substituir porque o ficheiro não contém visitas.</string>
+    <string name="transfer_merge_no_changes">Combinar não altera nada. Substituir ainda pode substituir ou remover visitas.</string>
+    <string name="transfer_show_affected">Países afetados (%1$d)</string>
+    <string name="transfer_hide_affected">Ocultar países afetados (%1$d)</string>
+    <string name="transfer_apply">Importar</string>
+    <string name="transfer_confirm_replace_title">Substituir os seus registos de viagem?</string>
+    <string name="transfer_confirm_replace_summary">Isto irá substituir %1$s e remover %2$s.</string>
+    <string name="transfer_confirm_replace_irreversible">As datas, notas e avaliações podem ser substituídas ou eliminadas de forma irreversível. Esta ação não pode ser anulada.</string>
+    <plurals name="transfer_overwrite_count">
+        <item quantity="one">%1$d visita</item>
+        <item quantity="many">%1$d visitas</item>
+        <item quantity="other">%1$d visitas</item>
+    </plurals>
+    <plurals name="transfer_remove_count">
+        <item quantity="one">%1$d visita</item>
+        <item quantity="many">%1$d visitas</item>
+        <item quantity="other">%1$d visitas</item>
+    </plurals>
+    <string name="transfer_progress_title">Aguarde</string>
+    <string name="transfer_exporting">A exportar registos de viagem…</string>
+    <string name="transfer_reading">A ler o ficheiro selecionado…</string>
+    <string name="transfer_applying">A importar registos de viagem…</string>
+    <string name="transfer_export_success_title">Exportação concluída</string>
+    <string name="transfer_export_success">Os seus registos de viagem foram exportados.</string>
+    <string name="transfer_import_success_title">Importação concluída</string>
+    <string name="transfer_failure_title">Não foi possível concluir</string>
+    <string name="transfer_interrupted_export">A exportação foi interrompida. O ficheiro poderá estar incompleto.</string>
+    <string name="transfer_interrupted_import">A importação foi interrompida. Verifique os seus registos antes de tentar novamente.</string>
+    <string name="transfer_error_picker_unavailable">Não está disponível nenhum seletor de documentos.</string>
+    <string name="transfer_error_read">Não foi possível ler o documento selecionado.</string>
+    <string name="transfer_error_write">Não foi possível escrever o documento. O ficheiro poderá estar incompleto.</string>
+    <string name="transfer_error_too_large">O ficheiro é demasiado grande ou complexo.</string>
+    <string name="transfer_error_encoding">O ficheiro não está em UTF-8 válido.</string>
+    <string name="transfer_error_json">O ficheiro não contém JSON válido.</string>
+    <string name="transfer_error_format">O ficheiro não é um registo de viagens do Country Tracker.</string>
+    <string name="transfer_error_version">Esta versão do ficheiro não é suportada.</string>
+    <string name="transfer_error_record">O ficheiro contém um registo inválido.</string>
+    <string name="transfer_error_duplicate_code">O ficheiro contém o mesmo país mais do que uma vez.</string>
+    <string name="transfer_error_duplicate_member">O ficheiro contém campos duplicados.</string>
+    <string name="transfer_error_local_records">Alguns registos guardados são inválidos. Os seus registos não foram alterados.</string>
+    <string name="transfer_error_catalog">A lista de países não está disponível. Tente novamente.</string>
+    <string name="transfer_error_database">Não foi possível aceder aos seus registos. Tente novamente.</string>
+    <string name="transfer_error_changed">Os seus registos foram alterados. Reveja a importação.</string>
+    <string name="transfer_error_edit_in_progress">Ainda está a ser guardada uma visita. Tente novamente dentro de instantes.</string>
+    <string name="transfer_error_import_in_progress">Está a decorrer uma importação. Tente novamente quando terminar.</string>
+    <string name="transfer_error_replace_not_allowed">Não é possível substituir com este ficheiro.</string>
+    <string name="transfer_error_uncertain">Não foi possível confirmar se a operação terminou. Verifique os seus registos.</string>
+    <plurals name="transfer_records_in_file">
+        <item quantity="one">%1$d registo no ficheiro</item>
+        <item quantity="many">%1$d registos no ficheiro</item>
+        <item quantity="other">%1$d registos no ficheiro</item>
+    </plurals>
+    <plurals name="transfer_new_visits">
+        <item quantity="one">%1$d nova visita</item>
+        <item quantity="many">%1$d novas visitas</item>
+        <item quantity="other">%1$d novas visitas</item>
+    </plurals>
+    <plurals name="transfer_different_visits">
+        <item quantity="one">%1$d visita diferente</item>
+        <item quantity="many">%1$d visitas diferentes</item>
+        <item quantity="other">%1$d visitas diferentes</item>
+    </plurals>
+    <plurals name="transfer_identical_visits">
+        <item quantity="one">%1$d visita idêntica</item>
+        <item quantity="many">%1$d visitas idênticas</item>
+        <item quantity="other">%1$d visitas idênticas</item>
+    </plurals>
+    <plurals name="transfer_unknown_countries">
+        <item quantity="one">%1$d país desconhecido será ignorado</item>
+        <item quantity="many">%1$d países desconhecidos serão ignorados</item>
+        <item quantity="other">%1$d países desconhecidos serão ignorados</item>
+    </plurals>
+    <plurals name="transfer_overwrite_visits">
+        <item quantity="one">%1$d visita será substituída</item>
+        <item quantity="many">%1$d visitas serão substituídas</item>
+        <item quantity="other">%1$d visitas serão substituídas</item>
+    </plurals>
+    <plurals name="transfer_remove_visits">
+        <item quantity="one">%1$d visita será removida</item>
+        <item quantity="many">%1$d visitas serão removidas</item>
+        <item quantity="other">%1$d visitas serão removidas</item>
+    </plurals>
+    <plurals name="transfer_imported_added">
+        <item quantity="one">%1$d visita adicionada</item>
+        <item quantity="many">%1$d visitas adicionadas</item>
+        <item quantity="other">%1$d visitas adicionadas</item>
+    </plurals>
+    <plurals name="transfer_imported_overwritten">
+        <item quantity="one">%1$d visita substituída</item>
+        <item quantity="many">%1$d visitas substituídas</item>
+        <item quantity="other">%1$d visitas substituídas</item>
+    </plurals>
+    <plurals name="transfer_imported_removed">
+        <item quantity="one">%1$d visita removida</item>
+        <item quantity="many">%1$d visitas removidas</item>
+        <item quantity="other">%1$d visitas removidas</item>
+    </plurals>
 </resources>

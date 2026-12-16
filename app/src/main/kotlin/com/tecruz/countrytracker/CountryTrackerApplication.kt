@@ -7,6 +7,7 @@ import com.tecruz.countrytracker.features.countrydetail.domain.di.countryDetailD
 import com.tecruz.countrytracker.features.countrydetail.presentation.di.countryDetailPresentationModule
 import com.tecruz.countrytracker.features.countrylist.domain.di.countryListDomainModule
 import com.tecruz.countrytracker.features.countrylist.presentation.di.countryListPresentationModule
+import com.tecruz.countrytracker.features.traveltransfer.presentation.di.travelTransferPresentationModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
@@ -25,6 +26,7 @@ class CountryTrackerApplication : Application() {
                 countryListPresentationModule,
                 countryDetailDomainModule,
                 countryDetailPresentationModule,
+                travelTransferPresentationModule,
             )
         }
     }
