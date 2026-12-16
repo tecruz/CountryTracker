@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import com.tecruz.countrytracker.R
+import com.tecruz.countrytracker.core.domain.TravelWriteGate
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.util.DispatcherProvider
@@ -108,6 +109,7 @@ class CountryDetailViewModelTest {
         updateCountryRatingUseCase,
         savedStateHandle,
         dispatcherProvider,
+        TravelWriteGate(),
     )
 
     private fun useVisitedCountry() {

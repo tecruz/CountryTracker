@@ -41,6 +41,19 @@ interface CountryDao {
     @Query("SELECT code FROM countries WHERE visited = 1")
     fun getVisitedCountryCodes(): Flow<List<String>>
 
+    /**
+     * Complete personal-record projection used by travel-record transfer.
+     * Catalog-owned columns are deliberately excluded.
+     */
+    @Query(
+        """
+        SELECT code, visited, visitedDate, notes, rating
+        FROM countries
+        ORDER BY code ASC
+        """,
+    )
+    suspend fun getPersonalRecords(): List<PersonalRecordRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCountry(country: CountryEntity)
 

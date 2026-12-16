@@ -139,6 +139,7 @@
     <string name="error_serialization">Erro de dados</string>
     <string name="error_unknown">Algo correu mal</string>
     <string name="error_disk_full">Armazenamento cheio</string>
+    <string name="transfer_import_busy">Está a decorrer uma importação. Tente novamente quando terminar.</string>
 
     <!-- Input Validation -->
     <string name="notes_character_count">%1$d / %2$d</string>
