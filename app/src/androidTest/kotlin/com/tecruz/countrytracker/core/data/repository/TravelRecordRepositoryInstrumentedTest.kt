@@ -260,7 +260,8 @@ class TravelRecordRepositoryInstrumentedTest {
         assertEquals(1, dao.markAsUnvisited("PT"))
         assertEquals(1, dao.markAsUnvisited("JP"))
 
-        val preview = previewOf(codec.decode(exported).records)
+        store.payload = exported
+        val preview = (repository.preview(document) as Result.Success).data
         assertTrue(repository.apply(preview, ImportMode.MERGE) is Result.Success)
 
         val pt = dao.getCountryByCode("PT")!!

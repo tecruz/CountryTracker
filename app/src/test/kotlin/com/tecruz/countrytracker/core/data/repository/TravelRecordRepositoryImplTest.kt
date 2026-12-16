@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -292,6 +293,35 @@ class TravelRecordRepositoryImplTest {
         assertEquals(100L, pt.visitedDate)
         assertEquals("safe", pt.notes)
         assertEquals(1, pt.rating)
+    }
+
+    @Test
+    @Suppress("UNCHECKED_CAST")
+    fun `exposed preview collections reject mutation on a multi-record preview`() = runTest {
+        seed("PT")
+        seed("JP")
+        val preview = preview(
+            listOf(
+                TravelExchangeRecord("PT", true, 100, "portugal", 1),
+                TravelExchangeRecord("JP", true, 200, "japan", 2),
+            ),
+        )
+        assertEquals(2, preview.records.size)
+        assertEquals(2, preview.baseline.records.size)
+
+        assertThrows(UnsupportedOperationException::class.java) {
+            (preview.records as MutableList<TravelRecord>).removeAt(1)
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (preview.baseline.records as MutableList<PersonalRecord>).removeAt(0)
+        }
+        assertEquals(2, preview.records.size)
+        assertEquals(2, preview.baseline.records.size)
+
+        assertTrue(repository.apply(preview, ImportMode.MERGE) is Result.Success)
+        val dao = database.countryDao()
+        assertEquals(100L, dao.getCountryByCode("PT")!!.visitedDate)
+        assertEquals(200L, dao.getCountryByCode("JP")!!.visitedDate)
     }
 
     @Test

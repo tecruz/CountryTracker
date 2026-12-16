@@ -47,6 +47,10 @@ class SafDocumentStore(private val resolver: ContentResolver) : TravelDocumentSt
         try {
             val stream = resolver.openInputStream(uri) ?: throw DocumentAccessException.Read()
             return stream.use { readBounded(it, maxBytes) }
+        } catch (_: DocumentAccessException.TooLarge) {
+            // use{} may attach a provider close exception as suppressed to the original
+            // TooLarge; expose only the category and drop every provider detail.
+            throw DocumentAccessException.TooLarge()
         } catch (failure: DocumentAccessException) {
             throw failure
         } catch (cancellation: CancellationException) {
