@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tecruz.countrytracker.R
+import com.tecruz.countrytracker.core.domain.TravelWriteGate
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.util.DispatcherProvider
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CountryDetailViewModel(
@@ -41,6 +43,7 @@ class CountryDetailViewModel(
     private val updateCountryRatingUseCase: UpdateCountryRatingUseCase,
     savedStateHandle: SavedStateHandle,
     private val dispatcherProvider: DispatcherProvider,
+    private val travelWriteGate: TravelWriteGate,
 ) : ViewModel() {
 
     private val countryCode: String = checkNotNull(savedStateHandle["countryCode"])
@@ -102,9 +105,11 @@ class CountryDetailViewModel(
      * replaces the visited-state guards in the database.
      */
     private val writes = Channel<WriteRequest>(Channel.UNLIMITED)
+    private val consumerActive = AtomicBoolean(true)
+    private var editingLease: TravelWriteGate.EditingLease? = null
 
     init {
-        viewModelScope.launch {
+        val consumerJob = viewModelScope.launch {
             for (request in writes) {
                 try {
                     if (isStillAllowed(request)) {
@@ -143,8 +148,19 @@ class CountryDetailViewModel(
                             },
                         )
                     }
+                    releaseLeaseIfDrained()
                 }
             }
+        }
+        consumerJob.invokeOnCompletion {
+            // Runs after the consumer body (including any executing write) has ended.
+            // Buffered requests are discarded, admission stops and ownership is released
+            // exactly once, also when cancellation happens before the body starts.
+            consumerActive.set(false)
+            writes.cancel()
+            editingLease?.release()
+            editingLease = null
+            _internalState.update { it.copy(pendingWrites = 0) }
         }
     }
 
@@ -190,13 +206,37 @@ class CountryDetailViewModel(
             // discard the token that its eventual Saved acknowledgement must match.
             return
         }
+        if (!consumerActive.get()) return
+        if (!ensureEditingLease()) {
+            // Keep the draft and release the editor guard with a matching terminal
+            // outcome; no active submission is established for a request never queued.
+            _internalState.update {
+                it.copy(
+                    notesSaveState = NotesSaveState.Failed(
+                        submissionId,
+                        UiText.StringResource(R.string.transfer_import_busy),
+                    ),
+                )
+            }
+            return
+        }
         _internalState.update {
             it.copy(
                 activeNotesSubmissionId = submissionId,
                 notesSaveState = NotesSaveState.Saving,
+                pendingWrites = it.pendingWrites + 1,
             )
         }
-        enqueue(WriteRequest.UpdateNotes(countryCode, notes, submissionId))
+        if (writes.trySend(WriteRequest.UpdateNotes(countryCode, notes, submissionId)).isFailure) {
+            _internalState.update {
+                it.copy(
+                    pendingWrites = (it.pendingWrites - 1).coerceAtLeast(0),
+                    activeNotesSubmissionId = null,
+                    notesSaveState = NotesSaveState.Rejected(submissionId),
+                )
+            }
+            releaseLeaseIfDrained()
+        }
     }
 
     private fun rejectNotes(submissionId: String) {
@@ -207,6 +247,13 @@ class CountryDetailViewModel(
     }
 
     private fun enqueue(request: WriteRequest) {
+        if (!consumerActive.get()) return
+        if (!ensureEditingLease()) {
+            _internalState.update {
+                it.copy(error = UiText.StringResource(R.string.transfer_import_busy))
+            }
+            return
+        }
         _internalState.update { it.copy(pendingWrites = it.pendingWrites + 1) }
         if (writes.trySend(request).isFailure) {
             _internalState.update {
@@ -224,6 +271,22 @@ class CountryDetailViewModel(
                     },
                 )
             }
+            releaseLeaseIfDrained()
+        }
+    }
+
+    /** One lease is held for the whole queue, including buffered requests. */
+    private fun ensureEditingLease(): Boolean {
+        if (editingLease != null) return true
+        val lease = travelWriteGate.tryAcquireEditing() ?: return false
+        editingLease = lease
+        return true
+    }
+
+    private fun releaseLeaseIfDrained() {
+        if (_internalState.value.pendingWrites == 0) {
+            editingLease?.release()
+            editingLease = null
         }
     }
 

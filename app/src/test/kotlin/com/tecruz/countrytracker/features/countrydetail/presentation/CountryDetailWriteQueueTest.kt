@@ -2,9 +2,11 @@ package com.tecruz.countrytracker.features.countrydetail.presentation
 
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import com.tecruz.countrytracker.R
+import com.tecruz.countrytracker.core.domain.TravelWriteGate
 import com.tecruz.countrytracker.core.domain.model.Country
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.util.DispatcherProvider
@@ -24,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -53,6 +56,7 @@ class CountryDetailWriteQueueTest {
     private lateinit var updateCountryRatingUseCase: UpdateCountryRatingUseCase
     private lateinit var savedStateHandle: SavedStateHandle
     private lateinit var dispatcherProvider: DispatcherProvider
+    private lateinit var travelWriteGate: TravelWriteGate
     private lateinit var viewModel: CountryDetailViewModel
 
     private val countryCode = "US"
@@ -80,6 +84,7 @@ class CountryDetailWriteQueueTest {
         updateCountryNotesUseCase = mockk(relaxed = true)
         updateCountryRatingUseCase = mockk(relaxed = true)
         savedStateHandle = SavedStateHandle(mapOf("countryCode" to countryCode))
+        travelWriteGate = TravelWriteGate()
         dispatcherProvider = mockk {
             every { io } returns testDispatcher
             every { main } returns testDispatcher
@@ -104,6 +109,7 @@ class CountryDetailWriteQueueTest {
         updateCountryRatingUseCase,
         savedStateHandle,
         dispatcherProvider,
+        travelWriteGate,
     )
 
     private suspend fun ReceiveTurbine<CountryDetailState>.awaitIdle(): CountryDetailState {
@@ -498,5 +504,112 @@ class CountryDetailWriteQueueTest {
             ),
             messages,
         )
+    }
+
+    @Test
+    fun `buffered requests hold one queue lease until drained`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers { gate.await() }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(2))
+
+            assertTrue(travelWriteGate.hasActiveEditingQueues)
+            assertNull("Editing queue must block import", travelWriteGate.tryAcquireImport())
+
+            gate.complete(Unit)
+            awaitIdle()
+
+            assertFalse(travelWriteGate.hasActiveEditingQueues)
+            val importLease = travelWriteGate.tryAcquireImport()
+            assertNotNull("Drained queue must release its lease", importLease)
+            importLease!!.release()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `import-busy notes save fails with matching terminal state and keeps no active submission`() = runTest {
+        val importLease = travelWriteGate.tryAcquireImport()!!
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("private draft", "submission-1"))
+
+            val failed = awaitNotes { it is NotesSaveState.Failed }
+            val saveState = failed.notesSaveState as NotesSaveState.Failed
+            assertEquals("submission-1", saveState.submissionId)
+            assertEquals(UiText.StringResource(R.string.transfer_import_busy), saveState.message)
+            assertNull("Import-busy rejection must not establish an active submission", failed.activeNotesSubmissionId)
+            assertFalse(failed.isSaving)
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 0) { updateCountryNotesUseCase(any(), any()) }
+
+        importLease.release()
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("private draft", "submission-2"))
+            val saved = awaitNotes { it is NotesSaveState.Saved }
+            assertEquals("submission-2", (saved.notesSaveState as NotesSaveState.Saved).submissionId)
+            assertNull(saved.activeNotesSubmissionId)
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify { updateCountryNotesUseCase(countryCode, "private draft") }
+    }
+
+    @Test
+    fun `other edits during exclusive import report the existing error channel`() = runTest {
+        val importLease = travelWriteGate.tryAcquireImport()!!
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(3))
+
+            val error = awaitIdle()
+            assertEquals(UiText.StringResource(R.string.transfer_import_busy), error.error)
+            assertFalse(error.isSaving)
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 0) { updateCountryRatingUseCase(any(), any()) }
+        importLease.release()
+    }
+
+    @Test
+    fun `consumer cancellation with buffered requests releases the queue lease`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers { gate.await() }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(2))
+            assertTrue(travelWriteGate.hasActiveEditingQueues)
+
+            viewModel.viewModelScope.cancel()
+
+            assertFalse("Cancelled consumer must not leak ownership", travelWriteGate.hasActiveEditingQueues)
+            val lease = travelWriteGate.tryAcquireImport()
+            assertNotNull(lease)
+            lease!!.release()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `admission after consumer termination is ignored`() = runTest {
+        viewModel = createViewModel()
+        viewModel.viewModelScope.cancel()
+
+        viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+
+        coVerify(exactly = 0) { updateCountryRatingUseCase(any(), any()) }
+        assertFalse(travelWriteGate.hasActiveEditingQueues)
     }
 }
