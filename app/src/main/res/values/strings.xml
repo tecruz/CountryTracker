@@ -184,7 +184,10 @@
     <string name="transfer_reading">Reading the selected file…</string>
     <string name="transfer_applying">Importing travel records…</string>
     <string name="transfer_export_success_title">Export complete</string>
-    <string name="transfer_export_success">Your travel records were exported.</string>
+    <plurals name="transfer_export_success_count">
+        <item quantity="one">%1$d travel record was exported.</item>
+        <item quantity="other">%1$d travel records were exported.</item>
+    </plurals>
     <string name="transfer_import_success_title">Import complete</string>
     <string name="transfer_failure_title">Could not complete</string>
     <string name="transfer_interrupted_export">The export was interrupted. The file may be incomplete.</string>
@@ -208,6 +211,8 @@
     <string name="transfer_error_import_in_progress">An import is in progress. Try again when it finishes.</string>
     <string name="transfer_error_replace_not_allowed">Replace is not available for this file.</string>
     <string name="transfer_error_uncertain">Could not confirm whether the operation finished. Review your records.</string>
+    <string name="transfer_export_incomplete_document">An empty or incomplete document may remain at the chosen location. Choose a fresh destination when you retry.</string>
+    <string name="transfer_review_records">Review records</string>
     <plurals name="transfer_records_in_file">
         <item quantity="one">%1$d record in the file</item>
         <item quantity="other">%1$d records in the file</item>

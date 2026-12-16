@@ -65,15 +65,13 @@ class TravelTransferDialogsTest {
     )
     private val preview = TravelImportPreview(imported, baseline)
 
-    private fun previewState(mode: ImportMode = ImportMode.MERGE): TravelTransferState.Preview {
-        val plan = planner.plan(imported, baseline, mode)
-        return TravelTransferState.Preview(
+    private fun previewState(mode: ImportMode = ImportMode.MERGE): TravelTransferState.Preview =
+        TravelTransferState.Preview(
             preview = preview,
             mode = mode,
-            plan = plan,
-            replaceWouldChange = planner.plan(imported, baseline, ImportMode.REPLACE).operations.isNotEmpty(),
+            mergePlan = planner.plan(imported, baseline, ImportMode.MERGE),
+            replacePlan = planner.plan(imported, baseline, ImportMode.REPLACE),
         )
-    }
 
     private fun setContent(state: TravelTransferState, locale: Locale = Locale.ENGLISH, fontScale: Float = 1f) {
         actions.clear()
@@ -178,9 +176,13 @@ class TravelTransferDialogsTest {
     @Test
     fun `unknown codes disable replace with an explanation`() {
         val unknownPreview = TravelImportPreview(listOf(TravelRecord("ZZ", 1, "", 0)), baseline)
-        val plan = planner.plan(unknownPreview.records, baseline, ImportMode.MERGE)
         setContent(
-            TravelTransferState.Preview(unknownPreview, ImportMode.MERGE, plan, replaceWouldChange = false),
+            TravelTransferState.Preview(
+                preview = unknownPreview,
+                mode = ImportMode.MERGE,
+                mergePlan = planner.plan(unknownPreview.records, baseline, ImportMode.MERGE),
+                replacePlan = planner.plan(unknownPreview.records, baseline, ImportMode.REPLACE),
+            ),
         )
 
         composeTestRule.onNodeWithText("Replace").assertIsNotEnabled()
@@ -192,9 +194,13 @@ class TravelTransferDialogsTest {
     @Test
     fun `empty file disables replace and apply with an explanation`() {
         val emptyPreview = TravelImportPreview(emptyList(), baseline)
-        val plan = planner.plan(emptyList(), baseline, ImportMode.MERGE)
         setContent(
-            TravelTransferState.Preview(emptyPreview, ImportMode.MERGE, plan, replaceWouldChange = false),
+            TravelTransferState.Preview(
+                preview = emptyPreview,
+                mode = ImportMode.MERGE,
+                mergePlan = planner.plan(emptyList(), baseline, ImportMode.MERGE),
+                replacePlan = planner.plan(emptyList(), baseline, ImportMode.REPLACE),
+            ),
         )
 
         composeTestRule.onNodeWithText("0 records in the file").assertExists()
@@ -208,9 +214,13 @@ class TravelTransferDialogsTest {
     fun `merge no-op explains that replace remains possible`() {
         val local = TravelSnapshot(listOf(PersonalRecord("PT", true, 100, "same", 1)))
         val conflict = TravelImportPreview(listOf(TravelRecord("PT", 999, "same", 1)), local)
-        val merge = planner.plan(conflict.records, local, ImportMode.MERGE)
         setContent(
-            TravelTransferState.Preview(conflict, ImportMode.MERGE, merge, replaceWouldChange = true),
+            TravelTransferState.Preview(
+                preview = conflict,
+                mode = ImportMode.MERGE,
+                mergePlan = planner.plan(conflict.records, local, ImportMode.MERGE),
+                replacePlan = planner.plan(conflict.records, local, ImportMode.REPLACE),
+            ),
         )
 
         composeTestRule.onNodeWithText(
@@ -304,6 +314,52 @@ class TravelTransferDialogsTest {
 
         composeTestRule.onNodeWithText("The export was interrupted. The file may be incomplete.")
             .assertExists()
+    }
+
+    @Test
+    fun `export success reports the encoded record count`() {
+        setContent(TravelTransferState.ExportSucceeded(recordCount = 2))
+
+        composeTestRule.onNodeWithText("2 travel records were exported.").assertExists()
+    }
+
+    @Test
+    fun `export success uses the singular form`() {
+        setContent(TravelTransferState.ExportSucceeded(recordCount = 1))
+
+        composeTestRule.onNodeWithText("1 travel record was exported.").assertExists()
+    }
+
+    @Test
+    fun `export failure after choosing a destination warns about the document`() {
+        setContent(
+            TravelTransferState.Failed(
+                TravelFailure.Error(TransferError.DocumentWriteFailed),
+                restart = TransferRestart.EXPORT,
+                documentMayBeIncomplete = true,
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Could not write the document. The file may be incomplete.")
+            .assertExists()
+        composeTestRule.onNodeWithText(
+            "An empty or incomplete document may remain at the chosen location. " +
+                "Choose a fresh destination when you retry.",
+        ).assertExists()
+        composeTestRule.onNodeWithText("Start again").assertExists()
+    }
+
+    @Test
+    fun `an uncertain apply offers review instead of replay`() {
+        setContent(
+            TravelTransferState.Failed(
+                TravelFailure.Error(TransferError.UncertainCompletion),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Start again").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Review records").performClick()
+        assertEquals(listOf(TravelTransferAction.OnDismissOutcome), actions)
     }
 
     @Test

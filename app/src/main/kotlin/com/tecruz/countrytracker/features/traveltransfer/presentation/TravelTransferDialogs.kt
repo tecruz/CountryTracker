@@ -81,9 +81,13 @@ fun TravelTransferDialogs(
             dismissible = false,
             modifier = modifier,
         )
-        TravelTransferState.ExportSucceeded -> OutcomeDialog(
+        is TravelTransferState.ExportSucceeded -> OutcomeDialog(
             title = stringResource(R.string.transfer_export_success_title),
-            message = stringResource(R.string.transfer_export_success),
+            message = pluralStringResource(
+                R.plurals.transfer_export_success_count,
+                state.recordCount,
+                state.recordCount,
+            ),
             onAction = onAction,
             modifier = modifier,
         )
@@ -409,31 +413,51 @@ private fun FailureDialog(
     onAction: (TravelTransferAction) -> Unit,
     modifier: Modifier,
 ) {
+    val restart = state.restart
     TransferAlertDialog(
         title = stringResource(R.string.transfer_failure_title),
         onDismissRequest = { onAction(TravelTransferAction.OnDismiss) },
         modifier = modifier,
         confirmButton = {
-            TextButton(
-                onClick = { onAction(TravelTransferAction.OnStartAgain) },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.transfer_start_again))
+            if (restart != null) {
+                TextButton(
+                    onClick = { onAction(TravelTransferAction.OnStartAgain) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.transfer_start_again))
+                }
+            } else {
+                // An uncertain apply may already have committed: reviewing the
+                // current records is the only safe follow-up, never a replay.
+                TextButton(
+                    onClick = { onAction(TravelTransferAction.OnDismissOutcome) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.transfer_review_records))
+                }
             }
         },
-        dismissButton = {
-            TextButton(
-                onClick = { onAction(TravelTransferAction.OnDismiss) },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.error_dismiss))
+        dismissButton = if (restart != null) {
+            {
+                TextButton(
+                    onClick = { onAction(TravelTransferAction.OnDismiss) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.error_dismiss))
+                }
             }
+        } else {
+            null
         },
     ) {
         Text(
             text = state.failure.toUiText().resolve(),
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
+        if (state.documentMayBeIncomplete) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = stringResource(R.string.transfer_export_incomplete_document))
+        }
     }
 }
 

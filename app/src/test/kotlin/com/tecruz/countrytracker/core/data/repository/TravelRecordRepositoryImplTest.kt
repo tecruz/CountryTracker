@@ -126,6 +126,7 @@ class TravelRecordRepositoryImplTest {
         val result = repository.export(document)
 
         assertTrue(result is Result.Success)
+        assertEquals(2, (result as Result.Success).data)
         val decoded = codec.decode(documentStore.written!!)
         assertEquals(listOf("JP", "PT"), decoded.records.map { it.code })
         assertEquals(1_797_465_600_000L, decoded.exportedAt)
@@ -444,7 +445,9 @@ class TravelRecordRepositoryImplTest {
 
         seed("PT")
         documentStore.written = null
-        assertTrue(repository.export(document) is Result.Success)
+        val success = repository.export(document)
+        assertTrue(success is Result.Success)
+        assertEquals(0, (success as Result.Success).data)
         assertTrue(codec.decode(documentStore.written!!).records.isEmpty())
     }
 

@@ -3,6 +3,7 @@ package com.tecruz.countrytracker.features.traveltransfer.presentation
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.tecruz.countrytracker.core.domain.Result
+import com.tecruz.countrytracker.core.util.DispatcherProvider
 import com.tecruz.countrytracker.features.traveltransfer.domain.ImportMode
 import com.tecruz.countrytracker.features.traveltransfer.domain.PersonalRecord
 import com.tecruz.countrytracker.features.traveltransfer.domain.TransferError
@@ -13,6 +14,7 @@ import com.tecruz.countrytracker.features.traveltransfer.domain.TravelRecordRepo
 import com.tecruz.countrytracker.features.traveltransfer.domain.TravelSnapshot
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +38,11 @@ import org.junit.Test
 class TravelTransferViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private val dispatchers = mockk<DispatcherProvider> {
+        every { default } returns testDispatcher
+        every { io } returns testDispatcher
+        every { main } returns testDispatcher
+    }
     private val repository = mockk<TravelRecordRepository>()
 
     private val localJp = PersonalRecord("JP", true, 200, "japan", 4)
@@ -48,7 +55,7 @@ class TravelTransferViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        coEvery { repository.export(any()) } returns Result.Success(Unit)
+        coEvery { repository.export(any()) } returns Result.Success(1)
         coEvery { repository.apply(any(), any()) } returns Result.Success(Unit)
     }
 
@@ -64,6 +71,7 @@ class TravelTransferViewModelTest {
         repository = repository,
         savedStateHandle = savedStateHandle,
         newIdentity = { "identity-${identityCounter++}" },
+        dispatcherProvider = dispatchers,
     )
 
     private var identityCounter = 0
@@ -154,7 +162,7 @@ class TravelTransferViewModelTest {
         )
         advanceUntilIdle()
 
-        assertEquals(TravelTransferState.ExportSucceeded, vm.state.value)
+        assertEquals(TravelTransferState.ExportSucceeded(1), vm.state.value)
         assertEquals(TravelTransferViewModel.MARKER_IDLE, saved.get<String>(TravelTransferViewModel.KEY_MARKER))
         coVerify(exactly = 1) { repository.export(TravelDocument("content://provider/export.json")) }
     }

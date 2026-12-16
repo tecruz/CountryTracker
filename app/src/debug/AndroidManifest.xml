@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+          Debug-only host for instrumented transfer tests. It lives in the target
+          debug manifest so createAndroidComposeRule can launch it, and it is
+          never merged into a release artifact.
+        -->
+        <activity
+            android:name="com.tecruz.countrytracker.test.TransferHostTestActivity"
+            android:exported="true"
+            android:theme="@style/Theme.CountryTracker" />
+    </application>
+
+</manifest>

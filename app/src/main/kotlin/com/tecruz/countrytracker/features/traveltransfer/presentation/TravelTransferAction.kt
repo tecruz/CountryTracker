@@ -23,11 +23,20 @@ sealed interface TravelTransferAction {
     data class OnPickerResult(val kind: PickerKind, val identity: String, val result: TravelPickerResult) :
         TravelTransferAction
 
+    /** A late result for an abandoned invocation was consumed and can be forgotten. */
+    data class OnAbandonedPickerConsumed(val kind: PickerKind, val identity: String) : TravelTransferAction
+
     /** The system picker Activity could not be launched. */
     data class OnPickerLaunchFailed(val kind: PickerKind, val identity: String) : TravelTransferAction
 
     /** Changes only the preview mode. */
     data class OnModeSelected(val mode: ImportMode) : TravelTransferAction
+
+    /**
+     * Canonical catalog/country data became available or unavailable.
+     * Loss invalidates a preview or pending destructive confirmation.
+     */
+    data class OnCanonicalReadinessChanged(val available: Boolean) : TravelTransferAction
 
     /** Merge applies directly; Replace moves to its destructive confirmation. */
     data object OnApply : TravelTransferAction

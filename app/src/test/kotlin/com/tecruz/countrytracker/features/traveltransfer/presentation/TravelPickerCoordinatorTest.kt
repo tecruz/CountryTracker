@@ -3,15 +3,18 @@ package com.tecruz.countrytracker.features.traveltransfer.presentation
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
 import com.tecruz.countrytracker.core.domain.Result
+import com.tecruz.countrytracker.core.util.DispatcherProvider
 import com.tecruz.countrytracker.features.traveltransfer.domain.TravelRecordRepository
 import com.tecruz.countrytracker.test.KoinResetRule
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +43,11 @@ class TravelPickerCoordinatorTest {
     val koinResetRule = KoinResetRule()
 
     private val testDispatcher = StandardTestDispatcher()
+    private val dispatchers = mockk<DispatcherProvider> {
+        every { default } returns testDispatcher
+        every { io } returns testDispatcher
+        every { main } returns testDispatcher
+    }
     private val registry = FakeActivityResultRegistry()
     private val results = mutableListOf<Triple<PickerKind, String, TravelPickerResult>>()
     private val launchFailures = mutableListOf<Pair<PickerKind, String>>()
@@ -60,6 +68,25 @@ class TravelPickerCoordinatorTest {
         coordinator.unregisterAll()
         Dispatchers.resetMain()
     }
+
+    private fun newViewModel(repository: TravelRecordRepository, identity: () -> String): TravelTransferViewModel =
+        TravelTransferViewModel(
+            repository = repository,
+            savedStateHandle = SavedStateHandle(),
+            newIdentity = identity,
+            dispatcherProvider = dispatchers,
+        )
+
+    private fun wiringFor(
+        viewModel: TravelTransferViewModel,
+        targetRegistry: ActivityResultRegistry = registry,
+    ): TravelPickerCoordinator = TravelPickerCoordinator(
+        registry = targetRegistry,
+        onResult = { kind, identity, result ->
+            viewModel.onAction(TravelTransferAction.OnPickerResult(kind, identity, result))
+        },
+        onLaunchFailure = { _, _ -> },
+    )
 
     @Test
     fun `registration keys are unique per kind and invocation identity`() {
@@ -117,91 +144,161 @@ class TravelPickerCoordinatorTest {
     }
 
     @Test
-    fun `completed A then pending B ignores a stale A callback`() = runTest(testDispatcher) {
-        val repository = mockk<TravelRecordRepository>()
-        coEvery { repository.export(any()) } returns Result.Success(Unit)
-        val vm = TravelTransferViewModel(repository, SavedStateHandle(), newIdentity = { "A" })
-        val wiring = TravelPickerCoordinator(
-            registry = registry,
-            onResult = { kind, identity, result ->
-                vm.onAction(TravelTransferAction.OnPickerResult(kind, identity, result))
-            },
+    fun `abandoning an in-flight request consumes its late result and retires it`() {
+        coordinator.launch(PickerKind.EXPORT, "A", "name.json")
+        val codeA = registry.lastRequestCode
+
+        coordinator.abandon("A")
+        // The callback stays registered in discard mode until the result arrives.
+        assertTrue(coordinator.isRegistered("A"))
+        registry.deliver(codeA, Uri.parse("content://provider/a.json"))
+
+        assertTrue(results.isEmpty())
+        assertFalse(coordinator.isRegistered("A"))
+        val saved = Bundle().also { registry.onSaveInstanceState(it) }
+        assertFalse(saved.containsText("content://provider/a.json"))
+    }
+
+    @Test
+    fun `abandoning A does not consume the pending result of B`() {
+        coordinator.launch(PickerKind.EXPORT, "A", "name.json")
+        val codeA = registry.lastRequestCode
+        coordinator.abandon("A")
+        coordinator.launch(PickerKind.EXPORT, "B", "name.json")
+        val codeB = registry.lastRequestCode
+
+        registry.deliver(codeA, Uri.parse("content://provider/a.json"))
+        registry.deliver(codeB, Uri.parse("content://provider/b.json"))
+
+        assertEquals(
+            listOf(Triple(PickerKind.EXPORT, "B", TravelPickerResult.Selected("content://provider/b.json"))),
+            results,
+        )
+    }
+
+    @Test
+    fun `abandoned document results are not retained across registry recreation`() {
+        coordinator.launch(PickerKind.IMPORT, "A", "")
+        val codeA = registry.lastRequestCode
+        coordinator.abandon("A")
+        registry.deliver(codeA, Uri.parse("content://provider/private.json"))
+
+        val saved = Bundle().also { registry.onSaveInstanceState(it) }
+        assertFalse(saved.containsText("content://provider/private.json"))
+
+        val restoredRegistry = FakeActivityResultRegistry()
+        restoredRegistry.onRestoreInstanceState(saved)
+        val restoredResults = mutableListOf<Triple<PickerKind, String, TravelPickerResult>>()
+        val restoredCoordinator = TravelPickerCoordinator(
+            registry = restoredRegistry,
+            onResult = { kind, identity, result -> restoredResults += Triple(kind, identity, result) },
             onLaunchFailure = { _, _ -> },
         )
+        // The host re-registers the persisted abandoned identity in discard mode.
+        restoredCoordinator.register(PickerKind.IMPORT, "A")
+        restoredCoordinator.abandon("A")
+        restoredRegistry.deliver(codeA, Uri.parse("content://provider/private.json"))
 
-        wiring.launch(PickerKind.EXPORT, "A", "name.json")
+        assertTrue(restoredResults.isEmpty())
+        val resaved = Bundle().also { restoredRegistry.onSaveInstanceState(it) }
+        assertFalse(resaved.containsText("content://provider/private.json"))
+
+        restoredCoordinator.launch(PickerKind.IMPORT, "B", "")
+        assertTrue(restoredResults.isEmpty())
+        restoredCoordinator.unregisterAll()
+    }
+
+    @Test
+    fun `a pending result survives registry recreation and is delivered exactly once`() {
+        coordinator.launch(PickerKind.EXPORT, "A", "name.json")
         val codeA = registry.lastRequestCode
+        val saved = Bundle().also { registry.onSaveInstanceState(it) }
+
+        // The recreated activity restores the registry before Compose registers A.
+        val restoredRegistry = FakeActivityResultRegistry()
+        restoredRegistry.onRestoreInstanceState(saved)
+        restoredRegistry.deliver(codeA, Uri.parse("content://provider/a.json"))
+
+        val restoredResults = mutableListOf<Triple<PickerKind, String, TravelPickerResult>>()
+        val restoredCoordinator = TravelPickerCoordinator(
+            registry = restoredRegistry,
+            onResult = { kind, identity, result -> restoredResults += Triple(kind, identity, result) },
+            onLaunchFailure = { _, _ -> },
+        )
+        restoredCoordinator.register(PickerKind.EXPORT, "A")
+        restoredCoordinator.register(PickerKind.EXPORT, "A")
+
+        assertEquals(
+            listOf(Triple(PickerKind.EXPORT, "A", TravelPickerResult.Selected("content://provider/a.json"))),
+            restoredResults,
+        )
+        restoredCoordinator.unregisterAll()
+    }
+
+    @Test
+    fun `completed A then pending B of the same kind ignores a stale A callback`() = runTest(testDispatcher) {
+        val repository = mockk<TravelRecordRepository>()
+        coEvery { repository.export(any()) } returns Result.Success(1)
+        val identities = ArrayDeque(listOf("A", "B"))
+        val vm = newViewModel(repository) { identities.removeFirst() }
+        val wiring = wiringFor(vm)
+
         vm.onAction(TravelTransferAction.OnExportRequested)
         vm.onAction(TravelTransferAction.OnExportConfirmed)
-        // The ViewModel's identity is A; deliver its result.
+        wiring.launch(PickerKind.EXPORT, "A", "name.json")
+        val codeA = registry.lastRequestCode
         registry.deliver(codeA, Uri.parse("content://provider/a.json"))
         advanceUntilIdle()
         assertTrue(vm.state.value is TravelTransferState.ExportSucceeded)
-
+        // Retire A through the same path the host uses on disposal.
+        wiring.abandon("A")
         vm.onAction(TravelTransferAction.OnDismissOutcome)
-        vm.onAction(TravelTransferAction.OnImportRequested)
-        assertTrue(vm.state.value is TravelTransferState.AwaitingImportDocument)
 
-        // A duplicate callback from the completed export arrives while import B is pending.
+        vm.onAction(TravelTransferAction.OnExportRequested)
+        vm.onAction(TravelTransferAction.OnExportConfirmed)
+        wiring.launch(PickerKind.EXPORT, "B", "name.json")
+        val codeB = registry.lastRequestCode
+
+        // A duplicate callback from the completed export arrives while B is pending.
         registry.deliver(codeA, Uri.parse("content://provider/a.json"))
         advanceUntilIdle()
-
-        assertTrue(vm.state.value is TravelTransferState.AwaitingImportDocument)
+        assertEquals(TravelTransferState.AwaitingExportDocument("B"), vm.state.value)
         coVerify(exactly = 1) { repository.export(any()) }
-        coVerify(exactly = 0) { repository.preview(any()) }
+
+        registry.deliver(codeB, Uri.parse("content://provider/b.json"))
+        advanceUntilIdle()
+        assertTrue(vm.state.value is TravelTransferState.ExportSucceeded)
+        coVerify(exactly = 2) { repository.export(any()) }
         wiring.unregisterAll()
     }
 
     @Test
-    fun `abandoned A then pending B ignores a stale A callback`() = runTest(testDispatcher) {
+    fun `abandoned A then pending B of the same kind performs exactly one operation`() = runTest(testDispatcher) {
         val repository = mockk<TravelRecordRepository>()
-        val vm = TravelTransferViewModel(repository, SavedStateHandle(), newIdentity = { "A" })
-        val wiring = TravelPickerCoordinator(
-            registry = registry,
-            onResult = { kind, identity, result ->
-                vm.onAction(TravelTransferAction.OnPickerResult(kind, identity, result))
-            },
-            onLaunchFailure = { _, _ -> },
-        )
+        coEvery { repository.export(any()) } returns Result.Success(1)
+        val identities = ArrayDeque(listOf("A", "B"))
+        val vm = newViewModel(repository) { identities.removeFirst() }
+        val wiring = wiringFor(vm)
 
         vm.onAction(TravelTransferAction.OnExportRequested)
         vm.onAction(TravelTransferAction.OnExportConfirmed)
         wiring.launch(PickerKind.EXPORT, "A", "name.json")
         val codeA = registry.lastRequestCode
         vm.onAction(TravelTransferAction.OnDismiss)
+        wiring.abandon("A")
 
-        vm.onAction(TravelTransferAction.OnImportRequested)
-        assertTrue(vm.state.value is TravelTransferState.AwaitingImportDocument)
+        vm.onAction(TravelTransferAction.OnExportRequested)
+        vm.onAction(TravelTransferAction.OnExportConfirmed)
+        wiring.launch(PickerKind.EXPORT, "B", "name.json")
+        val codeB = registry.lastRequestCode
 
         registry.deliver(codeA, Uri.parse("content://provider/a.json"))
         advanceUntilIdle()
-
-        assertTrue(vm.state.value is TravelTransferState.AwaitingImportDocument)
+        assertEquals(TravelTransferState.AwaitingExportDocument("B"), vm.state.value)
         coVerify(exactly = 0) { repository.export(any()) }
-        wiring.unregisterAll()
-    }
 
-    @Test
-    fun `a duplicate callback cannot advance the same request twice`() = runTest(testDispatcher) {
-        val repository = mockk<TravelRecordRepository>()
-        coEvery { repository.export(any()) } returns Result.Success(Unit)
-        val vm = TravelTransferViewModel(repository, SavedStateHandle(), newIdentity = { "A" })
-        val wiring = TravelPickerCoordinator(
-            registry = registry,
-            onResult = { kind, identity, result ->
-                vm.onAction(TravelTransferAction.OnPickerResult(kind, identity, result))
-            },
-            onLaunchFailure = { _, _ -> },
-        )
-        vm.onAction(TravelTransferAction.OnExportRequested)
-        vm.onAction(TravelTransferAction.OnExportConfirmed)
-        wiring.launch(PickerKind.EXPORT, "A", "name.json")
-        val code = registry.lastRequestCode
-
-        registry.deliver(code, Uri.parse("content://provider/a.json"))
-        registry.deliver(code, Uri.parse("content://provider/a.json"))
+        registry.deliver(codeB, Uri.parse("content://provider/b.json"))
         advanceUntilIdle()
-
         coVerify(exactly = 1) { repository.export(any()) }
         wiring.unregisterAll()
     }
@@ -214,6 +311,15 @@ class TravelPickerCoordinatorTest {
 
         assertEquals(listOf(PickerKind.EXPORT to "a"), launchFailures)
         assertFalse(coordinator.isRegistered("a"))
+    }
+
+    private fun Bundle.containsText(text: String): Boolean = keySet().any { key ->
+        when (val value = get(key)) {
+            is String -> text in value
+            is Intent -> text in value.toString()
+            is Bundle -> value.containsText(text)
+            else -> value?.toString()?.contains(text) == true
+        }
     }
 
     private class FakeActivityResultRegistry : ActivityResultRegistry() {

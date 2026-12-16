@@ -192,7 +192,11 @@
     <string name="transfer_reading">A ler o ficheiro selecionado…</string>
     <string name="transfer_applying">A importar registos de viagem…</string>
     <string name="transfer_export_success_title">Exportação concluída</string>
-    <string name="transfer_export_success">Os seus registos de viagem foram exportados.</string>
+    <plurals name="transfer_export_success_count">
+        <item quantity="one">%1$d registo de viagem foi exportado.</item>
+        <item quantity="many">%1$d registos de viagem foram exportados.</item>
+        <item quantity="other">%1$d registos de viagem foram exportados.</item>
+    </plurals>
     <string name="transfer_import_success_title">Importação concluída</string>
     <string name="transfer_failure_title">Não foi possível concluir</string>
     <string name="transfer_interrupted_export">A exportação foi interrompida. O ficheiro poderá estar incompleto.</string>
@@ -216,6 +220,8 @@
     <string name="transfer_error_import_in_progress">Está a decorrer uma importação. Tente novamente quando terminar.</string>
     <string name="transfer_error_replace_not_allowed">Não é possível substituir com este ficheiro.</string>
     <string name="transfer_error_uncertain">Não foi possível confirmar se a operação terminou. Verifique os seus registos.</string>
+    <string name="transfer_export_incomplete_document">Poderá ter ficado um documento vazio ou incompleto no local escolhido. Escolha um novo destino quando tentar novamente.</string>
+    <string name="transfer_review_records">Rever registos</string>
     <plurals name="transfer_records_in_file">
         <item quantity="one">%1$d registo no ficheiro</item>
         <item quantity="many">%1$d registos no ficheiro</item>

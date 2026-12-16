@@ -19,12 +19,14 @@ import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.presentation.UiText
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferAction
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferEvent
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferState
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferViewModel
 import com.tecruz.countrytracker.test.KoinResetRule
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -72,6 +74,7 @@ class CountryListRootEventTest {
         every { fakeViewModel.mapState } returns mapState
         every { fakeViewModel.events } returns events
         every { fakeTransferViewModel.state } returns transferState
+        every { fakeTransferViewModel.abandonedPickers } returns MutableStateFlow(emptyList())
         every { fakeTransferViewModel.events } returns transferEvents
         every { fakeTransferViewModel.onAction(any()) } returns Unit
         startKoin { modules(testModule) }
@@ -164,6 +167,27 @@ class CountryListRootEventTest {
 
         composeTestRule.onNodeWithContentDescription("More options").performClick()
         composeTestRule.onNodeWithText("Export travel records").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `canonical readiness changes are propagated to the transfer workflow`() {
+        state.value = CountryListState(
+            isLoading = false,
+            catalogStatus = DataReadStatus.Ready,
+            countriesStatus = DataReadStatus.Ready,
+        )
+
+        showRoot()
+        verify(exactly = 1) {
+            fakeTransferViewModel.onAction(TravelTransferAction.OnCanonicalReadinessChanged(true))
+        }
+
+        state.value = state.value.copy(catalogStatus = DataReadStatus.Unavailable)
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 1) {
+            fakeTransferViewModel.onAction(TravelTransferAction.OnCanonicalReadinessChanged(false))
+        }
     }
 
     private fun showRoot() {
