@@ -676,7 +676,14 @@ class Sandbox:
                 path.chmod(mode)
             except OSError:
                 pass
-        self._tmp.cleanup()
+        try:
+            self._tmp.cleanup()
+        except PermissionError:
+            # Windows can keep handles briefly after child processes exit. The
+            # sandbox is disposable, so teardown never fails a scenario there.
+            if os.name != "nt":
+                raise
+            shutil.rmtree(self._tmp.name, ignore_errors=True)
 
 
 @contextmanager
