@@ -290,7 +290,7 @@ Presentation → Domain ← Data
 ## Dependency Injection with Koin
 
 ### Modules:
-1. **CoreDataModule**: Provides the Room database, DAO, `DispatcherProvider`, `CountryRepository`, and `MapRepository`.
+1. **CoreDataModule**: Provides the Room database, DAO, `DispatcherProvider`, `CountryRepository`, `MapRepository`, the shared `TravelWriteGate`, the SAF document store and the travel-record transfer repository.
 2. **CorePresentationModule**: Provides `MainViewModel`.
 3. **CountryListDomainModule**: Provides list use cases.
 4. **CountryListPresentationModule**: Provides the list ViewModel and registers `MapPathParser` and `WorldMapGeometryLoader` as singletons.
@@ -389,6 +389,43 @@ User Action → ViewModel → Use Case → Repository → Database
   ignored: neither may replace `Saving`, emit a terminal outcome for the active token, or
   clear the token the eventual acknowledgement must match. Clearing the outcome does not
   unlock the editor while a submission is still active.
+
+### Travel-record transfer (182a)
+
+- **Feature ownership.** `features/traveltransfer/domain` owns the pure exchange models,
+  snapshot validation, `ImportPlanner`, `TransferError` and the `TravelRecordRepository`
+  contract. Android document access, Room projections and orchestration live in
+  `core/data/*`. The domain never sees an Android `Uri`, resolver, database row or
+  serialization DTO; documents are addressed by an opaque `TravelDocument` location.
+- **Strict exchange boundary.** `core/data/transfer/TravelExchangeCodec` performs strict
+  UTF-8 decoding, a bounded structural pre-scan, one non-lenient JSON tree parse, recursive
+  validation (including ignored members), a decoded-member/source-colon comparison that
+  rejects duplicate names at every depth, and explicit primitive/record validation. DTO
+  decoding is never used to decide whether input is trustworthy. Additional properties are
+  ignored and can never update catalog metadata.
+- **Koin registrations.** `CoreDataModule` registers the application-singleton
+  `TravelWriteGate`, the SAF `TravelDocumentStore` and `TravelRecordRepositoryImpl` bound to
+  `TravelRecordRepository`. The existing detail ViewModel binding receives the same gate.
+- **Queue-level write gate.** A detail queue acquires one editing lease when its pending
+  count goes 0→1 and releases it when drained, also from the consumer Job completion handler
+  idempotently. Multiple queues may coexist. Import apply is granted only while no editing
+  queue and no other import owns access. A notes save during import is answered with
+  `NotesSaveState.Failed(submissionId, …)` before an active submission is established, so the
+  draft and editor guard stay consistent; other edits use the existing error channel.
+- **Transaction guarantees.** Apply checks catalog readiness outside the transaction, then
+  re-reads and validates the complete snapshot inside one `CountryDatabase.withTransaction`,
+  compares it structurally with the confirmed baseline, recomputes the deterministic plan
+  and performs only guarded repository writes in code order. Exceptions escape the block so
+  Room rolls back; translation to `TransferError` happens after rollback.
+- **Picker registration and lifecycle recovery.** The user-facing host (182b) owns one
+  outstanding SAF request with a unique registration identity per invocation, restores only
+  non-sensitive markers (`Idle`, awaiting picker identity, `Exporting`, `Applying`) and never
+  auto-replays an apply. Validated records and previews stay in memory, never in saved state.
+- **Test ownership.** JVM tests cover the codec adversarial matrix, planner matrix, snapshot
+  validation, gate semantics, SAF adapter failures and #184 queue regressions; Robolectric
+  tests use real in-memory Room for repository success, stale-preview and rollback behavior.
+  Instrumented tests own real-device transaction rollback (test-only `RAISE(ABORT)` trigger)
+  and export→remove→import round trips.
 
 ## Android Guidelines Implementation
 

@@ -40,8 +40,8 @@ Expected behavior:
 
 - **Uninstall or clear application data:** personal records are removed with the application's
   private storage.
-- **Device replacement:** records are not transferred by backup or device-to-device transfer and
-  must be re-entered.
+- **Device replacement:** records are not transferred by backup or device-to-device transfer. Use
+  the user-directed export/import described in section 8 to move them, or re-enter them.
 - **Previously created backups:** older releases may already have produced backups. Changing
   the rules does not prove that historic copies were erased.
 - **OEM-specific transfer tools:** behavior varies by manufacturer and requires device
@@ -165,12 +165,176 @@ Follow-up information required before redistribution can be considered verified:
 The README's educational-purpose statement does not establish redistribution rights for these
 assets.
 
-## 8. Manual export/import
+## 8. Manual export and import
 
-Manual export and import are explicitly deferred to a later phase. A future issue should
-define user-controlled export/import, file-format versioning, validation, conflict resolution
-and protection of exported notes. Until then there is no supported application-level recovery
-mechanism for lost local records.
+Country Tracker supports user-directed export and import of personal travel records through
+Android's Storage Access Framework (SAF). It is free, works offline, needs no account and
+requests no storage, media or internet permission. Android backup stays excluded (section 2);
+this exchange is the supported recovery path for moving records to another device.
+
+### 8.1 v1 exchange format
+
+| Property | Contract |
+|---|---|
+| Encoding | Strict UTF-8; exports contain no BOM |
+| Media type | `application/json` |
+| File extension | `.json` |
+| Suggested filename | `country-tracker-yyyy-MM-dd.json` |
+| Format identifier | `com.tecruz.countrytracker.travel-records` |
+| Version | Integer `1` |
+| Document limit | 3,145,728 bytes (3 MiB) |
+| Record limit | 676 |
+| Nesting limit | 16 object/array levels |
+| Structural budget | 16,384 punctuation tokens outside strings |
+| Record ordering | Ascending country code on export |
+| Dates | Exact positive epoch milliseconds |
+
+```json
+{
+  "format": "com.tecruz.countrytracker.travel-records",
+  "version": 1,
+  "exportedAt": 1797465600000,
+  "records": [
+    {
+      "code": "JP",
+      "visited": true,
+      "visitedDate": 1704067200000,
+      "notes": "Tokyo 🌸\n京都 — wonderful trip!",
+      "rating": 5
+    },
+    {
+      "code": "PT",
+      "visited": true,
+      "visitedDate": 1735689600000,
+      "notes": "Lisboa e São Miguel 🇵🇹",
+      "rating": 0
+    }
+  ]
+}
+```
+
+| Field | Type | Validation |
+|---|---|---|
+| `format` | String | Exact identifier |
+| `version` | Integer | Exactly `1` |
+| `exportedAt` | Integer | Positive `Long` |
+| `records` | Array | 0–676 objects |
+| `code` | String | Exact `[A-Z]{2}`, unique |
+| `visited` | Boolean | Literal `true` |
+| `visitedDate` | Integer | Positive `Long` |
+| `notes` | String | Valid Unicode, 0–500 UTF-16 code units |
+| `rating` | Integer | 0–5 |
+
+All fields are mandatory. There are no decoding defaults, null substitutions, coercions or
+normalizations. Only persisted visited countries are exported, independent of search, filters,
+map coverage or the selected tab; saved empty notes, rating zero and exact timestamps are
+included. Unvisited catalog entries, country names, flags, regions, map data, UI state, unsaved
+drafts, device identifiers and application-version metadata are not exported.
+
+Additional well-formed properties are ignored after validation and never update catalog
+metadata. A future incompatible change requires a new version.
+
+### 8.2 Validation
+
+Import reads at most the document limit plus one byte and rejects anything larger. It then:
+
+1. Decodes strict UTF-8, rejecting malformed and unmappable input.
+2. Runs a bounded structural pre-scan tracking strings, escapes, nesting and structural
+   punctuation; raw control characters, invalid escapes and excessive complexity are rejected
+   before a tree is built.
+3. Parses one complete JSON document with non-lenient syntax: no comments, trailing commas,
+   special floating-point values, coercion or trailing content.
+4. Recursively validates the decoded tree, including ignored properties. Every decoded object
+   member is counted and compared with the source colon count, which rejects duplicate member
+   names at every depth, including escaped equivalents, before decoded values are trusted.
+5. Rejects unpaired UTF-16 surrogates in keys and string values, and validates every unquoted
+   primitive as `true`, `false`, `null` or a syntactically valid JSON number.
+6. Validates the format identifier and version before interpreting v1 record semantics.
+   Unsupported versions are reported distinctly regardless of member order.
+7. Validates every required property and record with explicit type checks: quoted numbers and
+   booleans are rejected; integer fields require unquoted base-10 tokens without fractions,
+   exponents, leading zeroes or overflow; notes and ratings are range-checked with the same
+   semantics as the domain.
+8. Rejects duplicate country codes, including unknown codes.
+
+A malformed record invalidates the entire document. File validation completes before the
+database snapshot is read, and no personal data changes before a complete plan is confirmed.
+
+The complete persisted snapshot is also validated for export, preview and apply. Every row must
+have a valid catalog code; visited rows need a positive date, valid notes and a rating in range;
+unvisited rows must have a null date, empty notes and rating zero. Inconsistent rows block the
+operation instead of being discarded or overwritten. A usable catalog with zero visited
+countries is distinct from an unavailable or unexpectedly empty catalog.
+
+### 8.2.1 Merge and Replace
+
+Merge is the default. Replace is destructive and requires a second explicit confirmation.
+
+| Local | Imported | Merge | Replace |
+|---|---|---|---|
+| Unvisited | Visited | Add | Add |
+| Visited | Identical | Unchanged | Unchanged |
+| Visited | Different personal values | Keep local | Overwrite |
+| Visited | Absent | Keep local | Remove |
+| Unvisited | Absent | Unchanged | Unchanged |
+| Unknown code | Valid visit | Skip and report | Disable Replace |
+
+A conflict is a difference in date, notes or rating for a country visited both locally and in
+the file. Merge never guesses per-field preferences. Under Replace, empty notes and rating zero
+are intentional values.
+
+Codes resolve against the persisted catalog, including historical rows and `XK`; platform ISO
+lists and map geometry are not authoritative. Unknown countries are never inserted, and
+malformed unknown records reject the file. Replace is disabled whenever any imported country is
+unknown or the file has an empty records array. Applying is disabled when there are no
+recognized records or no operations for the selected mode. Replace remains selectable when
+Merge would make no changes but Replace would overwrite or remove records. Repeating the same
+successful import is idempotent.
+
+### 8.3 Atomicity and interruption
+
+Apply acquires exclusive import access against the shared write gate, checks catalog readiness,
+and then enters one Room transaction. Inside it the complete current snapshot is re-read and
+validated, compared structurally with the confirmed baseline, and the deterministic plan is
+recomputed from the retained validated records and confirmed mode. Any changed personal value
+or known-code membership aborts with a stale-preview result. Writes use the existing guarded
+repository operations in stable code order and update only changed fields.
+
+Failures escape the transaction block, so Room rolls back every write; they are translated to a
+domain failure only afterwards. A successful commit is never reported as a normal failure.
+Cancel, Back, dismissal or picker cancellation before apply leave personal data unchanged.
+
+If completion cannot be established (for example the process dies during apply), the
+application never replays the file automatically. Review the current records before retrying.
+An interrupted export may leave an empty or incomplete external document; retry with a fresh
+destination. Provider documents are never deleted automatically.
+
+### 8.4 Privacy, retention and recovery
+
+Exported files contain visit dates, notes and ratings in plaintext JSON. They are not
+encrypted. Anyone with access to the file can read it, and a cloud-backed document provider may
+upload it to its servers. Deleting visits, clearing application data or uninstalling the app
+does not delete external copies; delete unwanted documents separately. The app keeps only
+temporary SAF URI grants, does not persist URI permissions and does not copy records into cache
+files. Validated records stay in memory only until cancellation or apply.
+
+To move records to a new device: export on the old device, keep the file somewhere you trust,
+install the app on the new device and import it there. Merge adds the file's visits while keeping
+existing local ones; Replace makes local visits match the file. Keep the exported file until the
+new device has been verified, then delete extra copies.
+
+### 8.5 Verification procedure
+
+1. Export to a local Downloads document and confirm the JSON contains only the fields above.
+2. Import the same file into the same installation; Merge must be a no-op and Replace must be
+   disabled or a no-op.
+3. Remove one visit, import again with Merge and verify it is restored exactly.
+4. Change a date, notes and rating, import with Replace and verify exact overwrite and removal.
+5. Try a malformed file, an unsupported version, a duplicate code and an oversized document;
+   verify none changes personal data.
+6. Rotate or kill the process during selection, preview and apply; verify nothing is applied
+   automatically and the app reports the interrupted state.
+
 
 ## 9. Backup verification procedure
 
