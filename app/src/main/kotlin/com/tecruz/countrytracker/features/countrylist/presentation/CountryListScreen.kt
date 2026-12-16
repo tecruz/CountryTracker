@@ -53,13 +53,17 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
@@ -96,6 +100,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -134,6 +139,9 @@ import com.tecruz.countrytracker.features.countrylist.presentation.components.Se
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapCanvas
 import com.tecruz.countrytracker.features.countrylist.presentation.model.TabItem
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferAction
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferHost
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferViewModel
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
@@ -143,13 +151,18 @@ import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListIt
 @Composable
 fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modifier) {
     val viewModel: CountryListViewModel = koinViewModel()
+    val transferViewModel: TravelTransferViewModel = koinViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val mapState by viewModel.mapState.collectAsStateWithLifecycle()
+    val transferState by transferViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val errorDismissText = stringResource(R.string.error_dismiss)
     val stateErrorText = state.error?.resolve()
     val mapErrorText = mapState.error?.resolve()
+    val transferEnabled = state.catalogStatus == DataReadStatus.Ready &&
+        state.countriesStatus == DataReadStatus.Ready &&
+        !transferState.isTransferActive
 
     // Handle events
     LaunchedEffect(Unit) {
@@ -195,6 +208,16 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
         modifier = modifier,
         snackbarHostState = snackbarHostState,
         mapState = mapState,
+        transferEnabled = transferEnabled,
+        onExportClick = { transferViewModel.onAction(TravelTransferAction.OnExportRequested) },
+        onImportClick = { transferViewModel.onAction(TravelTransferAction.OnImportRequested) },
+    )
+
+    TravelTransferHost(
+        state = transferState,
+        events = transferViewModel.events,
+        onAction = transferViewModel::onAction,
+        allCountries = state.allCountries,
     )
 }
 
@@ -206,12 +229,16 @@ fun CountryListScreen(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState? = null,
     mapState: WorldMapState = WorldMapState(),
+    transferEnabled: Boolean = false,
+    onExportClick: () -> Unit = {},
+    onImportClick: () -> Unit = {},
 ) {
     val windowSizeClass = LocalWindowSizeClass.current
     val hPadding = windowSizeClass.horizontalPadding()
     val cPadding = windowSizeClass.contentPadding()
     val iSpacing = windowSizeClass.itemSpacing()
     val scope = rememberCoroutineScope()
+    var showTransferMenu by rememberSaveable { mutableStateOf(false) }
 
     // Tab state
     val tabItems = listOf(
@@ -257,6 +284,7 @@ fun CountryListScreen(
                 TopAppBar(
                     title = {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
@@ -272,7 +300,45 @@ fun CountryListScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 24.sp,
                                 letterSpacing = 0.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                        }
+                    },
+                    actions = {
+                        Box {
+                            IconButton(
+                                onClick = { showTransferMenu = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = stringResource(R.string.transfer_more_options),
+                                    tint = Color.White,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showTransferMenu,
+                                onDismissRequest = { showTransferMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.transfer_export)) },
+                                    enabled = transferEnabled,
+                                    onClick = {
+                                        showTransferMenu = false
+                                        onExportClick()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.transfer_import)) },
+                                    enabled = transferEnabled,
+                                    onClick = {
+                                        showTransferMenu = false
+                                        onImportClick()
+                                    },
+                                )
+                            }
                         }
                     },
                     // The activity owns the status-bar inset; the app bar only needs
@@ -281,6 +347,7 @@ fun CountryListScreen(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         titleContentColor = Color.White,
+                        actionIconContentColor = Color.White,
                     ),
                 )
             }
