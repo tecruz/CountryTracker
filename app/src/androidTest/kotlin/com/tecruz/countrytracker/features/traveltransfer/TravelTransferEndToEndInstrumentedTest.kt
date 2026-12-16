@@ -25,7 +25,7 @@ import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTran
 import com.tecruz.countrytracker.test.TravelDocumentTestProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -80,10 +80,22 @@ class TravelTransferEndToEndInstrumentedTest {
         newIdentity = { "identity-${identity++}" },
     )
 
+    /**
+     * Waits for [predicate] with a hard bound, then reports what was expected and what the
+     * state machine actually reached, so a stalled document provider is distinguishable from
+     * a wrong workflow outcome.
+     */
     private suspend fun await(
         viewModel: TravelTransferViewModel,
+        waitingFor: String,
         predicate: (TravelTransferState) -> Boolean,
-    ): TravelTransferState = withTimeout(10_000) { viewModel.state.first(predicate) }
+    ): TravelTransferState {
+        val matched = withTimeoutOrNull(AWAIT_TIMEOUT_MS) { viewModel.state.first(predicate) }
+        return requireNotNull(matched) {
+            "Timed out after $AWAIT_TIMEOUT_MS ms waiting for $waitingFor; " +
+                "last state was ${viewModel.state.value}"
+        }
+    }
 
     @Test
     fun exportThenMergeImportRestoresTheRemovedVisit() = runBlocking {
@@ -117,7 +129,7 @@ class TravelTransferEndToEndInstrumentedTest {
                 TravelPickerResult.Selected(document.toString()),
             ),
         )
-        await(viewModel) { it is TravelTransferState.ExportSucceeded }
+        await(viewModel, "the export to succeed") { it is TravelTransferState.ExportSucceeded }
 
         val bytes = checkNotNull(context.contentResolver.openInputStream(document)).use { it.readBytes() }
         val exchange = TravelExchangeCodec().decode(bytes)
@@ -141,7 +153,10 @@ class TravelTransferEndToEndInstrumentedTest {
                 TravelPickerResult.Selected(document.toString()),
             ),
         )
-        val preview = await(viewModel) { it is TravelTransferState.Preview } as TravelTransferState.Preview
+        val preview =
+            await(viewModel, "the import preview to be published") {
+                it is TravelTransferState.Preview
+            } as TravelTransferState.Preview
         assertEquals(ImportMode.MERGE, preview.mode)
         assertEquals(1, preview.plan.additions.size)
         assertEquals(setOf(TravelTransferViewModel.KEY_MARKER), savedStateHandle.keys())
@@ -156,7 +171,9 @@ class TravelTransferEndToEndInstrumentedTest {
 
         viewModel.onAction(TravelTransferAction.OnApply)
         val success =
-            await(viewModel) { it is TravelTransferState.ImportSucceeded } as TravelTransferState.ImportSucceeded
+            await(viewModel, "the import to be applied") {
+                it is TravelTransferState.ImportSucceeded
+            } as TravelTransferState.ImportSucceeded
         assertEquals(1, success.added)
         assertEquals(0, success.overwritten)
         assertEquals(0, success.removed)
@@ -169,6 +186,10 @@ class TravelTransferEndToEndInstrumentedTest {
         val japan = checkNotNull(dao.getCountryByCode("JP"))
         assertTrue(japan.visited)
         assertEquals(2_000L, japan.visitedDate)
+    }
+
+    private companion object {
+        private const val AWAIT_TIMEOUT_MS = 10_000L
     }
 
     @Test
