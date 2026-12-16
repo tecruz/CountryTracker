@@ -26,8 +26,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * MVI state machine for exporting and importing travel records.
  *
- * The saved state contains only a phase marker and, while a picker is
- * outstanding, its invocation identity. Documents, URIs, validated records,
+ * The saved state contains only a phase marker, while a picker is outstanding
+ * its invocation identity, and a bounded list of abandoned picker identities
+ * that still need a discard callback. Documents, URIs, validated records,
  * notes and executable confirmations stay in memory and are discarded when an
  * operation completes or is abandoned.
  *
@@ -51,9 +52,11 @@ class TravelTransferViewModel(
     val events = _events.receiveAsFlow()
 
     /**
-     * Identities of abandoned in-flight pickers whose callbacks must be kept in
-     * discard mode, including after activity recreation, so a late document
-     * result is consumed instead of retained in the registry's saved state.
+     * Bounded identities of abandoned in-flight pickers whose callbacks must be
+     * kept in discard mode, including after activity recreation, so a late
+     * document result is consumed instead of retained in the registry's saved
+     * state. The oldest identity is dropped (and its registration retired by
+     * the host) once [MAX_RETAINED_ABANDONED] is exceeded.
      */
     private val _abandonedPickers = MutableStateFlow<List<PendingPicker>>(emptyList())
     val abandonedPickers: StateFlow<List<PendingPicker>> = _abandonedPickers.asStateFlow()
@@ -445,8 +448,9 @@ class TravelTransferViewModel(
     }
 
     private fun retainAbandoned(pending: PendingPicker) {
-        if (pending in _abandonedPickers.value) return
-        _abandonedPickers.value = _abandonedPickers.value + pending
+        val current = _abandonedPickers.value
+        if (pending in current) return
+        _abandonedPickers.value = (current + pending).takeLast(MAX_RETAINED_ABANDONED)
         persistAbandoned()
     }
 
@@ -489,9 +493,13 @@ class TravelTransferViewModel(
     }
 
     private fun restoreAbandoned() {
-        _abandonedPickers.value = savedStateHandle.get<ArrayList<String>>(KEY_ABANDONED)
+        val restored = savedStateHandle.get<ArrayList<String>>(KEY_ABANDONED)
             .orEmpty()
             .mapNotNull(::decodeAbandoned)
+        val bounded = restored.takeLast(MAX_RETAINED_ABANDONED)
+        _abandonedPickers.value = bounded
+        // Old saved states may predate the bound.
+        if (bounded.size != restored.size) persistAbandoned()
     }
 
     private fun decodeAbandoned(encoded: String): PendingPicker? {
@@ -559,6 +567,9 @@ class TravelTransferViewModel(
         internal const val KEY_MARKER = "travel_transfer_marker"
         internal const val KEY_IDENTITY = "travel_transfer_picker_identity"
         internal const val KEY_ABANDONED = "travel_transfer_abandoned_pickers"
+
+        /** At most one lost picker registration is retained across recreation. */
+        internal const val MAX_RETAINED_ABANDONED = 1
 
         internal const val MARKER_IDLE = "idle"
         internal const val MARKER_AWAITING_EXPORT = "awaiting_export_picker"

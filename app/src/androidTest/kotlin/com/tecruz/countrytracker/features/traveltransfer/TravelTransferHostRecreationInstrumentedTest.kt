@@ -1,9 +1,16 @@
 package com.tecruz.countrytracker.features.traveltransfer
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -20,8 +27,6 @@ import com.tecruz.countrytracker.core.domain.TravelWriteGate
 import com.tecruz.countrytracker.core.util.DispatcherProvider
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 import com.tecruz.countrytracker.features.traveltransfer.domain.ImportMode
-import com.tecruz.countrytracker.features.traveltransfer.presentation.PickerKind
-import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelPickerResult
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferAction
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferState
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferViewModel
@@ -41,10 +46,12 @@ import org.junit.runner.RunWith
  * Real activity recreation while a validated preview is showing.
  *
  * The debug-only host activity is declared by the target application (not the
- * instrumentation APK) and rebuilds its composition in onCreate. The
- * destination-scoped ViewModel is retained by the activity's ViewModelStore,
- * so the preview and the selected mode survive recreation without touching
- * saved state or the file.
+ * instrumentation APK) and rebuilds its composition in onCreate. A fake
+ * ActivityResultRegistryOwner is installed through the composition local, so
+ * the selected document is delivered through the same registered launcher the
+ * production host uses and no system picker is launched. The destination-scoped
+ * ViewModel is retained by the activity's ViewModelStore, so the preview and
+ * the selected mode survive recreation without touching saved state or the file.
  */
 @RunWith(AndroidJUnit4::class)
 class TravelTransferHostRecreationInstrumentedTest {
@@ -54,6 +61,7 @@ class TravelTransferHostRecreationInstrumentedTest {
     private lateinit var repository: TravelRecordRepositoryImpl
     private lateinit var documentUri: String
     private var identity = 0
+    private val registry = RecordingActivityResultRegistry()
 
     private val composeRule = createAndroidComposeRule<TransferHostTestActivity>()
 
@@ -114,6 +122,7 @@ class TravelTransferHostRecreationInstrumentedTest {
                 CountryListItem("JP", "Japan", "Asia", true, "\uD83C\uDDEF\uD83C\uDDF5"),
             )
             TransferHostTestDependencies.newIdentity = { "identity-${identity++}" }
+            TransferHostTestDependencies.activityResultRegistryOwner = RecordingRegistryOwner(registry)
         }
 
         override fun after() {
@@ -131,18 +140,9 @@ class TravelTransferHostRecreationInstrumentedTest {
     @Test
     fun previewAndSelectedModeSurviveActivityRecreation() {
         val viewModel = composeRule.runOnUiThread { transferViewModel() }
-        composeRule.runOnUiThread {
-            viewModel.onAction(TravelTransferAction.OnImportRequested)
-            val pendingIdentity =
-                (viewModel.state.value as TravelTransferState.AwaitingImportDocument).identity
-            viewModel.onAction(
-                TravelTransferAction.OnPickerResult(
-                    PickerKind.IMPORT,
-                    pendingIdentity,
-                    TravelPickerResult.Selected(documentUri),
-                ),
-            )
-        }
+        composeRule.runOnUiThread { viewModel.onAction(TravelTransferAction.OnImportRequested) }
+        composeRule.waitUntil(10_000) { registry.lastRequestCode != -1 }
+        composeRule.runOnUiThread { registry.deliver(Uri.parse(documentUri)) }
         composeRule.waitUntil(10_000) { viewModel.state.value is TravelTransferState.Preview }
         composeRule.runOnUiThread {
             viewModel.onAction(TravelTransferAction.OnModeSelected(ImportMode.REPLACE))
@@ -161,4 +161,27 @@ class TravelTransferHostRecreationInstrumentedTest {
         composeRule.onNodeWithText("Review import").assertExists()
         composeRule.onNodeWithText("Replace").assertIsSelected()
     }
+
+    /** Deterministic registry: launch is recorded locally instead of starting a picker. */
+    private class RecordingActivityResultRegistry : ActivityResultRegistry() {
+        @Volatile
+        var lastRequestCode: Int = -1
+            private set
+
+        override fun <I, O> onLaunch(
+            requestCode: Int,
+            contract: ActivityResultContract<I, O>,
+            input: I,
+            options: ActivityOptionsCompat?,
+        ) {
+            lastRequestCode = requestCode
+        }
+
+        fun deliver(uri: Uri) {
+            dispatchResult(lastRequestCode, Activity.RESULT_OK, Intent().setData(uri))
+        }
+    }
+
+    private class RecordingRegistryOwner(override val activityResultRegistry: RecordingActivityResultRegistry) :
+        ActivityResultRegistryOwner
 }

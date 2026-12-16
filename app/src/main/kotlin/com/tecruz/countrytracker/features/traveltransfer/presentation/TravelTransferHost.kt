@@ -64,11 +64,14 @@ fun TravelTransferHost(
             onDispose { coordinator.unregisterAll() }
         }
         // Restored abandoned requests keep a discard callback after recreation,
-        // so their late results are consumed instead of being saved.
-        LaunchedEffect(coordinator, abandonedPickers) {
+        // so their late results are consumed instead of being saved. Identities
+        // evicted from the bounded saved set are retired from the registry too.
+        LaunchedEffect(coordinator, abandonedPickers, awaiting?.identity) {
+            val retained = abandonedPickers.mapTo(mutableSetOf()) { it.identity }
+            awaiting?.let { retained += it.identity }
+            coordinator.retainOnly(retained)
             abandonedPickers.forEach { abandoned ->
-                coordinator.register(abandoned.kind, abandoned.identity)
-                coordinator.abandon(abandoned.identity)
+                coordinator.register(abandoned.kind, abandoned.identity, discard = true)
             }
         }
         DisposableEffect(awaiting?.identity) {
@@ -76,7 +79,8 @@ fun TravelTransferHost(
             onDispose {
                 // Abandonment, not ordinary disposal: keep a discard callback for an
                 // in-flight request so a late result is consumed instead of being
-                // retained in the registry's saved pending results.
+                // retained in the registry's saved pending results. Completed and
+                // cancelled requests are already retiring, so this is a no-op for them.
                 if (awaiting != null) coordinator.abandon(awaiting.identity)
             }
         }
