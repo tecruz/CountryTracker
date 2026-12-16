@@ -296,8 +296,9 @@ Presentation → Domain ← Data
 4. **CountryListPresentationModule**: Provides the list ViewModel and registers `MapPathParser` and `WorldMapGeometryLoader` as singletons.
 5. **CountryDetailDomainModule**: Provides detail use cases.
 6. **CountryDetailPresentationModule**: Provides the detail ViewModel.
+7. **TravelTransferPresentationModule**: Provides the destination-scoped `TravelTransferViewModel`.
 
-`CountryTrackerApplication` registers those six modules. Feature packages do not have their own data modules.
+`CountryTrackerApplication` registers those seven modules. Feature packages do not have their own data modules.
 
 ### Scopes:
 - Singletons: Database, DAO, and repositories, declared in `CoreDataModule`
@@ -390,7 +391,7 @@ User Action → ViewModel → Use Case → Repository → Database
   clear the token the eventual acknowledgement must match. Clearing the outcome does not
   unlock the editor while a submission is still active.
 
-### Travel-record transfer (182a)
+### Travel-record transfer (182a/182b)
 
 - **Feature ownership.** `features/traveltransfer/domain` owns the pure exchange models,
   snapshot validation, `ImportPlanner`, `TransferError` and the `TravelRecordRepository`
@@ -417,15 +418,10 @@ User Action → ViewModel → Use Case → Repository → Database
   compares it structurally with the confirmed baseline, recomputes the deterministic plan
   and performs only guarded repository writes in code order. Exceptions escape the block so
   Room rolls back; translation to `TransferError` happens after rollback.
-- **Picker registration and lifecycle recovery.** The user-facing host (182b) owns one
-  outstanding SAF request with a unique registration identity per invocation, restores only
-  non-sensitive markers (`Idle`, awaiting picker identity, `Exporting`, `Applying`) and never
-  auto-replays an apply. Validated records and previews stay in memory, never in saved state.
-- **Test ownership.** JVM tests cover the codec adversarial matrix, planner matrix, snapshot
-  validation, gate semantics, SAF adapter failures and #184 queue regressions; Robolectric
-  tests use real in-memory Room for repository success, stale-preview and rollback behavior.
-  Instrumented tests own real-device transaction rollback (test-only `RAISE(ABORT)` trigger)
-  and export→remove→import round trips.
+- **Picker registration and lifecycle recovery.** `TravelTransferHost` at the list destination owns the SAF launchers through `TravelPickerCoordinator`, outside pager pages, menus and dialogs. Each invocation registers an explicitly keyed `ActivityResultRegistry` callback (`travel-transfer-<kind>-<identity>`) with a unique identity. The identity is stable across recreation while the request is outstanding and is retired after any result, cancellation, abandonment or launch failure. Callbacks are accepted only for the matching pending kind and identity, exactly once; stale and duplicate results are ignored. The host never relaunches a picker from restored state.
+- **Saved-state policy.** `TravelTransferViewModel` stores only `Idle`, `AwaitingExportPicker(identity)`, `AwaitingImportPicker(identity)`, `Exporting` or `Applying` in `SavedStateHandle`. Documents, URIs, JSON, notes, records, snapshots, previews and executable confirmations are never saved. `Exporting` is written before export work and `Applying` before confirmed apply work; both are cleared on a terminal outcome. On restore, `Exporting` warns that the external file may be incomplete, `Applying` is never replayed and asks the user to review current records, and a lost preview requires reselection.
+- **Presentation workflow.** The MVI state machine runs `Idle → ExportWarning → AwaitingExportDocument → Exporting → Success/Failure` and `Idle → AwaitingImportDocument → ReadingImport → Preview (Merge default / Replace) → ConfirmReplace → Applying → Success/Failure`, with synchronous double-submit guards. Sensitive in-memory payloads are dropped on abandon or completion. Dialogs are scrollable and width-bounded with labelled progress, polite live regions for results and errors, selectable radio rows and explicit destructive consequences. All text is localized in English and European Portuguese.
+- **Test ownership.** JVM tests cover the codec adversarial matrix, planner matrix, snapshot validation, gate semantics, SAF adapter failures and #184 queue regressions; Robolectric tests use real in-memory Room for repository success, stale-preview and rollback behavior, plus ViewModel transitions, saved-state restoration, picker identity protocol with a fake registry, dialogs, menus, localization, semantics and constrained layouts. Instrumented tests own real-device transaction rollback (test-only `RAISE(ABORT)` trigger), export→remove→import round trips through a test-only provider and activity recreation during preview.
 
 ## Android Guidelines Implementation
 

@@ -41,9 +41,9 @@ Expected behavior:
 - **Uninstall or clear application data:** personal records are removed with the application's
   private storage.
 - **Device replacement:** records are not transferred by backup or device-to-device transfer.
-  The user-directed export/import format and persistence layer are described in section 8, but
-  the user-facing entry point, picker and recovery workflow are delivered by the follow-up UI
-  change (182b). Until that lands, records cannot be moved this way and must be re-entered.
+  They can be moved deliberately through the in-app export/import workflow described in
+  section 8: export from the old device, keep the file somewhere trusted, install the app on
+  the new device and import it there.
 - **Previously created backups:** older releases may already have produced backups. Changing
   the rules does not prove that historic copies were erased.
 - **OEM-specific transfer tools:** behavior varies by manufacturer and requires device
@@ -169,13 +169,39 @@ assets.
 
 ## 8. Manual export and import
 
-The v1 travel-record interchange contract, its strict validation, the Merge/Replace planner and
-the atomic persistence layer are implemented. The user-facing workflow through Android's
-Storage Access Framework (SAF) is **not yet available**: the entry point, document picker,
-interruption handling and device-replacement recovery are delivered by the follow-up UI change
-(182b). Until that change lands, this section specifies the format and guarantees but does not
-describe a shipped user workflow. The feature is designed to be free, offline, account-free and
-to request no storage, media or internet permission. Android backup stays excluded (section 2).
+Travel records can be exported and imported by the user through Android's Storage Access
+Framework (SAF). The feature is free, offline and account-free, and it requests no storage,
+media or internet permission. Android backup stays excluded (section 2).
+
+The entry point is the overflow menu in the country-list top app bar, available on both the
+Countries and Map tabs. It is enabled only while the catalog and country list are ready.
+**Export travel records** first shows a privacy warning and then opens the system document
+creator with `application/json` and the suggested name `country-tracker-yyyy-MM-dd.json`
+(local date, ASCII digits). **Import travel records** opens the system document picker for
+`application/json`, `text/json`, `text/plain` and `application/octet-stream`; file contents are
+authoritative. The app never persists URI permissions, never resolves filesystem paths and
+never copies records into cache files.
+
+Only one picker request is outstanding at a time. Each invocation has a unique registration
+identity that is stable across recreation while it is outstanding and retired after a result,
+cancellation, abandonment or launch failure. A stale or duplicate callback is ignored. A
+missing picker Activity is reported as a recoverable error.
+
+The workflow is:
+
+1. Export warning → destination picker → writing → success or failure.
+2. Source picker → reading and validation → preview (Merge by default, Replace optional) →
+   apply → success or failure.
+3. Replace adds a second confirmation with the actual overwrite and removal counts.
+
+Cancel, Back, dismissal or picker cancellation before apply leave personal data unchanged.
+Only apply takes exclusive write access. The saved-state markers are non-sensitive phase
+information only (`Idle`, awaiting picker identity, `Exporting`, `Applying`). Documents,
+URIs, records, notes and executable confirmations are never saved. After process death an
+outstanding picker may accept a matching restored result once; a restored `Exporting` marker
+warns that the external document may be incomplete; a restored `Applying` marker is never
+replayed and asks the user to review current records; a lost preview requires reselecting the
+file. The app never relaunches a picker or reapplies a file automatically.
 
 ### 8.1 v1 exchange format
 
@@ -298,10 +324,6 @@ successful import is idempotent.
 
 ### 8.3 Atomicity and interruption
 
-The persistence guarantees in this section are implemented. User-facing cancellation,
-interruption reporting and recovery belong to the follow-up UI change (182b) and are not
-available yet.
-
 Apply acquires exclusive import access against the shared write gate, checks catalog readiness,
 and then enters one Room transaction. Inside it the complete current snapshot is re-read and
 validated, the retained records and baseline are revalidated from defensive snapshots, and the
@@ -312,13 +334,13 @@ operations in stable code order and update only changed fields.
 
 Failures escape the transaction block, so Room rolls back every write; they are translated to a
 domain failure only afterwards. A successful commit is never reported as a normal failure.
+Dismissal is disabled while apply runs, and a repeated confirmation cannot start a second apply.
 
-Once 182b exposes the workflow: Cancel, Back, dismissal or picker cancellation before apply
-leave personal data unchanged. If completion cannot be established (for example the process
-dies during apply), the application never replays the file automatically and the user must
-review the current records before retrying. An interrupted export may leave an empty or
-incomplete external document; retry with a fresh destination. Provider documents are never
-deleted automatically.
+Cancel, Back, dismissal or picker cancellation before apply leave personal data unchanged. If
+completion cannot be established (for example the process dies during apply), the application
+never replays the file automatically and the user must review the current records before
+retrying. An interrupted export may leave an empty or incomplete external document; retry with
+a fresh destination. Provider documents are never deleted automatically.
 
 ### 8.4 Privacy, retention and recovery
 
@@ -329,16 +351,17 @@ does not delete external copies; delete unwanted documents separately. The app k
 temporary SAF URI grants, does not persist URI permissions and does not copy records into cache
 files. Validated records stay in memory only until cancellation or apply.
 
-Device-replacement recovery is pending the follow-up UI change (182b): once available, export
-on the old device, keep the file somewhere trusted, install the app on the new device and import
-it there. Merge adds the file's visits while keeping existing local ones; Replace makes local
-visits match the file. Keep the exported file until the new device has been verified, then
-delete extra copies.
+Device-replacement recovery: export on the old device, keep the file somewhere trusted, install
+the app on the new device and import it there. Merge adds the file's visits while keeping
+existing local ones; Replace makes local visits match the file. Keep the exported file until
+the new device has been verified, then delete extra copies.
 
-### 8.5 Verification procedure (pending 182b)
+### 8.5 Verification procedure
 
-These end-to-end manual checks require the user-facing workflow and become applicable when the
-follow-up UI change lands.
+The codec, planner, ViewModel state machine, picker identity protocol, dialogs and localization
+are covered by JVM/Robolectric tests. Instrumented tests cover the real provider round trip and
+activity recreation during preview. The following end-to-end checks still require a device or
+emulator:
 
 1. Export to a local Downloads document and confirm the JSON contains only the fields above.
 2. Import the same file into the same installation; Merge must be a no-op and Replace must be
@@ -349,6 +372,12 @@ follow-up UI change lands.
    verify none changes personal data.
 6. Rotate or kill the process during selection, preview and apply; verify nothing is applied
    automatically and the app reports the interrupted state.
+7. Cancel both pickers, the preview and the destructive confirmation; verify no data changes.
+8. Verify the list, visited-only filter, statistics, map highlights, accessible map list and
+   country detail refresh after a successful import while tab, search and filters are kept.
+9. Check Portuguese, TalkBack, large text and short-landscape layouts; verify diagnostic logs
+   contain no personal content.
+10. Confirm an exported file survives local visit deletion, app-data clearing and uninstall.
 
 
 ## 9. Backup verification procedure

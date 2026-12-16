@@ -43,6 +43,9 @@ Results (historical #140 audit; not repeated against the current revision):
 | Ratings | User star selection (1–5); 0 means Not rated | Travel rating | Room `rating` integer | None | Same as visited status (see §5). | Until changed | Reset by unvisit; clear app data | `UpdateCountryRatingUseCase.kt`, `CountryEntity.kt` |
 | Search query and filters | User input | List filtering | `SavedStateHandle` restorable state; `selected_region` stores a stable region ID | None | OS-managed saved state; not durable user content | Session / process recreation | Cleared when the task or app data is cleared | `CountryListViewModel.kt` (`search_query`, `selected_region`, `show_only_visited`), `Region.kt` |
 | Country navigation argument, dialog state, selected tab and map country-list expansion | Navigation / user action | Selected tab, map country-list expansion, open country, show dialogs | Navigation back stack and `rememberSaveable` | None | OS-managed saved state | Session / process recreation | Cleared when the screen/task is cleared | `CountryDetailViewModel.kt`, `CountryDetailScreen.kt`, `CountryListScreen.kt`, `Screen.kt` |
+| Exported travel-record document | User-initiated export | Portable copy of saved visits, dates, notes and ratings as plaintext JSON | External document chosen by the user through SAF; the app keeps no copy | Only to the document provider the user selects; the app performs no network request | Outside the app's backup scope | Until the user deletes it | Deleted by the user through the document provider; clearing app data does not remove it | `TravelTransferViewModel.kt`, `SafDocumentStore.kt`, `TravelRecordRepositoryImpl.kt` |
+| Imported travel-record document | User-selected file | Source of records to preview and apply | Read-only temporary SAF grant; validated records stay in memory until cancel or apply | None | Not applicable | Temporary grant / process lifetime | Cancel, apply, abandonment or process death | `TravelTransferViewModel.kt`, `TravelRecordRepositoryImpl.kt` |
+| Transfer recovery markers | App operation state | Non-sensitive phase only: idle, awaiting picker identity (random UUID), exporting or applying | `SavedStateHandle` | None | OS-managed saved state | Session / process recreation | Task/app data cleared | `TravelTransferViewModel.kt` |
 | Map geometry | Bundled `world_map_paths.json` | World map rendering | In-memory cache in `MapRepositoryImpl`; no user data | None | Not applicable | Process lifetime | Process death | `WorldMapPathData.kt`, `MapRepositoryImpl.kt` |
 | Derived travel statistics | Computed from Room records | Visited/total/percentage display | Not persisted | None | Not applicable | Recomputed | Recomputed | `GetCountryStatisticsUseCase.kt` |
 | Diagnostic errors | Runtime errors | Local troubleshooting | Android system log only | None | Not applicable | System log policy | System log policy | `CountryTrackerApplication.kt`, `CountryDataLoader.kt`, `MapRepositoryImpl.kt`, `CountryDetailViewModel.kt` |
@@ -51,7 +54,9 @@ Notes:
 
 - Personal notes are free-form user content and may contain personal or sensitive information. Notes are not shared publicly, and the app has no chat or public user-generated-content feature.
 - The saved note is limited to 500 characters (`Country.MAX_NOTES_LENGTH`). The editor can temporarily contain longer text, but Save is disabled until the text is within the limit.
-- Data is processed locally. Under Google Play's Data safety definitions, local-only processing is generally not "collection" or "sharing", but final answers must be confirmed against the current definitions and the final release artifact.
+- Travel-record export is user-directed and goes only to the document provider the user selects. The JSON is plaintext (not encrypted) and includes dates, notes and ratings. The app keeps no copy of the exported document and does not persist URI permissions; the SAF grant is temporary.
+- Imported documents are read through a temporary SAF grant. Validated records are retained in memory until cancellation or apply; no document contents, URIs, notes or records are written to saved state. Only a phase marker and a random picker identity may be restored.
+- Data is processed locally. Under Google Play's Data safety definitions, local-only processing is generally not "collection" or "sharing", but user-directed export to an external provider must be assessed against the current definitions and the final release artifact.
 
 ## 3. SDK and dependency inventory
 
@@ -127,6 +132,14 @@ Additional notes:
 - `BackupRulesTest.kt` contains regression assertions for the database name, SQLite sidecars and excluded domains. XML assertions cannot establish actual transport behavior.
 - Follow `docs/data-protection.md` §9 for device verification and revisit disclosures when transport-specific evidence is available.
 
+### User-directed export and import
+
+- The country-list overflow menu opens SAF contracts: `CreateDocument("application/json")` for export and `OpenDocument` for `application/json`, `text/json`, `text/plain` and `application/octet-stream` for import.
+- The app receives only the temporary URI grant for the selected document. It does not call `takePersistableUriPermission`, resolve filesystem paths, or copy documents into app-owned cache files.
+- Export writes plaintext JSON containing saved visit dates, notes and ratings to the destination the user chooses. Import reads a user-selected document, validates it completely and applies it only after a preview and confirmation.
+- A document provider may be local or cloud-backed. Any upload or retention performed by that provider is the provider's behavior under its own terms, not an application-operated network transfer. The app declares no `INTERNET` permission and performs no network requests.
+- Retention: exported documents remain until the user deletes them, independently of app data. Clearing app data or uninstalling does not remove them. Validated import data stays in memory only until cancellation or apply.
+
 ## 6. Draft Google Play responses
 
 These are tentative, evidence-based drafts. They are not submitted declarations.
@@ -135,6 +148,7 @@ These are tentative, evidence-based drafts. They are not submitted declarations.
 |---|---|---|
 | Data collection | No app-initiated off-device collection identified in reviewed production source | Verify all resolved SDKs, packaged release behavior, and backup treatment under current Play guidance |
 | Data sharing | No application-directed third-party sharing identified | Verify SDKs and applicable Play definitions |
+| User-initiated transfer | Optional export/import of travel records through SAF to a provider the user chooses; plaintext JSON | Determine whether Play treats this user-directed transfer as collection or sharing; confirm provider behavior |
 | Personal information / user content | Notes and travel history processed locally | Determine reportability from actual off-device processing |
 | Location | No device location permission or GPS collection identified | Confirm travel-history classification if subsequently transmitted |
 | Device identifiers | No direct identifier collection identified | Verify transitive SDKs and merged permissions |
@@ -176,7 +190,7 @@ Do not implement speculative account functionality under #140.
 
 ## 8. Policy access and publication plan
 
-`CountryListScreen.kt` already has a `TopAppBar`, but there is no About screen or overflow menu with policy links.
+`CountryListScreen.kt` already has a `TopAppBar`, and its overflow menu now contains only **Export travel records** and **Import travel records**. There is still no About screen or policy-link menu.
 
 The smallest suitable in-app integration after an approved URL exists:
 
@@ -205,6 +219,10 @@ Device-dependent items cannot be run in this environment (no emulator or device)
 | PRIV-08 | Legacy backup and restore on API 30 with synthetic records | Personal records are excluded; retain evidence that the transport actually performed the operation | Not run — transport/device verification pending (#136) |
 | PRIV-09 | Cloud backup and restore on API 34+, and device-to-device transfer on API 31+, with synthetic records | Personal records are excluded; retain evidence that the transport actually performed each operation | Not run — transport/device verification pending (#136) |
 | PRIV-10 | Inspect release runtime behavior for unexpected network activity | Results agree with the SDK inventory | Not run — needs a device or emulator; static audit found no network use |
+| PRIV-11 | Export travel records to a local document, then import them with Merge and Replace | Preview counts match, Merge preserves local visits, Replace overwrites and removes exactly as confirmed, no data changes before apply | Not run on device; JVM state-machine, dialog, picker-protocol and instrumented round-trip tests cover the logic |
+| PRIV-12 | Delete all local visits, clear app data and uninstall, then inspect the exported document | The exported document still exists and is readable | Not run — no device/emulator |
+| PRIV-13 | Perform export and import in airplane mode | Both work through a local provider; no app network activity | Not run on device; test-only provider covers the resolver path in instrumented tests |
+| PRIV-14 | Rotate and kill the process during picker, preview and apply | Nothing is reapplied automatically; interrupted states are reported; preview after process death requires reselection | Not run on device; saved-state and recreation tests cover the state logic |
 
 When the approved policy link is implemented, extend `CountryListScreenComposableTest.kt` to verify that the privacy action is discoverable, opens exactly the approved URL, and handles browser-launch failure without crashing.
 

@@ -20,6 +20,7 @@ Country Tracker stores the following information on your device:
 - **Country ratings** — an optional rating from one to five stars. A value of zero means “Not rated”.
 - **Search and filter state** — the search text, selected region, and "visited only" filter used to restore the screen during the current session.
 - **Screen state** — the selected tab, whether the map’s country list is expanded, the country currently open, and which dialogs are showing. Unsaved note text may also be restored when Android recreates the screen. Only selecting **Save** updates the saved note.
+- **Export and import documents** — when you choose **Export travel records**, you create a JSON file containing your saved visits, dates, notes and ratings. When you import, the app reads a file you select. These files are created and kept only where you choose, through the Android document picker.
 
 The app also includes built-in country information (country code, name, region, and flag emoji) and world-map shapes. This bundled reference data is shipped with the app; it is not information you provide.
 
@@ -39,6 +40,8 @@ The information is used to:
 
 In the reviewed implementation, your travel records are stored locally in an on-device database (AndroidX Room, backed by SQLite) inside the app's private storage area. No application-operated server or backend was identified, and the app does not contain an account or sync feature.
 
+You can optionally export your saved records to a document you choose and import a document later. This transfer is started only by you through Android's Storage Access Framework. The app does not choose the destination or upload the file itself; a storage provider you select (for example a cloud drive) may store or upload it under its own terms. Imported records are read from the selected document and, after a preview and your confirmation, written to the local database.
+
 The reviewed application does not perform network requests of its own. The `INTERNET` permission was removed after review because no app code or shipped library required it. See `docs/play-data-safety.md` for the technical audit.
 
 The app writes local diagnostic messages to the Android system log when an error occurs (for example, when a bundled file cannot be read). These messages stay on the device and are not sent anywhere by the app.
@@ -54,7 +57,7 @@ The app allows Android backup but declares explicit exclusions:
 - On Android 7–11, the app excludes its travel database and associated files, shared preferences, and app files from system backup and transfers that follow these rules.
 - On Android 12 and later, the app excludes its database, shared preferences, and app files from both cloud backup and device transfer.
 
-These rules are intended to prevent your travel records from being backed up or transferred. If the rules are followed, you will need to re-enter your records on a replacement device. Actual behavior has not been verified across backup services and device manufacturers’ transfer tools. Older backups may still contain previously saved information.
+These rules are intended to prevent your travel records from being backed up or transferred. If the rules are followed, you will need to move your records deliberately with the export/import feature on a replacement device. Actual behavior has not been verified across backup services and device manufacturers’ transfer tools. Older backups may still contain previously saved information.
 
 If you delete information in the app, an existing platform-managed backup copy may still contain it. The developer cannot guarantee deletion of copies held by Android backup services. You can manage or disable backups in your device's settings.
 
@@ -86,6 +89,10 @@ An empty note is allowed, so the note is removed while the visit remains.
 
 Uninstalling the app also removes its local data, subject to the backup behavior described above. After clearing or uninstalling, the bundled country list is recreated the next time the app starts.
 
+### Exported documents
+
+Files created with **Export travel records** live outside the app's private storage, wherever you chose to save them. Removing visits, clearing app data or uninstalling the app does not delete them. Delete them with the same document app or service you used to create them. The app keeps no copy and no persistent permission to the document; access is limited to the temporary grant for the operation you started.
+
 ## 6. Third parties and monetization
 
 The reviewed implementation contains no advertising, analytics, crash-reporting, or billing SDK identified in production dependencies. The app does not share your travel records with third parties.
@@ -94,7 +101,7 @@ The reviewed implementation contains no advertising, analytics, crash-reporting,
 
 ## 7. Security
 
-Your records are kept in the Android system's application-private storage, which Android isolates from other apps. The app does not claim database-level encryption or end-to-end encryption; do not describe it as encrypted unless that is implemented and verified. Protect your device with a screen lock and keep your Android version up to date.
+Your records are kept in the Android system's application-private storage, which Android isolates from other apps. The app does not claim database-level encryption or end-to-end encryption; do not describe it as encrypted unless that is implemented and verified. Exported JSON documents are plaintext and not encrypted: anyone with access to the file can read your visit dates, notes and ratings. Store exports somewhere trusted and delete unwanted copies. Protect your device with a screen lock and keep your Android version up to date.
 
 ## 8. Changes to this policy
 
