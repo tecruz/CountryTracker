@@ -95,7 +95,7 @@ Files created with **Export travel records** live outside the app's private stor
 
 ## 6. Third parties and monetization
 
-The reviewed implementation contains no advertising, analytics, crash-reporting, or billing SDK identified in production dependencies. The app does not share your travel records with third parties.
+The reviewed implementation contains no advertising, analytics, crash-reporting, or billing SDK identified in production dependencies. The app does not share your travel records with third parties on its own: it makes no network requests and has no server or account. The only transfer is the one you deliberately start by exporting records to a document destination you choose in Android's system picker. If you choose a cloud-backed document provider, that provider may store or upload the file under its own terms (see §3).
 
 > **Internal note for the owner:** confirm before publication whether the release is free, paid, ad-supported, or otherwise monetized, and whether any purchase, advertising, analytics, or related SDK will be added before release. Do not publish speculative monetization terms.
 

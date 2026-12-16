@@ -35,6 +35,7 @@ fun TravelTransferHost(
     onAction: (TravelTransferAction) -> Unit,
     allCountries: List<CountryListItem>,
     modifier: Modifier = Modifier,
+    abandonedPickers: List<PendingPicker> = emptyList(),
     nowMillis: () -> Long = { System.currentTimeMillis() },
 ) {
     val registryOwner = LocalActivityResultRegistryOwner.current
@@ -52,6 +53,9 @@ fun TravelTransferHost(
                 onLaunchFailure = { kind, identity ->
                     latestOnAction(TravelTransferAction.OnPickerLaunchFailed(kind, identity))
                 },
+                onAbandoned = { kind, identity ->
+                    latestOnAction(TravelTransferAction.OnAbandonedPickerConsumed(kind, identity))
+                },
             )
         }
         val awaiting = state.awaitingPicker
@@ -59,10 +63,21 @@ fun TravelTransferHost(
         DisposableEffect(coordinator) {
             onDispose { coordinator.unregisterAll() }
         }
+        // Restored abandoned requests keep a discard callback after recreation,
+        // so their late results are consumed instead of being saved.
+        LaunchedEffect(coordinator, abandonedPickers) {
+            abandonedPickers.forEach { abandoned ->
+                coordinator.register(abandoned.kind, abandoned.identity)
+                coordinator.abandon(abandoned.identity)
+            }
+        }
         DisposableEffect(awaiting?.identity) {
             if (awaiting != null) coordinator.register(awaiting.kind, awaiting.identity)
             onDispose {
-                if (awaiting != null) coordinator.unregister(awaiting.identity)
+                // Abandonment, not ordinary disposal: keep a discard callback for an
+                // in-flight request so a late result is consumed instead of being
+                // retained in the registry's saved pending results.
+                if (awaiting != null) coordinator.abandon(awaiting.identity)
             }
         }
         LaunchedEffect(events, coordinator) {

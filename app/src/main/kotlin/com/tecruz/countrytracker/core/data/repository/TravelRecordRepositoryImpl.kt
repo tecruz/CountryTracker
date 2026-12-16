@@ -50,33 +50,31 @@ class TravelRecordRepositoryImpl(
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : TravelRecordRepository {
 
-    override suspend fun export(document: TravelDocument): EmptyResult<TransferError> {
+    override suspend fun export(document: TravelDocument): Result<Int, TransferError> {
         if (writeGate.hasActiveEditingQueues) return Result.Failure(TransferError.EditInProgress)
         val snapshot = when (val loaded = loadSnapshot()) {
             is Result.Failure -> return Result.Failure(loaded.error)
             is Result.Success -> loaded.data
         }
+        val records = snapshot.visitedRecords.map {
+            TravelExchangeRecord(
+                code = it.code,
+                visited = true,
+                visitedDate = checkNotNull(it.visitedDate),
+                notes = it.notes,
+                rating = it.rating,
+            )
+        }
         val payload = try {
             withContext(dispatcherProvider.default) {
-                codec.encode(
-                    records = snapshot.visitedRecords.map {
-                        TravelExchangeRecord(
-                            code = it.code,
-                            visited = true,
-                            visitedDate = checkNotNull(it.visitedDate),
-                            notes = it.notes,
-                            rating = it.rating,
-                        )
-                    },
-                    exportedAt = clock(),
-                )
+                codec.encode(records = records, exportedAt = clock())
             }
         } catch (failure: TravelExchangeException) {
             return Result.Failure(failure.error.toTransferError())
         }
         return try {
             withContext(dispatcherProvider.io) { documentStore.write(document.location, payload) }
-            Result.Success(Unit)
+            Result.Success(records.size)
         } catch (failure: DocumentAccessException) {
             Result.Failure(failure.toTransferError())
         }

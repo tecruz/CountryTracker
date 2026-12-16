@@ -1,15 +1,10 @@
 package com.tecruz.countrytracker.features.traveltransfer
 
 import android.content.Context
-import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,72 +19,65 @@ import com.tecruz.countrytracker.core.data.transfer.TravelExchangeRecord
 import com.tecruz.countrytracker.core.domain.TravelWriteGate
 import com.tecruz.countrytracker.core.util.DispatcherProvider
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
+import com.tecruz.countrytracker.features.traveltransfer.domain.ImportMode
 import com.tecruz.countrytracker.features.traveltransfer.presentation.PickerKind
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelPickerResult
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferAction
-import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferDialogs
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferState
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferViewModel
 import com.tecruz.countrytracker.test.TransferHostTestActivity
+import com.tecruz.countrytracker.test.TransferHostTestDependencies
 import com.tecruz.countrytracker.test.TravelDocumentTestProvider
-import org.junit.After
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * Real activity recreation while a validated preview is showing. The
+ * Real activity recreation while a validated preview is showing.
+ *
+ * The debug-only host activity is declared by the target application (not the
+ * instrumentation APK) and rebuilds its composition in onCreate. The
  * destination-scoped ViewModel is retained by the activity's ViewModelStore,
- * so the preview survives rotation without touching saved state or the file.
+ * so the preview and the selected mode survive recreation without touching
+ * saved state or the file.
  */
 @RunWith(AndroidJUnit4::class)
 class TravelTransferHostRecreationInstrumentedTest {
-
-    @get:Rule
-    val composeRule = createAndroidComposeRule<TransferHostTestActivity>()
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var database: CountryDatabase
     private lateinit var repository: TravelRecordRepositoryImpl
     private lateinit var documentUri: String
-    private val factory = viewModelFactory {
-        initializer {
-            TravelTransferViewModel(
-                repository = repository,
-                savedStateHandle = SavedStateHandle(),
-                newIdentity = { "preview-identity" },
-            )
-        }
-    }
-    private val countries = listOf(
-        CountryListItem("PT", "Portugal", "Europe", true, "\uD83C\uDDF5\uD83C\uDDF9"),
-        CountryListItem("JP", "Japan", "Asia", true, "\uD83C\uDDEF\uD83C\uDDF5"),
-    )
+    private var identity = 0
 
-    @Before
-    fun setUp() {
-        database = Room.inMemoryDatabaseBuilder(context, CountryDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        val countryRepository = CountryRepositoryImpl(
-            database.countryDao(),
-            CatalogReadiness { true },
-        )
-        repository = TravelRecordRepositoryImpl(
-            database = database,
-            countryDao = database.countryDao(),
-            countryRepository = countryRepository,
-            catalogReadiness = CatalogReadiness { true },
-            documentStore = SafDocumentStore(context.contentResolver),
-            writeGate = TravelWriteGate(),
-            dispatcherProvider = DispatcherProvider(),
-            clock = { 1_800_000_000_000L },
-        )
-        database.countryDao().let { dao ->
-            kotlinx.coroutines.runBlocking {
-                dao.insertCountries(
+    private val composeRule = createAndroidComposeRule<TransferHostTestActivity>()
+
+    private val backingServices = object : ExternalResource() {
+        override fun before() {
+            database = Room.inMemoryDatabaseBuilder(context, CountryDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            val countryRepository = CountryRepositoryImpl(
+                database.countryDao(),
+                CatalogReadiness { true },
+            )
+            repository = TravelRecordRepositoryImpl(
+                database = database,
+                countryDao = database.countryDao(),
+                countryRepository = countryRepository,
+                catalogReadiness = CatalogReadiness { true },
+                documentStore = SafDocumentStore(context.contentResolver),
+                writeGate = TravelWriteGate(),
+                dispatcherProvider = DispatcherProvider(),
+                clock = { 1_800_000_000_000L },
+            )
+            runBlocking {
+                database.countryDao().insertCountries(
                     listOf(
                         CountryEntity(code = "JP", name = "Japan", region = "Asia"),
                         CountryEntity(
@@ -104,63 +92,73 @@ class TravelTransferHostRecreationInstrumentedTest {
                     ),
                 )
             }
-        }
-        val document = TravelDocumentTestProvider.uri("recreation.json")
-        val payload = TravelExchangeCodec().encode(
-            records = listOf(
-                TravelExchangeRecord(
-                    code = "PT",
-                    visited = true,
-                    visitedDate = 1_000L,
-                    notes = "Lisboa",
-                    rating = 5,
+            val document = TravelDocumentTestProvider.uri("recreation.json")
+            val payload = TravelExchangeCodec().encode(
+                records = listOf(
+                    TravelExchangeRecord(
+                        code = "PT",
+                        visited = true,
+                        visitedDate = 1_000L,
+                        notes = "Lisboa",
+                        rating = 5,
+                    ),
                 ),
-            ),
-            exportedAt = 1_800_000_000_000L,
-        )
-        checkNotNull(context.contentResolver.openOutputStream(document, "wt")).use { it.write(payload) }
-        documentUri = document.toString()
+                exportedAt = 1_800_000_000_000L,
+            )
+            checkNotNull(context.contentResolver.openOutputStream(document, "wt")).use { it.write(payload) }
+            documentUri = document.toString()
+
+            TransferHostTestDependencies.repository = repository
+            TransferHostTestDependencies.countries = listOf(
+                CountryListItem("PT", "Portugal", "Europe", true, "\uD83C\uDDF5\uD83C\uDDF9"),
+                CountryListItem("JP", "Japan", "Asia", true, "\uD83C\uDDEF\uD83C\uDDF5"),
+            )
+            TransferHostTestDependencies.newIdentity = { "identity-${identity++}" }
+        }
+
+        override fun after() {
+            TransferHostTestDependencies.reset()
+            database.close()
+        }
     }
 
-    @After
-    fun tearDown() {
-        database.close()
-    }
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(backingServices).around(composeRule)
 
     private fun transferViewModel(): TravelTransferViewModel =
-        ViewModelProvider(composeRule.activity, factory)[TravelTransferViewModel::class.java]
+        ViewModelProvider(composeRule.activity)[TravelTransferViewModel::class.java]
 
     @Test
-    fun previewSurvivesActivityRecreation() {
-        composeRule.setContent {
-            val viewModel: TravelTransferViewModel = viewModel(factory = factory)
-            val state by viewModel.state.collectAsStateWithLifecycle()
-            TravelTransferDialogs(
-                state = state,
-                onAction = viewModel::onAction,
-                allCountries = countries,
-            )
-        }
+    fun previewAndSelectedModeSurviveActivityRecreation() {
         val viewModel = composeRule.runOnUiThread { transferViewModel() }
         composeRule.runOnUiThread {
             viewModel.onAction(TravelTransferAction.OnImportRequested)
-            val identity =
+            val pendingIdentity =
                 (viewModel.state.value as TravelTransferState.AwaitingImportDocument).identity
             viewModel.onAction(
                 TravelTransferAction.OnPickerResult(
                     PickerKind.IMPORT,
-                    identity,
+                    pendingIdentity,
                     TravelPickerResult.Selected(documentUri),
                 ),
             )
         }
         composeRule.waitUntil(10_000) { viewModel.state.value is TravelTransferState.Preview }
+        composeRule.runOnUiThread {
+            viewModel.onAction(TravelTransferAction.OnModeSelected(ImportMode.REPLACE))
+        }
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Review import").assertExists()
+        composeRule.onNodeWithText("Replace").assertIsSelected()
 
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
 
+        val recreated = composeRule.runOnUiThread { transferViewModel() }
+        assertSame(viewModel, recreated)
+        val state = recreated.state.value as TravelTransferState.Preview
+        assertEquals(ImportMode.REPLACE, state.mode)
         composeRule.onNodeWithText("Review import").assertExists()
-        assertSame(viewModel, composeRule.runOnUiThread { transferViewModel() })
+        composeRule.onNodeWithText("Replace").assertIsSelected()
     }
 }

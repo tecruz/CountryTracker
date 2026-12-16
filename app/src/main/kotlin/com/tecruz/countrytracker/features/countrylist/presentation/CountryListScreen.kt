@@ -155,14 +155,20 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
     val state by viewModel.state.collectAsStateWithLifecycle()
     val mapState by viewModel.mapState.collectAsStateWithLifecycle()
     val transferState by transferViewModel.state.collectAsStateWithLifecycle()
+    val transferAbandonedPickers by transferViewModel.abandonedPickers.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val errorDismissText = stringResource(R.string.error_dismiss)
     val stateErrorText = state.error?.resolve()
     val mapErrorText = mapState.error?.resolve()
-    val transferEnabled = state.catalogStatus == DataReadStatus.Ready &&
-        state.countriesStatus == DataReadStatus.Ready &&
-        !transferState.isTransferActive
+    val canonicalDataReady = state.catalogStatus == DataReadStatus.Ready &&
+        state.countriesStatus == DataReadStatus.Ready
+    val transferEnabled = canonicalDataReady && !transferState.isTransferActive
+
+    // A preview or destructive confirmation is invalidated if canonical data is lost.
+    LaunchedEffect(canonicalDataReady) {
+        transferViewModel.onAction(TravelTransferAction.OnCanonicalReadinessChanged(canonicalDataReady))
+    }
 
     // Handle events
     LaunchedEffect(Unit) {
@@ -218,6 +224,7 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
         events = transferViewModel.events,
         onAction = transferViewModel::onAction,
         allCountries = state.allCountries,
+        abandonedPickers = transferAbandonedPickers,
     )
 }
 

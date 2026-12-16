@@ -11,11 +11,6 @@
             android:authorities="com.tecruz.countrytracker.test.traveldocuments"
             android:exported="true"
             android:grantUriPermissions="true" />
-
-        <!-- Test-only host activity for recreation tests. -->
-        <activity
-            android:name="com.tecruz.countrytracker.test.TransferHostTestActivity"
-            android:exported="true" />
     </application>
 
 </manifest>

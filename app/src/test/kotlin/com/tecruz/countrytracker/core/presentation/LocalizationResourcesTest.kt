@@ -169,6 +169,27 @@ class LocalizationResourcesTest {
             "2 visits added",
             context.resources.getQuantityString(R.plurals.transfer_imported_added, 2, 2),
         )
+        assertEquals(
+            "1 registo de viagem foi exportado.",
+            pt.resources.getQuantityString(R.plurals.transfer_export_success_count, 1, 1),
+        )
+        assertEquals(
+            "2 registos de viagem foram exportados.",
+            pt.resources.getQuantityString(R.plurals.transfer_export_success_count, 2, 2),
+        )
+        assertEquals(
+            "1 travel record was exported.",
+            context.resources.getQuantityString(R.plurals.transfer_export_success_count, 1, 1),
+        )
+        assertEquals(
+            "2 travel records were exported.",
+            context.resources.getQuantityString(R.plurals.transfer_export_success_count, 2, 2),
+        )
+        assertEquals(
+            "Poderá ter ficado um documento vazio ou incompleto no local escolhido. " +
+                "Escolha um novo destino quando tentar novamente.",
+            pt.getString(R.string.transfer_export_incomplete_document),
+        )
     }
 
     @Test

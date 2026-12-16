@@ -4,7 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tecruz.countrytracker.core.domain.Result
+import com.tecruz.countrytracker.core.util.DispatcherProvider
 import com.tecruz.countrytracker.features.traveltransfer.domain.ImportMode
+import com.tecruz.countrytracker.features.traveltransfer.domain.ImportPlan
 import com.tecruz.countrytracker.features.traveltransfer.domain.ImportPlanner
 import com.tecruz.countrytracker.features.traveltransfer.domain.TransferError
 import com.tecruz.countrytracker.features.traveltransfer.domain.TravelDocument
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -38,6 +41,7 @@ class TravelTransferViewModel(
     private val savedStateHandle: SavedStateHandle,
     private val planner: ImportPlanner = ImportPlanner(),
     private val newIdentity: () -> String = { UUID.randomUUID().toString() },
+    private val dispatcherProvider: DispatcherProvider = DispatcherProvider(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<TravelTransferState>(TravelTransferState.Idle)
@@ -46,11 +50,25 @@ class TravelTransferViewModel(
     private val _events = Channel<TravelTransferEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
+    /**
+     * Identities of abandoned in-flight pickers whose callbacks must be kept in
+     * discard mode, including after activity recreation, so a late document
+     * result is consumed instead of retained in the registry's saved state.
+     */
+    private val _abandonedPickers = MutableStateFlow<List<PendingPicker>>(emptyList())
+    val abandonedPickers: StateFlow<List<PendingPicker>> = _abandonedPickers.asStateFlow()
+
     /** Synchronous single-flight guard for document work and apply. */
     private val operationRunning = AtomicBoolean(false)
 
+    /**
+     * Canonical catalog/country availability as of the last host update.
+     * A loss invalidates any retained preview or destructive confirmation.
+     */
+    private var canonicalDataAvailable = true
+
     private var pendingPicker: PendingPicker? = null
-    private var pendingApply: PendingApply? = null
+    private var pendingApply: TravelTransferState.Preview? = null
 
     init {
         restore()
@@ -58,33 +76,65 @@ class TravelTransferViewModel(
 
     fun onAction(action: TravelTransferAction) {
         when (action) {
+            is TravelTransferAction.OnPickerResult -> onPickerResult(action)
+            is TravelTransferAction.OnAbandonedPickerConsumed ->
+                onAbandonedPickerConsumed(action.kind, action.identity)
+            is TravelTransferAction.OnPickerLaunchFailed -> onPickerLaunchFailed(action)
+            else -> onWorkflowAction(action)
+        }
+    }
+
+    private fun onWorkflowAction(action: TravelTransferAction) {
+        when (action) {
             TravelTransferAction.OnExportRequested -> onExportRequested()
             TravelTransferAction.OnExportConfirmed -> onExportConfirmed()
             TravelTransferAction.OnImportRequested -> onImportRequested()
-            is TravelTransferAction.OnPickerResult -> onPickerResult(action)
-            is TravelTransferAction.OnPickerLaunchFailed -> onPickerLaunchFailed(action)
             is TravelTransferAction.OnModeSelected -> onModeSelected(action.mode)
+            is TravelTransferAction.OnCanonicalReadinessChanged ->
+                onCanonicalReadinessChanged(action.available)
             TravelTransferAction.OnApply -> onApply()
             TravelTransferAction.OnReplaceConfirmed -> onReplaceConfirmed()
             TravelTransferAction.OnReplaceCancelled -> onReplaceCancelled()
             TravelTransferAction.OnDismiss -> dismiss()
             TravelTransferAction.OnStartAgain -> startAgain()
-            TravelTransferAction.OnDismissOutcome -> if (_state.value.isTerminal()) {
-                _state.value =
-                    TravelTransferState.Idle
-            }
+            TravelTransferAction.OnDismissOutcome -> dismissOutcome()
+            // Picker callbacks are handled before this dispatch.
+            else -> Unit
         }
     }
 
-    /** Retires a lost picker request and, for one, starts a fresh invocation. */
+    private fun dismissOutcome() {
+        if (_state.value.isTerminal()) _state.value = TravelTransferState.Idle
+    }
+
+    /**
+     * Restarts the workflow that failed, always from an explicit interaction.
+     * An uncertain apply outcome cannot be replayed, so it has no restart.
+     */
     private fun startAgain() {
-        val kind = when (_state.value) {
-            is TravelTransferState.AwaitingExportDocument -> PickerKind.EXPORT
-            is TravelTransferState.AwaitingImportDocument -> PickerKind.IMPORT
-            else -> null
+        when (val current = _state.value) {
+            is TravelTransferState.AwaitingExportDocument -> {
+                abandon()
+                beginPicker(PickerKind.EXPORT)
+            }
+            is TravelTransferState.AwaitingImportDocument -> {
+                abandon()
+                beginPicker(PickerKind.IMPORT)
+            }
+            is TravelTransferState.Failed -> when (current.restart) {
+                TransferRestart.EXPORT -> {
+                    abandon()
+                    // Export always shows the privacy warning again.
+                    _state.value = TravelTransferState.ExportWarning
+                }
+                TransferRestart.IMPORT -> {
+                    abandon()
+                    beginPicker(PickerKind.IMPORT)
+                }
+                null -> Unit
+            }
+            else -> Unit
         }
-        abandon()
-        if (kind != null) beginPicker(kind)
     }
 
     private fun onExportRequested() {
@@ -146,6 +196,31 @@ class TravelTransferViewModel(
         clearMarker()
         _state.value = TravelTransferState.Failed(
             TravelFailure.Error(TransferError.PickerUnavailable),
+            restart = when (action.kind) {
+                PickerKind.EXPORT -> TransferRestart.EXPORT
+                PickerKind.IMPORT -> TransferRestart.IMPORT
+            },
+        )
+    }
+
+    /**
+     * Canonical data loss invalidates a retained preview or destructive confirmation.
+     * The records are discarded and the user must recover, then select the file again.
+     */
+    private fun onCanonicalReadinessChanged(available: Boolean) {
+        val wasAvailable = canonicalDataAvailable
+        canonicalDataAvailable = available
+        if (wasAvailable && !available) invalidateForReadinessLoss()
+    }
+
+    private fun invalidateForReadinessLoss() {
+        val current = _state.value
+        if (current !is TravelTransferState.Preview && current !is TravelTransferState.ConfirmReplace) return
+        pendingApply = null
+        clearMarker()
+        // No restart: the user must wait for recovery and select the file again.
+        _state.value = TravelTransferState.Failed(
+            TravelFailure.Error(TransferError.CatalogUnavailable),
         )
     }
 
@@ -161,11 +236,16 @@ class TravelTransferViewModel(
                 when (val result = repository.export(TravelDocument(location))) {
                     is Result.Success -> {
                         clearMarker()
-                        _state.value = TravelTransferState.ExportSucceeded
+                        _state.value = TravelTransferState.ExportSucceeded(result.data)
                     }
                     is Result.Failure -> {
                         clearMarker()
-                        _state.value = TravelTransferState.Failed(TravelFailure.Error(result.error))
+                        _state.value = TravelTransferState.Failed(
+                            TravelFailure.Error(result.error),
+                            restart = TransferRestart.EXPORT,
+                            // The picker may already have created the destination document.
+                            documentMayBeIncomplete = true,
+                        )
                     }
                 }
             } catch (cancellation: CancellationException) {
@@ -174,6 +254,8 @@ class TravelTransferViewModel(
                 clearMarker()
                 _state.value = TravelTransferState.Failed(
                     TravelFailure.Error(TransferError.UncertainCompletion),
+                    restart = TransferRestart.EXPORT,
+                    documentMayBeIncomplete = true,
                 )
             } finally {
                 operationRunning.set(false)
@@ -191,27 +273,15 @@ class TravelTransferViewModel(
         viewModelScope.launch {
             try {
                 when (val result = repository.preview(TravelDocument(location))) {
-                    is Result.Success -> {
-                        val preview = result.data
-                        _state.value = TravelTransferState.Preview(
-                            preview = preview,
-                            mode = ImportMode.MERGE,
-                            plan = planner.plan(preview.records, preview.baseline, ImportMode.MERGE),
-                            replaceWouldChange = planner
-                                .plan(preview.records, preview.baseline, ImportMode.REPLACE)
-                                .operations
-                                .isNotEmpty(),
-                        )
-                    }
-                    is Result.Failure -> {
-                        _state.value = TravelTransferState.Failed(TravelFailure.Error(result.error))
-                    }
+                    is Result.Success -> publishPreview(result.data)
+                    is Result.Failure -> _state.value = importFailure(result.error)
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (unexpected: Exception) {
                 _state.value = TravelTransferState.Failed(
                     TravelFailure.Error(TransferError.UncertainCompletion),
+                    restart = TransferRestart.IMPORT,
                 )
             } finally {
                 operationRunning.set(false)
@@ -219,27 +289,56 @@ class TravelTransferViewModel(
         }
     }
 
+    /** Both immutable plans are built once on the default dispatcher. */
+    private suspend fun publishPreview(preview: TravelImportPreview) {
+        val plans = withContext(dispatcherProvider.default) {
+            PreviewPlans(
+                merge = planner.plan(preview.records, preview.baseline, ImportMode.MERGE),
+                replace = planner.plan(preview.records, preview.baseline, ImportMode.REPLACE),
+            )
+        }
+        _state.value = if (!canonicalDataAvailable) {
+            // Canonical data was lost while planning: require recovery and reselection.
+            TravelTransferState.Failed(TravelFailure.Error(TransferError.CatalogUnavailable))
+        } else {
+            TravelTransferState.Preview(
+                preview = preview,
+                mode = ImportMode.MERGE,
+                mergePlan = plans.merge,
+                replacePlan = plans.replace,
+            )
+        }
+    }
+
+    private fun importFailure(error: TransferError): TravelTransferState.Failed = TravelTransferState.Failed(
+        TravelFailure.Error(error),
+        // An unavailable catalog must recover before the file is selected again.
+        restart = if (error == TransferError.CatalogUnavailable) null else TransferRestart.IMPORT,
+    )
+
     private fun onModeSelected(mode: ImportMode) {
         val current = _state.value as? TravelTransferState.Preview ?: return
         if (current.mode == mode) return
-        if (mode == ImportMode.REPLACE && !current.plan.replaceAllowed) return
-        _state.value = current.copy(
-            mode = mode,
-            plan = planner.plan(current.preview.records, current.preview.baseline, mode),
-        )
+        if (mode == ImportMode.REPLACE && !current.replacePlan.replaceAllowed) return
+        // Both plans were computed once when the preview was created.
+        _state.value = current.copy(mode = mode)
     }
 
     private fun onApply() {
         val current = _state.value as? TravelTransferState.Preview ?: return
+        if (!canonicalDataAvailable) {
+            invalidateForReadinessLoss()
+            return
+        }
         if (!current.plan.canApply) return
         when (current.mode) {
-            ImportMode.MERGE -> startApply(current.preview, ImportMode.MERGE)
+            ImportMode.MERGE -> startApply(current.preview, ImportMode.MERGE, current.mergePlan)
             ImportMode.REPLACE -> {
-                if (!current.plan.replaceAllowed) return
-                pendingApply = PendingApply(current.preview, ImportMode.REPLACE)
+                if (!current.replacePlan.replaceAllowed) return
+                pendingApply = current
                 _state.value = TravelTransferState.ConfirmReplace(
-                    overwriteCount = current.plan.replacements.size,
-                    removalCount = current.plan.removals.size,
+                    overwriteCount = current.replacePlan.replacements.size,
+                    removalCount = current.replacePlan.removals.size,
                 )
             }
         }
@@ -248,17 +347,26 @@ class TravelTransferViewModel(
     private fun onReplaceConfirmed() {
         if (_state.value !is TravelTransferState.ConfirmReplace) return
         val pending = pendingApply ?: return
-        startApply(pending.preview, pending.mode)
+        // Consume synchronously: a repeated confirmation can never start a second apply.
+        pendingApply = null
+        if (!canonicalDataAvailable) {
+            invalidateForReadinessLoss()
+            return
+        }
+        startApply(pending.preview, ImportMode.REPLACE, pending.replacePlan)
     }
 
     private fun onReplaceCancelled() {
+        // Only the destructive confirmation can return to the preview; an apply in
+        // progress can never be dismissed or replaced by an older preview.
+        if (_state.value !is TravelTransferState.ConfirmReplace) return
         val pending = pendingApply ?: return
         pendingApply = null
-        showPreview(pending.preview, pending.mode)
+        _state.value = pending
     }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    private fun startApply(preview: TravelImportPreview, mode: ImportMode) {
+    private fun startApply(preview: TravelImportPreview, mode: ImportMode, plan: ImportPlan) {
         if (!operationRunning.compareAndSet(false, true)) return
         // The marker is written before any write can start. A restored
         // marker is never replayed; it only tells the user to review.
@@ -268,8 +376,8 @@ class TravelTransferViewModel(
             try {
                 when (val result = repository.apply(preview, mode)) {
                     is Result.Success -> {
-                        val plan = planner.plan(preview.records, preview.baseline, mode)
                         clearMarker()
+                        // Counts come from the confirmed plan, not a recomputation.
                         _state.value = TravelTransferState.ImportSucceeded(
                             added = plan.additions.size,
                             overwritten = plan.replacements.size,
@@ -278,13 +386,17 @@ class TravelTransferViewModel(
                     }
                     is Result.Failure -> {
                         clearMarker()
-                        _state.value = TravelTransferState.Failed(TravelFailure.Error(result.error))
+                        _state.value = TravelTransferState.Failed(
+                            TravelFailure.Error(result.error),
+                            restart = TransferRestart.IMPORT,
+                        )
                     }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (unexpected: Exception) {
                 clearMarker()
+                // An uncertain apply may already have committed: never offer a replay.
                 _state.value = TravelTransferState.Failed(
                     TravelFailure.Error(TransferError.UncertainCompletion),
                 )
@@ -310,7 +422,7 @@ class TravelTransferViewModel(
                 _state.value = TravelTransferState.Idle
             }
             is TravelTransferState.ConfirmReplace -> onReplaceCancelled()
-            TravelTransferState.ExportSucceeded,
+            is TravelTransferState.ExportSucceeded,
             is TravelTransferState.ImportSucceeded,
             is TravelTransferState.Failed,
             -> _state.value = TravelTransferState.Idle
@@ -325,51 +437,45 @@ class TravelTransferViewModel(
 
     private fun abandon() {
         if (_state.value is TravelTransferState.Applying) return
+        _state.value.awaitingPicker?.let { retainAbandoned(it) }
         pendingPicker = null
         pendingApply = null
         clearMarker()
         _state.value = TravelTransferState.Idle
     }
 
-    private fun showPreview(preview: TravelImportPreview, mode: ImportMode) {
-        _state.value = TravelTransferState.Preview(
-            preview = preview,
-            mode = mode,
-            plan = planner.plan(preview.records, preview.baseline, mode),
-            replaceWouldChange = planner
-                .plan(preview.records, preview.baseline, ImportMode.REPLACE)
-                .operations
-                .isNotEmpty(),
+    private fun retainAbandoned(pending: PendingPicker) {
+        if (pending in _abandonedPickers.value) return
+        _abandonedPickers.value = _abandonedPickers.value + pending
+        persistAbandoned()
+    }
+
+    private fun onAbandonedPickerConsumed(kind: PickerKind, identity: String) {
+        val pending = PendingPicker(kind, identity)
+        if (pending !in _abandonedPickers.value) return
+        _abandonedPickers.value = _abandonedPickers.value - pending
+        persistAbandoned()
+    }
+
+    private fun persistAbandoned() {
+        savedStateHandle[KEY_ABANDONED] = ArrayList(
+            _abandonedPickers.value.map { "${it.kind.name}:${it.identity}" },
         )
     }
 
     // region Saved state
 
     private fun restore() {
+        restoreAbandoned()
         when (savedStateHandle.get<String>(KEY_MARKER)) {
             MARKER_AWAITING_EXPORT,
             MARKER_AWAITING_IMPORT,
-            -> {
-                val marker = savedStateHandle.get<String>(KEY_MARKER)
-                val identity = savedStateHandle.get<String>(KEY_IDENTITY)
-                if (identity == null) {
-                    clearMarker()
-                    _state.value = TravelTransferState.Failed(
-                        TravelFailure.Error(TransferError.UncertainCompletion),
-                    )
-                } else {
-                    val kind = if (marker == MARKER_AWAITING_EXPORT) PickerKind.EXPORT else PickerKind.IMPORT
-                    pendingPicker = PendingPicker(kind, identity)
-                    _state.value = when (kind) {
-                        PickerKind.EXPORT -> TravelTransferState.AwaitingExportDocument(identity, restored = true)
-                        PickerKind.IMPORT -> TravelTransferState.AwaitingImportDocument(identity, restored = true)
-                    }
-                }
-            }
+            -> restoreAwaitingPicker()
             MARKER_EXPORTING -> {
                 clearMarker()
                 _state.value = TravelTransferState.Failed(
                     TravelFailure.Interrupted(TransferOperation.EXPORT),
+                    restart = TransferRestart.EXPORT,
                 )
             }
             MARKER_APPLYING -> {
@@ -379,6 +485,38 @@ class TravelTransferViewModel(
                 )
             }
             else -> clearMarker()
+        }
+    }
+
+    private fun restoreAbandoned() {
+        _abandonedPickers.value = savedStateHandle.get<ArrayList<String>>(KEY_ABANDONED)
+            .orEmpty()
+            .mapNotNull(::decodeAbandoned)
+    }
+
+    private fun decodeAbandoned(encoded: String): PendingPicker? {
+        val separator = encoded.indexOf(':')
+        if (separator <= 0) return null
+        val kind = PickerKind.entries.firstOrNull { it.name == encoded.substring(0, separator) }
+            ?: return null
+        return PendingPicker(kind, encoded.substring(separator + 1))
+    }
+
+    private fun restoreAwaitingPicker() {
+        val marker = savedStateHandle.get<String>(KEY_MARKER)
+        val identity = savedStateHandle.get<String>(KEY_IDENTITY)
+        if (identity == null) {
+            clearMarker()
+            _state.value = TravelTransferState.Failed(
+                TravelFailure.Error(TransferError.UncertainCompletion),
+            )
+            return
+        }
+        val kind = if (marker == MARKER_AWAITING_EXPORT) PickerKind.EXPORT else PickerKind.IMPORT
+        pendingPicker = PendingPicker(kind, identity)
+        _state.value = when (kind) {
+            PickerKind.EXPORT -> TravelTransferState.AwaitingExportDocument(identity, restored = true)
+            PickerKind.IMPORT -> TravelTransferState.AwaitingImportDocument(identity, restored = true)
         }
     }
 
@@ -408,18 +546,19 @@ class TravelTransferViewModel(
     // endregion
 
     private fun TravelTransferState.isTerminal(): Boolean = when (this) {
-        TravelTransferState.ExportSucceeded,
+        is TravelTransferState.ExportSucceeded,
         is TravelTransferState.ImportSucceeded,
         is TravelTransferState.Failed,
         -> true
         else -> false
     }
 
-    private data class PendingApply(val preview: TravelImportPreview, val mode: ImportMode)
+    private data class PreviewPlans(val merge: ImportPlan, val replace: ImportPlan)
 
     companion object {
         internal const val KEY_MARKER = "travel_transfer_marker"
         internal const val KEY_IDENTITY = "travel_transfer_picker_identity"
+        internal const val KEY_ABANDONED = "travel_transfer_abandoned_pickers"
 
         internal const val MARKER_IDLE = "idle"
         internal const val MARKER_AWAITING_EXPORT = "awaiting_export_picker"

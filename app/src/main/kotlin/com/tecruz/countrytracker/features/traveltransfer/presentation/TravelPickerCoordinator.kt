@@ -16,11 +16,18 @@ import java.util.Locale
  * or when their request is retired; registering the same identity again
  * during a configuration change restores the outstanding request instead of
  * creating a second one.
+ *
+ * Abandoning an in-flight request keeps its callback registered in discard
+ * mode until a late result arrives. Unregistering immediately would make the
+ * ActivityResultRegistry retain the result intent (including its document URI)
+ * in its saved pending-results bundle forever, because an invocation identity
+ * is never reused.
  */
 class TravelPickerCoordinator(
     private val registry: ActivityResultRegistry,
     private val onResult: (PickerKind, String, TravelPickerResult) -> Unit,
     private val onLaunchFailure: (PickerKind, String) -> Unit,
+    private val onAbandoned: (PickerKind, String) -> Unit = { _, _ -> },
 ) {
 
     private sealed interface Registration {
@@ -39,6 +46,7 @@ class TravelPickerCoordinator(
     private val exportContract = ActivityResultContracts.CreateDocument("application/json")
     private val importContract = ActivityResultContracts.OpenDocument()
     private val registrations = mutableMapOf<String, Registration>()
+    private val abandoned = mutableSetOf<String>()
 
     fun register(kind: PickerKind, identity: String) {
         if (registrations.containsKey(identity)) return
@@ -84,18 +92,37 @@ class TravelPickerCoordinator(
         }
     }
 
+    /**
+     * Retires a request that will never be used again. The registration stays
+     * alive in discard mode so a late result is consumed instead of being
+     * stored in saved state, and is unregistered once that result arrives (or
+     * with [unregisterAll] on lifecycle destruction).
+     */
+    fun abandon(identity: String) {
+        if (registrations.containsKey(identity)) abandoned += identity
+    }
+
     fun unregister(identity: String) {
+        abandoned -= identity
         registrations.remove(identity)?.launcher?.unregister()
     }
 
     fun unregisterAll() {
         registrations.values.forEach { it.launcher.unregister() }
         registrations.clear()
+        abandoned.clear()
     }
 
     fun isRegistered(identity: String): Boolean = registrations.containsKey(identity)
 
     private fun deliver(kind: PickerKind, identity: String, uri: Uri?) {
+        if (identity in abandoned) {
+            // Late result for an abandoned invocation: consume, drop, retire,
+            // and let the owner forget the persisted identity.
+            unregister(identity)
+            onAbandoned(kind, identity)
+            return
+        }
         onResult(
             kind,
             identity,

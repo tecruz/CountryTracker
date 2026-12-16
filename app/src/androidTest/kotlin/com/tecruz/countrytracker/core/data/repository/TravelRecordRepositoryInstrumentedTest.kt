@@ -255,7 +255,9 @@ class TravelRecordRepositoryInstrumentedTest {
         )
         dao.insertCountry(CountryEntity("US", "United States", "North America", flagEmoji = "🇺🇸"))
 
-        assertTrue(repository.export(document) is Result.Success)
+        val exportResult = repository.export(document)
+        assertTrue(exportResult is Result.Success)
+        assertEquals(2, (exportResult as Result.Success).data)
         val exported = store.written!!
         assertEquals(1, dao.markAsUnvisited("PT"))
         assertEquals(1, dao.markAsUnvisited("JP"))

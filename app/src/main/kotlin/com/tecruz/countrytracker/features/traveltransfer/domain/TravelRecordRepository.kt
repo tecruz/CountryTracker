@@ -1,6 +1,7 @@
 package com.tecruz.countrytracker.features.traveltransfer.domain
 
 import com.tecruz.countrytracker.core.domain.EmptyResult
+import com.tecruz.countrytracker.core.domain.Result
 import java.util.Collections
 
 /**
@@ -40,11 +41,10 @@ class TravelImportPreview internal constructor(records: List<TravelRecord>, base
  * can never overwrite newer personal values.
  */
 interface TravelRecordRepository {
-    suspend fun export(document: TravelDocument): EmptyResult<TransferError>
+    /** Writes the complete document and returns the number of records actually encoded. */
+    suspend fun export(document: TravelDocument): Result<Int, TransferError>
 
-    suspend fun preview(
-        document: TravelDocument,
-    ): com.tecruz.countrytracker.core.domain.Result<TravelImportPreview, TransferError>
+    suspend fun preview(document: TravelDocument): Result<TravelImportPreview, TransferError>
 
     suspend fun apply(preview: TravelImportPreview, mode: ImportMode): EmptyResult<TransferError>
 }
