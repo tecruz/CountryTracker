@@ -105,7 +105,7 @@ A second Gradle invocation is allowed only when all of the following hold:
    insufficient storage), any `TestRunner` `started:`, `finished:` or `failed:`
    marker, `INSTRUMENTATION_STATUS` / `INSTRUMENTATION_RESULT` progress,
    completed-test or failing-test summaries, `AssertionError`,
-   `FATAL EXCEPTION`, ANR, or build/dependency failures.
+   `FATAL EXCEPTION`, an ANR in this application, or build/dependency failures.
 6. Connected result XML is bounded and inconclusive evidence fails closed. No
    document contains a parsed `<testcase>` element. Element local names are
    matched, so namespace prefixes do not hide execution. A truncated report
@@ -234,7 +234,8 @@ successful retry keeps `attempt-1/` for the unconditional artifact upload.
 `failure.txt` records the API level, task, attempt number, phase, original exit
 status and elapsed time, configured watchdog, installer timeout and remaining
 budget, capture health, XML availability and testcase presence, test-start and
-other execution evidence, the last started test, the evidence-based
+other execution evidence, the last started test, the failed testcase identities
+from the XML, whether a foreign ANR was observed, the evidence-based
 classification and the retry decision. `essential-evidence.txt` records `ok` only when the Gradle log,
 logcat stream and every applicable XML report were preserved; a retry requires
 it. Essential evidence is copied before optional device probes, so a hanging
@@ -248,7 +249,8 @@ probe cannot destroy it. `last-tests.txt` extracts recent `TestRunner` markers.
 | Confirmed installer failure | Explicit connected-test installer exception |
 | Suspected pre-test installation stall | Connected phase reached, installation evidence, no XML, marker or other execution evidence and blocked installation |
 | Runtime/test hang | Test execution observed (start marker, TestRunner marker, testcase XML or other instrumentation evidence) followed by loss of progress or watchdog termination |
-| Runtime crash | Crash, ANR, process termination or system-server evidence after execution begins |
+| Runtime crash | `FATAL EXCEPTION`, an ANR in this application, process termination or system-server evidence after execution begins |
+| Test failure | JUnit XML reports failed testcases and no app-scoped crash or ANR evidence is present; foreign-process ANRs are recorded but do not decide this |
 | Build/configuration failure | Compilation, dependency resolution or Gradle configuration errors |
 | Result-verification failure | Gradle succeeds but the verifier rejects the results; the current attempt's XML and marker evidence is still recorded in the summary |
 | Unknown | Missing, incomplete or conflicting evidence |
@@ -357,8 +359,10 @@ To distinguish failure classes from artifacts: boot/readiness failures show
 failed adb, boot-completion or package-manager probes before Gradle; installer
 failures show connected-phase installation evidence without `TestRunner`
 markers; runtime hangs show started tests followed by lost progress; runtime
-crashes show `FATAL EXCEPTION`, ANR or process-death evidence after execution
-begins; anything else is reported as unknown rather than guessed.
+crashes show `FATAL EXCEPTION`, an ANR in this application or process-death
+evidence after execution begins; JUnit failures without such evidence are
+reported as test failures, and foreign-process ANRs are recorded separately;
+anything else is reported as unknown rather than guessed.
 
 ## Reproduction and validation
 

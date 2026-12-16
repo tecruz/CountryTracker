@@ -119,6 +119,8 @@ unmatched_start=false
 adb_transport_failure=false
 deterministic_rejection=false
 conflicting_failure=false
+foreign_anr_observed=false
+failed_xml_tests=""
 build_failure_evidence=false
 retry_allowed=0
 retry_label=no
@@ -540,11 +542,13 @@ stop_stall_monitor() {
 # so namespace prefixes do not hide a <testcase>. A truncated report that
 # already contains a testcase is execution evidence; any other parse/read/
 # traversal error, non-regular file, contradictory or nonzero suite count is
-# inconclusive and fails closed. The inspector itself is bounded by
-# INSTRUMENTED_XML_INSPECT_TIMEOUT so a blocking file cannot consume the job.
+# inconclusive and fails closed. The same bounded pass lists failed testcase
+# identities, so the diagnosis does not need a second process. The inspector
+# itself is bounded by INSTRUMENTED_XML_INSPECT_TIMEOUT so a blocking file
+# cannot consume the job.
 inspect_connected_xml() {
-  local state
-  state=$(timeout --signal=TERM --kill-after=2s "${XML_INSPECT_TIMEOUT}s" \
+  local output state rest
+  output=$(timeout --signal=TERM --kill-after=2s "${XML_INSPECT_TIMEOUT}s" \
     python3 - "$connected_results_dir" <<'PY' || echo ambiguous
 import os
 import re
@@ -554,10 +558,13 @@ import xml.etree.ElementTree as ET
 
 root = sys.argv[1]
 TESTCASE = re.compile(rb"<([A-Za-z_][\w.-]*:)?testcase\b")
+LIMIT = 20
+failed = []
 
 
 def report(value):
     print(value)
+    print("; ".join(failed[:LIMIT]))
     raise SystemExit(0)
 
 
@@ -603,6 +610,14 @@ try:
             document = ET.fromstring(data)
         except ET.ParseError:
             report("testcase" if TESTCASE.search(data) else "ambiguous")
+        for element in document.iter():
+            if local_name(element.tag) != "testcase":
+                continue
+            if not any(local_name(child.tag) in ("failure", "error") for child in element):
+                continue
+            identity = f"{element.get('classname') or 'unknown'}#{element.get('name') or 'unknown'}"
+            if identity not in failed:
+                failed.append(identity)
         if any(local_name(element.tag) == "testcase" for element in document.iter()):
             report("testcase")
         for element in document.iter():
@@ -629,6 +644,10 @@ except Exception:
     report("ambiguous")
 PY
 )
+  state=${output%%$'\n'*}
+  rest=${output#*$'\n'}
+  if [[ $rest == "$output" ]]; then rest=""; fi
+  failed_xml_tests=${rest%%$'\n'*}
   case $state in
     none | empty | testcase | ambiguous) ;;
     *) state=ambiguous ;;
@@ -742,6 +761,7 @@ classify_attempt() {
   adb_transport_failure=false
   deterministic_rejection=false
   conflicting_failure=false
+  foreign_anr_observed=false
   build_failure_evidence=false
   classification=unknown
 
@@ -760,8 +780,18 @@ classify_attempt() {
     if file_match 'device offline|device[^:]* not found|device[^:]*disconnected|no devices/emulators found|device unauthorized|unauthorized adb|TransportException|transport error|failed to connect to device|cannot connect to daemon|adb: error:.*(closed|reset)' "$file"; then
       adb_transport_failure=true
     fi
-    if file_match 'FATAL EXCEPTION|ANR in ' "$file"; then
+    if file_match 'FATAL EXCEPTION' "$file"; then
       conflicting_failure=true
+    fi
+    # An ANR is only runtime evidence for this application. Other processes
+    # (for example Google Play services) can log ANRs while a JUnit assertion
+    # is the actual failure, so foreign ANRs are recorded but not classified.
+    if file_match 'ANR in ' "$file"; then
+      if file_match 'ANR in com\.tecruz\.countrytracker([ :(]|$)' "$file"; then
+        conflicting_failure=true
+      else
+        foreign_anr_observed=true
+      fi
     fi
     if file_match 'INSTALL_FAILED_[A-Z_]+|INSTALL_PARSE_FAILED_[A-Z_]+|signatures do not match|no space left on device|version downgrade' "$file"; then
       deterministic_rejection=true
@@ -791,6 +821,8 @@ classify_attempt() {
     classification="runtime crash"
   elif [[ $build_failure_evidence == true ]]; then
     classification="build/configuration failure"
+  elif [[ -n $failed_xml_tests ]]; then
+    classification="test failure"
   fi
 }
 
@@ -858,6 +890,8 @@ reset_attempt_state() {
   adb_transport_failure=false
   deterministic_rejection=false
   conflicting_failure=false
+  foreign_anr_observed=false
+  failed_xml_tests=""
   build_failure_evidence=false
   retry_allowed=0
   retry_label=no
@@ -890,6 +924,8 @@ write_failure_summary() {
     echo "test_start_detected: $test_start_detected"
     echo "execution_evidence: $execution_evidence"
     echo "last_started_test: ${last_started_test:-none}"
+    echo "failed_xml_tests: ${failed_xml_tests:-none}"
+    echo "foreign_anr_observed: $foreign_anr_observed"
     echo "unmatched_start: $unmatched_start"
     echo "stall_dump: $(stall_field stall_dump "$out_dir/stall-dump/status.txt")"
     echo "stall_dump_test: $(stall_field stalled_test "$out_dir/stall-dump/status.txt")"
@@ -1037,6 +1073,7 @@ collect_diagnostics_bounded() {
   export attempt remaining_budget
   export logcat_stream logcat_capture_healthy logcat_capture_note
   export xml_state testcase_xml_present test_start_detected last_started_test unmatched_start
+  export failed_xml_tests foreign_anr_observed
   export classification installer_failure_detected retry_label retry_reason
   if [[ -n ${ANDROID_HOME:-} ]]; then
     export ANDROID_HOME
