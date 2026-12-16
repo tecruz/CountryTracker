@@ -141,4 +141,111 @@
     <!-- Maps -->
     <string name="maps_api_key_missing_title">Map unavailable</string>
     <string name="maps_api_key_missing_message">Google Maps API key not configured</string>
+
+    <!-- Travel record export and import -->
+    <string name="transfer_more_options">More options</string>
+    <string name="transfer_export">Export travel records</string>
+    <string name="transfer_import">Import travel records</string>
+    <string name="transfer_export_warning_title">Export travel records?</string>
+    <string name="transfer_export_warning_includes">The file includes your visit dates, notes and ratings.</string>
+    <string name="transfer_export_warning_not_encrypted">It is not encrypted. Anyone with access can read it.</string>
+    <string name="transfer_export_warning_cloud">A cloud storage provider may upload the file.</string>
+    <string name="transfer_export_warning_retention">Removing visits, clearing app data or uninstalling the app will not delete exported files. Delete unwanted copies separately.</string>
+    <string name="transfer_export_continue">Continue</string>
+    <string name="transfer_picker_title">Choose a document</string>
+    <string name="transfer_awaiting_picker">Choose a document in the system picker.</string>
+    <string name="transfer_awaiting_picker_restored">The system picker may still be open. If it is not, start again or abandon this request.</string>
+    <string name="transfer_start_again">Start again</string>
+    <string name="transfer_abandon">Abandon</string>
+    <string name="transfer_preview_title">Review import</string>
+    <string name="transfer_mode_merge">Merge</string>
+    <string name="transfer_mode_merge_description">Add new visits and keep existing visits.</string>
+    <string name="transfer_mode_replace">Replace</string>
+    <string name="transfer_mode_replace_description">Use the visits in the file and remove local visits missing from it.</string>
+    <string name="transfer_replace_unavailable_unknown">Replace is unavailable because the file contains countries this device does not know.</string>
+    <string name="transfer_replace_unavailable_empty">Replace is unavailable because the file has no visits.</string>
+    <string name="transfer_merge_no_changes">Merge would not change anything. Replace can still overwrite or remove visits.</string>
+    <string name="transfer_show_affected">Affected countries (%1$d)</string>
+    <string name="transfer_hide_affected">Hide affected countries (%1$d)</string>
+    <string name="transfer_apply">Import</string>
+    <string name="transfer_confirm_replace_title">Replace your travel records?</string>
+    <string name="transfer_confirm_replace_summary">This will overwrite %1$s and remove %2$s.</string>
+    <string name="transfer_confirm_replace_irreversible">Dates, notes and ratings may be irreversibly replaced or deleted. This cannot be undone.</string>
+    <plurals name="transfer_overwrite_count">
+        <item quantity="one">%1$d visit</item>
+        <item quantity="other">%1$d visits</item>
+    </plurals>
+    <plurals name="transfer_remove_count">
+        <item quantity="one">%1$d visit</item>
+        <item quantity="other">%1$d visits</item>
+    </plurals>
+    <string name="transfer_progress_title">Please wait</string>
+    <string name="transfer_exporting">Exporting travel records…</string>
+    <string name="transfer_reading">Reading the selected file…</string>
+    <string name="transfer_applying">Importing travel records…</string>
+    <string name="transfer_export_success_title">Export complete</string>
+    <string name="transfer_export_success">Your travel records were exported.</string>
+    <string name="transfer_import_success_title">Import complete</string>
+    <string name="transfer_failure_title">Could not complete</string>
+    <string name="transfer_interrupted_export">The export was interrupted. The file may be incomplete.</string>
+    <string name="transfer_interrupted_import">The import was interrupted. Check your records before trying again.</string>
+    <string name="transfer_error_picker_unavailable">No document picker is available.</string>
+    <string name="transfer_error_read">Could not read the selected document.</string>
+    <string name="transfer_error_write">Could not write the document. The file may be incomplete.</string>
+    <string name="transfer_error_too_large">The file is too large or too complex.</string>
+    <string name="transfer_error_encoding">The file is not valid UTF-8.</string>
+    <string name="transfer_error_json">The file is not valid JSON.</string>
+    <string name="transfer_error_format">The file is not a Country Tracker travel-record file.</string>
+    <string name="transfer_error_version">This file version is not supported.</string>
+    <string name="transfer_error_record">The file contains an invalid record.</string>
+    <string name="transfer_error_duplicate_code">The file contains the same country more than once.</string>
+    <string name="transfer_error_duplicate_member">The file contains duplicate fields.</string>
+    <string name="transfer_error_local_records">Some saved records are invalid. Your records have not been changed.</string>
+    <string name="transfer_error_catalog">The country list is unavailable. Try again.</string>
+    <string name="transfer_error_database">Could not access your records. Try again.</string>
+    <string name="transfer_error_changed">Your records changed. Review the import again.</string>
+    <string name="transfer_error_edit_in_progress">A visit is still being saved. Try again shortly.</string>
+    <string name="transfer_error_import_in_progress">An import is in progress. Try again when it finishes.</string>
+    <string name="transfer_error_replace_not_allowed">Replace is not available for this file.</string>
+    <string name="transfer_error_uncertain">Could not confirm whether the operation finished. Review your records.</string>
+    <plurals name="transfer_records_in_file">
+        <item quantity="one">%1$d record in the file</item>
+        <item quantity="other">%1$d records in the file</item>
+    </plurals>
+    <plurals name="transfer_new_visits">
+        <item quantity="one">%1$d new visit</item>
+        <item quantity="other">%1$d new visits</item>
+    </plurals>
+    <plurals name="transfer_different_visits">
+        <item quantity="one">%1$d different visit</item>
+        <item quantity="other">%1$d different visits</item>
+    </plurals>
+    <plurals name="transfer_identical_visits">
+        <item quantity="one">%1$d identical visit</item>
+        <item quantity="other">%1$d identical visits</item>
+    </plurals>
+    <plurals name="transfer_unknown_countries">
+        <item quantity="one">%1$d unknown country will be skipped</item>
+        <item quantity="other">%1$d unknown countries will be skipped</item>
+    </plurals>
+    <plurals name="transfer_overwrite_visits">
+        <item quantity="one">%1$d visit will be overwritten</item>
+        <item quantity="other">%1$d visits will be overwritten</item>
+    </plurals>
+    <plurals name="transfer_remove_visits">
+        <item quantity="one">%1$d visit will be removed</item>
+        <item quantity="other">%1$d visits will be removed</item>
+    </plurals>
+    <plurals name="transfer_imported_added">
+        <item quantity="one">%1$d visit added</item>
+        <item quantity="other">%1$d visits added</item>
+    </plurals>
+    <plurals name="transfer_imported_overwritten">
+        <item quantity="one">%1$d visit overwritten</item>
+        <item quantity="other">%1$d visits overwritten</item>
+    </plurals>
+    <plurals name="transfer_imported_removed">
+        <item quantity="one">%1$d visit removed</item>
+        <item quantity="other">%1$d visits removed</item>
+    </plurals>
 </resources>
