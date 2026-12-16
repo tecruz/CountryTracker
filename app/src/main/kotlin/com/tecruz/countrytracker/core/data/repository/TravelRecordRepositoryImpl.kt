@@ -99,7 +99,11 @@ class TravelRecordRepositoryImpl(
                 rating = it.rating,
             )
         }
-        return Result.Success(TravelImportPreview(records = records, baseline = snapshot))
+        val preview = TravelImportPreview(records = records, baseline = snapshot)
+        return when (val issue = preview.firstIssue()) {
+            null -> Result.Success(preview)
+            else -> Result.Failure(issue)
+        }
     }
 
     private suspend fun readExchange(document: TravelDocument): Result<TravelExchangeV1, TransferError> {
@@ -142,9 +146,14 @@ class TravelRecordRepositoryImpl(
     }
 
     private suspend fun applyInTransaction(preview: TravelImportPreview, mode: ImportMode) {
+        // Revalidate a defensive snapshot instead of trusting a preview that may have been
+        // forged or outlived its creator; nothing is written before this succeeds.
+        val records = preview.records.toList()
+        val baseline = TravelSnapshot(preview.baseline.records.toList())
+        TravelImportPreview(records, baseline).firstIssue()?.let { throw TransferAbort(it) }
         val snapshot = readValidSnapshotInTransaction()
-        if (snapshot != preview.baseline) throw TransferAbort(TransferError.DataChanged)
-        val plan = planner.plan(preview.records, snapshot, mode)
+        if (snapshot != baseline) throw TransferAbort(TransferError.DataChanged)
+        val plan = planner.plan(records, snapshot, mode)
         if (mode == ImportMode.REPLACE && !plan.replaceAllowed) {
             throw TransferAbort(TransferError.ReplaceNotAllowed)
         }
@@ -237,7 +246,7 @@ class TravelRecordRepositoryImpl(
         TravelExchangeError.UNSUPPORTED_VERSION -> TransferError.UnsupportedVersion
         TravelExchangeError.INVALID_RECORD -> TransferError.InvalidRecord
         TravelExchangeError.DUPLICATE_CODE -> TransferError.DuplicateCode
-        TravelExchangeError.DUPLICATE_MEMBER -> TransferError.InvalidJson
+        TravelExchangeError.DUPLICATE_MEMBER -> TransferError.DuplicateMember
     }
 
     private fun DocumentAccessException.toTransferError(): TransferError = when (this) {

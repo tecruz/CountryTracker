@@ -8,6 +8,7 @@ import com.tecruz.countrytracker.core.data.database.CountryEntity
 import com.tecruz.countrytracker.core.data.datasource.DocumentAccessException
 import com.tecruz.countrytracker.core.data.datasource.TravelDocumentStore
 import com.tecruz.countrytracker.core.data.transfer.TravelExchangeCodec
+import com.tecruz.countrytracker.core.data.transfer.TravelExchangeContract
 import com.tecruz.countrytracker.core.data.transfer.TravelExchangeRecord
 import com.tecruz.countrytracker.core.domain.Result
 import com.tecruz.countrytracker.core.domain.TravelWriteGate
@@ -17,6 +18,7 @@ import com.tecruz.countrytracker.features.traveltransfer.domain.PersonalRecord
 import com.tecruz.countrytracker.features.traveltransfer.domain.TransferError
 import com.tecruz.countrytracker.features.traveltransfer.domain.TravelDocument
 import com.tecruz.countrytracker.features.traveltransfer.domain.TravelImportPreview
+import com.tecruz.countrytracker.features.traveltransfer.domain.TravelRecord
 import com.tecruz.countrytracker.features.traveltransfer.domain.TravelSnapshot
 import com.tecruz.countrytracker.test.KoinResetRule
 import io.mockk.every
@@ -238,6 +240,74 @@ class TravelRecordRepositoryImplTest {
         assertEquals("changed while previewing", pt.notes)
         assertEquals(100L, pt.visitedDate)
         assertEquals(5, pt.rating)
+    }
+
+    @Test
+    fun `forged preview with an invalid record cannot modify the database`() = runTest {
+        seed("PT", visited = true, date = 100, notes = "local", rating = 5)
+        val valid = preview(listOf(TravelExchangeRecord("PT", true, 999, "file", 1)))
+        val forged = TravelImportPreview(
+            records = listOf(TravelRecord("PT", -1, "", 99)),
+            baseline = valid.baseline,
+        )
+
+        val result = repository.apply(forged, ImportMode.REPLACE)
+
+        assertEquals(TransferError.InvalidRecord, (result as Result.Failure).error)
+        val pt = database.countryDao().getCountryByCode("PT")!!
+        assertEquals(100L, pt.visitedDate)
+        assertEquals("local", pt.notes)
+        assertEquals(5, pt.rating)
+    }
+
+    @Test
+    fun `forged preview with duplicate records cannot modify the database`() = runTest {
+        seed("PT", visited = true, date = 100, notes = "local", rating = 5)
+        val valid = preview(listOf(TravelExchangeRecord("PT", true, 999, "file", 1)))
+        val forged = TravelImportPreview(
+            records = listOf(TravelRecord("PT", 1, "", 0), TravelRecord("PT", 2, "", 0)),
+            baseline = valid.baseline,
+        )
+
+        val result = repository.apply(forged, ImportMode.MERGE)
+
+        assertEquals(TransferError.DuplicateCode, (result as Result.Failure).error)
+        val pt = database.countryDao().getCountryByCode("PT")!!
+        assertEquals(100L, pt.visitedDate)
+        assertEquals("local", pt.notes)
+        assertEquals(5, pt.rating)
+    }
+
+    @Test
+    fun `mutating the source records after construction cannot change an applied preview`() = runTest {
+        seed("PT")
+        val baseline = preview(listOf(TravelExchangeRecord("PT", true, 1, "", 0))).baseline
+        val source = mutableListOf(TravelRecord("PT", 100, "safe", 1))
+        val held = TravelImportPreview(records = source, baseline = baseline)
+
+        source[0] = TravelRecord("PT", -1, "", 99)
+
+        assertTrue(repository.apply(held, ImportMode.MERGE) is Result.Success)
+        val pt = database.countryDao().getCountryByCode("PT")!!
+        assertEquals(100L, pt.visitedDate)
+        assertEquals("safe", pt.notes)
+        assertEquals(1, pt.rating)
+    }
+
+    @Test
+    fun `duplicate member and duplicate code stay distinct at the repository boundary`() = runTest {
+        seed("PT")
+        val duplicateMember = "{\"format\":\"${TravelExchangeContract.FORMAT_IDENTIFIER}\"," +
+            "\"version\":1,\"exportedAt\":1,\"records\":[],\"records\":[]}"
+        documentStore.payload = duplicateMember.toByteArray()
+        assertEquals(TransferError.DuplicateMember, (repository.preview(document) as Result.Failure).error)
+
+        val duplicateCode = "{\"format\":\"${TravelExchangeContract.FORMAT_IDENTIFIER}\"," +
+            "\"version\":1,\"exportedAt\":1,\"records\":[" +
+            "{\"code\":\"PT\",\"visited\":true,\"visitedDate\":1,\"notes\":\"\",\"rating\":0}," +
+            "{\"code\":\"PT\",\"visited\":true,\"visitedDate\":2,\"notes\":\"\",\"rating\":0}]}"
+        documentStore.payload = duplicateCode.toByteArray()
+        assertEquals(TransferError.DuplicateCode, (repository.preview(document) as Result.Failure).error)
     }
 
     @Test

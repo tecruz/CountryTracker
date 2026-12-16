@@ -603,6 +603,35 @@ class CountryDetailWriteQueueTest {
     }
 
     @Test
+    fun `consumer cancellation completes a buffered notes submission`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers { gate.await() }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            viewModel.onAction(CountryDetailAction.OnUpdateNotes("draft", "submission-1"))
+            assertEquals(NotesSaveState.Saving, viewModel.state.value.notesSaveState)
+            assertEquals("submission-1", viewModel.state.value.activeNotesSubmissionId)
+
+            viewModel.writeConsumerJob.cancel()
+
+            val completed = awaitNotes { it is NotesSaveState.Cancelled }
+            assertNull("Remaining notes token must be cleared", completed.activeNotesSubmissionId)
+            assertEquals(
+                "Buffered notes submission must receive its matching outcome",
+                NotesSaveState.Cancelled("submission-1"),
+                completed.notesSaveState,
+            )
+            assertFalse(completed.isSaving)
+            assertFalse(travelWriteGate.hasActiveEditingQueues)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `admission after consumer termination is ignored`() = runTest {
         viewModel = createViewModel()
         viewModel.viewModelScope.cancel()

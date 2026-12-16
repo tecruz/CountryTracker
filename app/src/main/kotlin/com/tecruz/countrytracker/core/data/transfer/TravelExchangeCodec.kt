@@ -1,5 +1,7 @@
 package com.tecruz.countrytracker.core.data.transfer
 
+import com.tecruz.countrytracker.core.domain.model.Country
+import com.tecruz.countrytracker.core.util.hasValidUnicode
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -83,8 +85,9 @@ class TravelExchangeCodec {
         strictJson.parseToJsonElement(text)
     } catch (failure: TravelExchangeException) {
         throw failure
-    } catch (failure: Exception) {
-        throw TravelExchangeException(TravelExchangeError.INVALID_JSON, failure)
+    } catch (_: Exception) {
+        // The parser exception is dropped: it can contain document excerpts.
+        throw TravelExchangeException(TravelExchangeError.INVALID_JSON)
     }
 
     private fun validateEnvelope(root: JsonObject): TravelExchangeV1 {
@@ -149,9 +152,9 @@ class TravelExchangeCodec {
         record.requireTrue("visited")
         val visitedDate = record.requirePositiveLong("visitedDate")
         val notes = record.requireString("notes")
-        if (notes.length > MAX_NOTES_LENGTH) throw failure(TravelExchangeError.INVALID_RECORD)
+        if (notes.length > Country.MAX_NOTES_LENGTH) throw failure(TravelExchangeError.INVALID_RECORD)
         val rating = record.requireInteger("rating")
-        if (rating !in MIN_RATING..MAX_RATING) throw failure(TravelExchangeError.INVALID_RECORD)
+        if (rating !in Country.MIN_RATING..Country.MAX_RATING) throw failure(TravelExchangeError.INVALID_RECORD)
         return TravelExchangeRecord(
             code = code,
             visited = true,
@@ -164,9 +167,9 @@ class TravelExchangeCodec {
     private fun isValidRecord(record: TravelExchangeRecord): Boolean = CODE_TOKEN.matches(record.code) &&
         record.visited &&
         record.visitedDate > 0 &&
-        record.notes.length <= MAX_NOTES_LENGTH &&
+        record.notes.length <= Country.MAX_NOTES_LENGTH &&
         record.notes.hasValidUnicode() &&
-        record.rating in MIN_RATING..MAX_RATING
+        record.rating in Country.MIN_RATING..Country.MAX_RATING
 
     private fun JsonObject.requireString(name: String): String {
         val primitive = this[name] as? JsonPrimitive
@@ -206,33 +209,15 @@ class TravelExchangeCodec {
             .onUnmappableCharacter(CodingErrorAction.REPORT)
         return try {
             decoder.decode(ByteBuffer.wrap(bytes)).toString()
-        } catch (failure: CharacterCodingException) {
-            throw TravelExchangeException(TravelExchangeError.INVALID_ENCODING, failure)
+        } catch (_: CharacterCodingException) {
+            // The decoder exception is dropped: it can quote malformed input.
+            throw TravelExchangeException(TravelExchangeError.INVALID_ENCODING)
         }
-    }
-
-    private fun String.hasValidUnicode(): Boolean {
-        var index = 0
-        while (index < length) {
-            val character = this[index]
-            when {
-                character.isHighSurrogate() -> {
-                    if (index + 1 >= length || !this[index + 1].isLowSurrogate()) return false
-                    index += 2
-                }
-                character.isLowSurrogate() -> return false
-                else -> index++
-            }
-        }
-        return true
     }
 
     private fun failure(error: TravelExchangeError) = TravelExchangeException(error)
 
     private companion object {
-        const val MAX_NOTES_LENGTH = 500
-        const val MIN_RATING = 0
-        const val MAX_RATING = 5
         val CODE_TOKEN = Regex("[A-Z]{2}")
         val INTEGER_TOKEN = Regex("(0|[1-9][0-9]*)")
     }

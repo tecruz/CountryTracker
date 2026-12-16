@@ -16,6 +16,7 @@ import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryRati
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.toUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -108,8 +109,14 @@ class CountryDetailViewModel(
     private val consumerActive = AtomicBoolean(true)
     private var editingLease: TravelWriteGate.EditingLease? = null
 
+    private var consumerJob: Job? = null
+
+    /** The single FIFO consumer; visible internally so tests can exercise its completion. */
+    internal val writeConsumerJob: Job
+        get() = checkNotNull(consumerJob)
+
     init {
-        val consumerJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             for (request in writes) {
                 try {
                     if (isStillAllowed(request)) {
@@ -152,7 +159,8 @@ class CountryDetailViewModel(
                 }
             }
         }
-        consumerJob.invokeOnCompletion {
+        consumerJob = job
+        job.invokeOnCompletion {
             // Runs after the consumer body (including any executing write) has ended.
             // Buffered requests are discarded, admission stops and ownership is released
             // exactly once, also when cancellation happens before the body starts.
@@ -160,7 +168,21 @@ class CountryDetailViewModel(
             writes.cancel()
             editingLease?.release()
             editingLease = null
-            _internalState.update { it.copy(pendingWrites = 0) }
+            _internalState.update { internal ->
+                // A buffered notes request never executes once the consumer is gone. Clear
+                // its token and publish the matching terminal outcome in the same update,
+                // so the editor cannot stay guarded by a save that can never complete.
+                val activeNotes = internal.activeNotesSubmissionId
+                internal.copy(
+                    pendingWrites = 0,
+                    activeNotesSubmissionId = null,
+                    notesSaveState = if (activeNotes != null) {
+                        NotesSaveState.Cancelled(activeNotes)
+                    } else {
+                        internal.notesSaveState
+                    },
+                )
+            }
         }
     }
 

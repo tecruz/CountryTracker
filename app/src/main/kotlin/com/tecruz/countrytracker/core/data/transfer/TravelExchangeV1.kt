@@ -53,5 +53,10 @@ enum class TravelExchangeError {
     DUPLICATE_MEMBER,
 }
 
-/** Codec failure carrying only a category, never document content or parser messages. */
-class TravelExchangeException(val error: TravelExchangeError, cause: Throwable? = null) : Exception(cause)
+/**
+ * Codec failure carrying only a category.
+ *
+ * Parser exceptions are deliberately not retained as a cause or message: they can contain
+ * document excerpts. Diagnostics see [error] only.
+ */
+class TravelExchangeException(val error: TravelExchangeError) : Exception(error.name)
