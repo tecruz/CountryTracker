@@ -29,6 +29,7 @@ A modern Android application for tracking countries you've visited around the wo
 - **Visit Tracking** - Mark countries as visited with date picker
 - **5-Star Rating System** - Rate your travel experiences
 - **Travel Notes** - Add personal notes up to 500 characters per country
+- **Export & Import** - Move visits, dates, notes and ratings between devices as a JSON file, with a preview, merge or replace, and cancellation at every step
 - **245 country and territory entries** across six regions.
   See [data protection and catalog coverage](docs/data-protection.md)
   for coverage limitations and backup behavior.
@@ -64,7 +65,7 @@ A modern Android application for tracking countries you've visited around the wo
 |----------|------------|---------|
 | Language | Kotlin | 2.5.0 |
 | UI Framework | Jetpack Compose (BOM) | 2026.11.01 |
-| Design System | Material 3 Expressive | 1.5.0-rc01 |
+| Design System | Material 3 Expressive | 1.5.0-rc01 (declared pin) |
 | Adaptive UI | Material 3 Adaptive | 1.3.0 |
 | Architecture | Clean Architecture + MVVM | - |
 | DI | Koin | 4.2.2 |
@@ -99,7 +100,8 @@ app/src/main/kotlin/com/tecruz/countrytracker/
 │   │   ├── database/              # Room database, DAO, Entity
 │   │   ├── datasource/            # World map data and pre-population
 │   │   ├── mapper/                # Entity-to-domain mapping
-│   │   └── repository/            # CountryRepository and MapRepository
+│   │   ├── repository/            # CountryRepository and MapRepository
+│   │   └── transfer/              # Travel record exchange codec and document store
 │   ├── designsystem/              # Theme, Colors, Typography, Previews
 │   ├── di/                        # Core data and presentation modules
 │   ├── domain/                    # Country model, repositories, Result, errors
@@ -110,9 +112,12 @@ app/src/main/kotlin/com/tecruz/countrytracker/
     ├── countrydetail/
     │   ├── domain/                # Use cases and DI
     │   └── presentation/          # Screen, ViewModel, UI model, components, DI
-    └── countrylist/
+    ├── countrylist/
         ├── domain/                # Use cases, list models, DI
         └── presentation/          # Screen, ViewModel, components, DI
+    └── traveltransfer/
+        ├── domain/                # Exchange models, import planner, DI
+        └── presentation/          # Transfer screen, ViewModel, picker host, DI
 ```
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.

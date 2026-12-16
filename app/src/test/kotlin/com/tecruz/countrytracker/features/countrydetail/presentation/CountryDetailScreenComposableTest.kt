@@ -628,6 +628,16 @@ class CountryDetailScreenComposableTest {
     }
 
     @Test
+    fun `toolbar back requests navigation through the view model`() {
+        setScreen(visitedCountry)
+
+        composeTestRule.onNodeWithContentDescription(string(R.string.content_desc_back)).performClick()
+
+        // The ViewModel drains accepted writes before it emits NavigateBack.
+        assertEquals(1, actions.count { it is CountryDetailAction.OnBackRequested })
+    }
+
+    @Test
     fun `missing country displays back without retry`() {
         showScreenState(
             CountryDetailState(

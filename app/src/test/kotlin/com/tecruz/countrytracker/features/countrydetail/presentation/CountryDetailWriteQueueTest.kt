@@ -641,4 +641,73 @@ class CountryDetailWriteQueueTest {
         coVerify(exactly = 0) { updateCountryRatingUseCase(any(), any()) }
         assertFalse(travelWriteGate.hasActiveEditingQueues)
     }
+
+    @Test
+    fun `back with an empty queue navigates immediately`() = runTest {
+        viewModel = createViewModel()
+
+        viewModel.events.test {
+            viewModel.onAction(CountryDetailAction.OnBackRequested)
+
+            assertEquals(CountryDetailEvent.NavigateBack, awaitItem())
+        }
+    }
+
+    @Test
+    fun `back waits for every accepted write and navigates once`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val started = mutableListOf<Int>()
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers {
+            started += secondArg<Int>()
+            gate.await()
+        }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(2))
+
+            viewModel.events.test {
+                viewModel.onAction(CountryDetailAction.OnBackRequested)
+                viewModel.onAction(CountryDetailAction.OnBackRequested)
+                expectNoEvents()
+
+                gate.complete(Unit)
+
+                // One navigation for two requests, after both writes started in order.
+                assertEquals(CountryDetailEvent.NavigateBack, awaitItem())
+                expectNoEvents()
+                assertEquals(listOf(1, 2), started)
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 2) { updateCountryRatingUseCase(any(), any()) }
+    }
+
+    @Test
+    fun `back is abandoned when a queued write fails so the error stays visible`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { updateCountryRatingUseCase(any(), any()) } coAnswers {
+            gate.await()
+            error("write failed")
+        }
+        viewModel = createViewModel()
+
+        viewModel.state.test {
+            awaitItem()
+            viewModel.onAction(CountryDetailAction.OnUpdateRating(1))
+
+            viewModel.events.test {
+                viewModel.onAction(CountryDetailAction.OnBackRequested)
+                expectNoEvents()
+
+                gate.complete(Unit)
+
+                expectNoEvents()
+            }
+            assertNotNull("The failed write must remain visible", viewModel.state.value.error)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package com.tecruz.countrytracker.features.countrydetail.presentation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,8 +56,11 @@ import com.tecruz.countrytracker.core.designsystem.preview.DeviceThemePreviews
 import com.tecruz.countrytracker.core.designsystem.preview.ExcludeFromGeneratedCoverageReport
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewCountryDetails
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewWrapper
+import com.tecruz.countrytracker.core.domain.model.VisitDate
+import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.presentation.components.ReadFailureNotice
+import com.tecruz.countrytracker.core.presentation.currentLocale
 import com.tecruz.countrytracker.core.presentation.localizedCountryName
 import com.tecruz.countrytracker.core.presentation.resolve
 import com.tecruz.countrytracker.core.util.contentPadding
@@ -75,6 +79,15 @@ import java.util.UUID
 fun CountryDetailRoot(onNavigateBack: () -> Unit, modifier: Modifier = Modifier) {
     val viewModel: CountryDetailViewModel = koinViewModel()
     val state by viewModel.state.collectAsState()
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                CountryDetailEvent.NavigateBack -> onNavigateBack()
+                is CountryDetailEvent.ShowSnackbar -> Unit
+            }
+        }
+    }
 
     CountryDetailScreen(
         state = state,
@@ -109,6 +122,10 @@ fun CountryDetailScreen(
     val windowSizeClass = LocalWindowSizeClass.current
     val cPadding = windowSizeClass.contentPadding()
     val iSpacing = windowSizeClass.itemSpacing()
+
+    // Toolbar and system Back share one path: accepted writes drain before the
+    // destination is destroyed, so a queued edit cannot be discarded silently.
+    BackHandler { onAction(CountryDetailAction.OnBackRequested) }
 
     val country = state.country
     val localizedName = country?.let { localizedCountryName(it.code, it.name) }
@@ -196,8 +213,27 @@ fun CountryDetailScreen(
 
     // Date Picker Dialog
     if (showDatePicker && country != null) {
+        val storedDate = country.visitedDate
+        val locale = currentLocale()
+        val pickerSeed = remember(storedDate) { VisitDate.pickerSeed(storedDate) }
+        val storedDateOutsidePicker =
+            remember(storedDate) { storedDate != null && VisitDate.isOutsidePicker(storedDate) }
+        val formattedStoredDate = remember(storedDate, locale) {
+            storedDate?.takeIf { storedDateOutsidePicker }?.let { CountryLocalization.formatDate(it, locale) }
+        }
+        val selectableDates = remember {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    VisitDate.isPickerSelectable(utcTimeMillis)
+
+                override fun isSelectableYear(year: Int): Boolean =
+                    year in VisitDate.PICKER_MIN_YEAR..VisitDate.PICKER_MAX_YEAR
+            }
+        }
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = country.visitedDate ?: System.currentTimeMillis(),
+            initialSelectedDateMillis = pickerSeed,
+            yearRange = VisitDate.PICKER_MIN_YEAR..VisitDate.PICKER_MAX_YEAR,
+            selectableDates = selectableDates,
         )
 
         val pickerColors = datePickerColors()
@@ -232,10 +268,22 @@ fun CountryDetailScreen(
             },
             colors = pickerColors,
         ) {
-            DatePicker(
-                state = datePickerState,
-                colors = pickerColors,
-            )
+            Column {
+                // A stored or imported date outside the picker window is kept until the
+                // user confirms another one; say so before the dialog can dismiss.
+                if (formattedStoredDate != null) {
+                    Text(
+                        text = stringResource(R.string.visit_date_outside_picker, formattedStoredDate),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                    )
+                }
+                DatePicker(
+                    state = datePickerState,
+                    colors = pickerColors,
+                )
+            }
         }
     }
 
@@ -358,7 +406,7 @@ fun CountryDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = { onAction(CountryDetailAction.OnBackRequested) }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.content_desc_back),

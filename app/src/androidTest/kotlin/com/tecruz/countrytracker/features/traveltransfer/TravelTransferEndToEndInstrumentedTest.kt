@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.tecruz.countrytracker.core.data.database.CountryDatabase
 import com.tecruz.countrytracker.core.data.database.CountryEntity
 import com.tecruz.countrytracker.core.data.datasource.SafDocumentStore
@@ -81,6 +82,15 @@ class TravelTransferEndToEndInstrumentedTest {
     )
 
     /**
+     * Delivers an action on the main thread, as the production UI does. The ViewModel publishes
+     * a ready state before releasing its single-flight guard in `finally`; an action sent from
+     * another thread can therefore be dropped between the two. Waiting stays off the main thread.
+     */
+    private fun TravelTransferViewModel.dispatch(action: TravelTransferAction) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { onAction(action) }
+    }
+
+    /**
      * Waits for [predicate] with a hard bound, then reports what was expected and what the
      * state machine actually reached, so a stalled document provider is distinguishable from
      * a wrong workflow outcome.
@@ -117,12 +127,12 @@ class TravelTransferEndToEndInstrumentedTest {
         )
 
         val viewModel = newViewModel()
-        viewModel.onAction(TravelTransferAction.OnExportRequested)
-        viewModel.onAction(TravelTransferAction.OnExportConfirmed)
+        viewModel.dispatch(TravelTransferAction.OnExportRequested)
+        viewModel.dispatch(TravelTransferAction.OnExportConfirmed)
         val exportIdentity =
             (viewModel.state.value as TravelTransferState.AwaitingExportDocument).identity
         val document = TravelDocumentTestProvider.uri("round-trip.json")
-        viewModel.onAction(
+        viewModel.dispatch(
             TravelTransferAction.OnPickerResult(
                 PickerKind.EXPORT,
                 exportIdentity,
@@ -142,11 +152,11 @@ class TravelTransferEndToEndInstrumentedTest {
         countryRepository.markAsUnvisited("PT")
         countryRepository.markAsVisited("JP", 2_000L)
 
-        viewModel.onAction(TravelTransferAction.OnDismissOutcome)
-        viewModel.onAction(TravelTransferAction.OnImportRequested)
+        viewModel.dispatch(TravelTransferAction.OnDismissOutcome)
+        viewModel.dispatch(TravelTransferAction.OnImportRequested)
         val importIdentity =
             (viewModel.state.value as TravelTransferState.AwaitingImportDocument).identity
-        viewModel.onAction(
+        viewModel.dispatch(
             TravelTransferAction.OnPickerResult(
                 PickerKind.IMPORT,
                 importIdentity,
@@ -169,7 +179,7 @@ class TravelTransferEndToEndInstrumentedTest {
         )
         assertEquals(TravelTransferState.Idle, recreated.state.value)
 
-        viewModel.onAction(TravelTransferAction.OnApply)
+        viewModel.dispatch(TravelTransferAction.OnApply)
         val success =
             await(viewModel, "the import to be applied") {
                 it is TravelTransferState.ImportSucceeded

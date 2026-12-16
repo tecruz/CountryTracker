@@ -27,6 +27,7 @@
     <string name="stats_complete">COMPLETO</string>
     <string name="stats_complete_percentage">%1$s concluído</string>
     <string name="visited_date_format">Visitado: %1$s</string>
+    <string name="visit_date_outside_picker">Data guardada: %1$s. Está fora do intervalo do seletor; escolher uma data substitui-a.</string>
     <string name="status_not_visited">Não visitado</string>
 
     <!-- Map accessibility -->

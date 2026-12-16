@@ -1,6 +1,7 @@
 package com.tecruz.countrytracker.features.countrydetail.domain
 
 import com.tecruz.countrytracker.core.domain.model.Country
+import com.tecruz.countrytracker.core.domain.model.VisitDate
 import com.tecruz.countrytracker.core.domain.repository.CountryRepository
 
 /**
@@ -34,6 +35,6 @@ class MarkCountryAsVisitedUseCase(private val repository: CountryRepository) {
     }
 
     private fun requirePositiveDate(date: Long) {
-        require(date > 0) { "Visited date must be positive" }
+        require(VisitDate.isSupported(date)) { "Visited date must be a positive epoch instant" }
     }
 }

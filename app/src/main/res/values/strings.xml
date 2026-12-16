@@ -27,6 +27,7 @@
     <string name="stats_complete">COMPLETE</string>
     <string name="stats_complete_percentage">%1$s complete</string>
     <string name="visited_date_format">Visited: %1$s</string>
+    <string name="visit_date_outside_picker">Saved date: %1$s. It is outside the picker range; choosing a date replaces it.</string>
     <string name="status_not_visited">Not visited</string>
 
     <!-- Map accessibility -->
