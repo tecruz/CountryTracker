@@ -6,6 +6,9 @@ import com.tecruz.countrytracker.test.KoinResetRule
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -37,6 +40,15 @@ class SafDocumentStoreTest {
             org.junit.Assert.fail("Expected document read failure")
         } catch (failure: DocumentAccessException) {
             assertEquals(expected, failure.javaClass)
+        }
+    }
+
+    private suspend fun assertCancellation(block: suspend () -> Unit) {
+        try {
+            block()
+            org.junit.Assert.fail("Expected cancellation to propagate")
+        } catch (_: CancellationException) {
+            // Expected: cancellation must never become a DocumentAccessException.
         }
     }
 
@@ -84,6 +96,36 @@ class SafDocumentStoreTest {
             override fun close(): Unit = throw IOException("close")
         }
         store.read(location, 10)
+    }
+
+    @Test
+    fun `cancellation while opening the source propagates`() = runTest {
+        every { resolver.openInputStream(uri) } throws CancellationException("cancelled")
+        assertCancellation { store.read(location, 10) }
+    }
+
+    @Test
+    fun `cancellation from the stream during read propagates`() = runTest {
+        every { resolver.openInputStream(uri) } returns object : InputStream() {
+            override fun read(): Int = throw CancellationException("cancelled")
+        }
+        assertCancellation { store.read(location, 10) }
+    }
+
+    @Test
+    fun `cancellation during the bounded read loop propagates`() = runTest {
+        lateinit var job: Job
+        every { resolver.openInputStream(uri) } returns object : InputStream() {
+            override fun read(): Int = 0
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                job.cancel()
+                return 0
+            }
+        }
+        job = launch { store.read(location, 10) }
+        job.join()
+        assertTrue("The bounded loop must observe cancellation", job.isCancelled)
     }
 
     @Test
@@ -136,6 +178,20 @@ class SafDocumentStoreTest {
         } catch (failure: DocumentAccessException) {
             assertTrue(failure is DocumentAccessException.Write)
         }
+    }
+
+    @Test
+    fun `cancellation from the destination during write propagates`() = runTest {
+        every { resolver.openOutputStream(uri, "wt") } returns object : OutputStream() {
+            override fun write(b: Int) = throw CancellationException("cancelled")
+        }
+        assertCancellation { store.write(location, byteArrayOf(1)) }
+    }
+
+    @Test
+    fun `cancellation while opening the destination propagates`() = runTest {
+        every { resolver.openOutputStream(uri, "wt") } throws CancellationException("cancelled")
+        assertCancellation { store.write(location, byteArrayOf(1)) }
     }
 
     @Test

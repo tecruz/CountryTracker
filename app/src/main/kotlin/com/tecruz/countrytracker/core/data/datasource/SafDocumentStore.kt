@@ -2,6 +2,9 @@ package com.tecruz.countrytracker.core.data.datasource
 
 import android.content.ContentResolver
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
@@ -14,13 +17,18 @@ interface TravelDocumentStore {
     suspend fun write(location: String, payload: ByteArray)
 }
 
-/** Provider failures without document contents, URIs or provider messages. */
-sealed class DocumentAccessException(cause: Throwable? = null) : Exception(cause) {
-    class TooLarge : DocumentAccessException()
+/**
+ * Provider failures carrying only a category.
+ *
+ * Underlying provider exceptions are deliberately dropped: they can contain document URIs or
+ * provider messages, while this type is what reaches diagnostics and presentation.
+ */
+sealed class DocumentAccessException(message: String) : Exception(message) {
+    class TooLarge : DocumentAccessException("Document too large")
 
-    class Read(cause: Throwable? = null) : DocumentAccessException(cause)
+    class Read : DocumentAccessException("Document read failed")
 
-    class Write(cause: Throwable? = null) : DocumentAccessException(cause)
+    class Write : DocumentAccessException("Document write failed")
 }
 
 /**
@@ -28,7 +36,8 @@ sealed class DocumentAccessException(cause: Throwable? = null) : Exception(cause
  *
  * Reads are bounded to the requested maximum plus one byte so an oversized document is detected
  * without loading it. Writes always request truncation (`"wt"`); callers serialize the complete
- * payload before this adapter opens the destination stream.
+ * payload before this adapter opens the destination stream. Coroutine cancellation always
+ * propagates and is never translated into an ordinary document failure.
  */
 class SafDocumentStore(private val resolver: ContentResolver) : TravelDocumentStore {
 
@@ -40,17 +49,20 @@ class SafDocumentStore(private val resolver: ContentResolver) : TravelDocumentSt
             return stream.use { readBounded(it, maxBytes) }
         } catch (failure: DocumentAccessException) {
             throw failure
-        } catch (failure: Exception) {
-            throw DocumentAccessException.Read(failure)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            throw DocumentAccessException.Read()
         }
     }
 
     /** Reads at most [maxBytes] plus one byte, so an oversized document is never loaded. */
-    private fun readBounded(input: InputStream, maxBytes: Int): ByteArray {
+    private suspend fun readBounded(input: InputStream, maxBytes: Int): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var total = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             val remaining = maxBytes + 1 - total
             if (remaining <= 0) throw DocumentAccessException.TooLarge()
             val read = input.read(buffer, 0, minOf(buffer.size, remaining))
@@ -73,8 +85,10 @@ class SafDocumentStore(private val resolver: ContentResolver) : TravelDocumentSt
             }
         } catch (failure: DocumentAccessException) {
             throw failure
-        } catch (failure: Exception) {
-            throw DocumentAccessException.Write(failure)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            throw DocumentAccessException.Write()
         }
     }
 

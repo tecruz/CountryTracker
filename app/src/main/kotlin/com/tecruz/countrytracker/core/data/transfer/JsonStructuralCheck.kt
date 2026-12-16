@@ -1,5 +1,6 @@
 package com.tecruz.countrytracker.core.data.transfer
 
+import com.tecruz.countrytracker.core.util.hasValidUnicode
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -126,18 +127,7 @@ object JsonStructuralCheck {
         token == "true" || token == "false" || token == "null" || NUMBER_TOKEN.matches(token)
 
     private fun requireValidString(value: String) {
-        var index = 0
-        while (index < value.length) {
-            val character = value[index]
-            when {
-                character.isHighSurrogate() -> {
-                    if (index + 1 >= value.length || !value[index + 1].isLowSurrogate()) invalidEncoding()
-                    index += 2
-                }
-                character.isLowSurrogate() -> invalidEncoding()
-                else -> index++
-            }
-        }
+        if (!value.hasValidUnicode()) invalidEncoding()
     }
 
     private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'

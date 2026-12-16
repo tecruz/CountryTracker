@@ -8,8 +8,28 @@ import com.tecruz.countrytracker.core.domain.EmptyResult
 @JvmInline
 value class TravelDocument(val location: String)
 
-/** Fully validated import input retained in memory until cancellation or apply. */
-data class TravelImportPreview(val records: List<TravelRecord>, val baseline: TravelSnapshot)
+/**
+ * Fully validated import input retained in memory until cancellation or apply.
+ *
+ * The collections are defensive snapshots: mutating a list after construction cannot change
+ * this preview. There is no generated `copy`, and [TravelRecordRepository.apply] validates the
+ * snapshot again before planning any write, so an invalid or forged preview cannot persist
+ * records or a baseline it was not created with.
+ */
+class TravelImportPreview internal constructor(records: List<TravelRecord>, baseline: TravelSnapshot) {
+    val records: List<TravelRecord> = records.toList()
+    val baseline: TravelSnapshot = TravelSnapshot(baseline.records.toList())
+
+    /** Returns the first reason this preview cannot be applied, or null when it is safe. */
+    internal fun firstIssue(): TransferError? {
+        val codes = HashSet<String>(records.size)
+        for (record in records) {
+            if (!record.isValid()) return TransferError.InvalidRecord
+            if (!codes.add(record.code)) return TransferError.DuplicateCode
+        }
+        return if (baseline.firstIssue() == null) null else TransferError.DataChanged
+    }
+}
 
 /**
  * Export, preview and apply orchestration for personal travel records.

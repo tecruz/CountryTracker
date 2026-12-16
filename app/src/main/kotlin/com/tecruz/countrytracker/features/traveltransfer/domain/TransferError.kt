@@ -36,8 +36,11 @@ sealed interface TransferError : Error {
     /** A required field is missing, has the wrong type or is outside its allowed range. */
     data object InvalidRecord : TransferError
 
-    /** Two records or two JSON members resolve to the same name. */
+    /** Two imported records use the same country code. */
     data object DuplicateCode : TransferError
+
+    /** Two JSON members of the same object resolve to the same name. */
+    data object DuplicateMember : TransferError
 
     /** The persisted local records are internally inconsistent. */
     data object InvalidLocalRecords : TransferError

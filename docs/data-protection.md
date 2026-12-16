@@ -40,8 +40,10 @@ Expected behavior:
 
 - **Uninstall or clear application data:** personal records are removed with the application's
   private storage.
-- **Device replacement:** records are not transferred by backup or device-to-device transfer. Use
-  the user-directed export/import described in section 8 to move them, or re-enter them.
+- **Device replacement:** records are not transferred by backup or device-to-device transfer.
+  The user-directed export/import format and persistence layer are described in section 8, but
+  the user-facing entry point, picker and recovery workflow are delivered by the follow-up UI
+  change (182b). Until that lands, records cannot be moved this way and must be re-entered.
 - **Previously created backups:** older releases may already have produced backups. Changing
   the rules does not prove that historic copies were erased.
 - **OEM-specific transfer tools:** behavior varies by manufacturer and requires device
@@ -167,10 +169,13 @@ assets.
 
 ## 8. Manual export and import
 
-Country Tracker supports user-directed export and import of personal travel records through
-Android's Storage Access Framework (SAF). It is free, works offline, needs no account and
-requests no storage, media or internet permission. Android backup stays excluded (section 2);
-this exchange is the supported recovery path for moving records to another device.
+The v1 travel-record interchange contract, its strict validation, the Merge/Replace planner and
+the atomic persistence layer are implemented. The user-facing workflow through Android's
+Storage Access Framework (SAF) is **not yet available**: the entry point, document picker,
+interruption handling and device-replacement recovery are delivered by the follow-up UI change
+(182b). Until that change lands, this section specifies the format and guarantees but does not
+describe a shipped user workflow. The feature is designed to be free, offline, account-free and
+to request no storage, media or internet permission. Android backup stays excluded (section 2).
 
 ### 8.1 v1 exchange format
 
@@ -293,21 +298,27 @@ successful import is idempotent.
 
 ### 8.3 Atomicity and interruption
 
+The persistence guarantees in this section are implemented. User-facing cancellation,
+interruption reporting and recovery belong to the follow-up UI change (182b) and are not
+available yet.
+
 Apply acquires exclusive import access against the shared write gate, checks catalog readiness,
 and then enters one Room transaction. Inside it the complete current snapshot is re-read and
-validated, compared structurally with the confirmed baseline, and the deterministic plan is
-recomputed from the retained validated records and confirmed mode. Any changed personal value
-or known-code membership aborts with a stale-preview result. Writes use the existing guarded
-repository operations in stable code order and update only changed fields.
+validated, the retained records and baseline are revalidated from defensive snapshots, and the
+baseline is compared structurally with the confirmed one. The deterministic plan is recomputed
+from those validated records and the confirmed mode. Any changed personal value or known-code
+membership aborts with a stale-preview result. Writes use the existing guarded repository
+operations in stable code order and update only changed fields.
 
 Failures escape the transaction block, so Room rolls back every write; they are translated to a
 domain failure only afterwards. A successful commit is never reported as a normal failure.
-Cancel, Back, dismissal or picker cancellation before apply leave personal data unchanged.
 
-If completion cannot be established (for example the process dies during apply), the
-application never replays the file automatically. Review the current records before retrying.
-An interrupted export may leave an empty or incomplete external document; retry with a fresh
-destination. Provider documents are never deleted automatically.
+Once 182b exposes the workflow: Cancel, Back, dismissal or picker cancellation before apply
+leave personal data unchanged. If completion cannot be established (for example the process
+dies during apply), the application never replays the file automatically and the user must
+review the current records before retrying. An interrupted export may leave an empty or
+incomplete external document; retry with a fresh destination. Provider documents are never
+deleted automatically.
 
 ### 8.4 Privacy, retention and recovery
 
@@ -318,12 +329,16 @@ does not delete external copies; delete unwanted documents separately. The app k
 temporary SAF URI grants, does not persist URI permissions and does not copy records into cache
 files. Validated records stay in memory only until cancellation or apply.
 
-To move records to a new device: export on the old device, keep the file somewhere you trust,
-install the app on the new device and import it there. Merge adds the file's visits while keeping
-existing local ones; Replace makes local visits match the file. Keep the exported file until the
-new device has been verified, then delete extra copies.
+Device-replacement recovery is pending the follow-up UI change (182b): once available, export
+on the old device, keep the file somewhere trusted, install the app on the new device and import
+it there. Merge adds the file's visits while keeping existing local ones; Replace makes local
+visits match the file. Keep the exported file until the new device has been verified, then
+delete extra copies.
 
-### 8.5 Verification procedure
+### 8.5 Verification procedure (pending 182b)
+
+These end-to-end manual checks require the user-facing workflow and become applicable when the
+follow-up UI change lands.
 
 1. Export to a local Downloads document and confirm the JSON contains only the fields above.
 2. Import the same file into the same installation; Merge must be a no-op and Replace must be
