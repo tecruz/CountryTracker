@@ -290,7 +290,6 @@ class CountryDetailAccessibilityTest {
                             readStatus = CountryDetailReadStatus.Unavailable,
                         ),
                         onAction = {},
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -314,7 +313,6 @@ class CountryDetailAccessibilityTest {
                             readStatus = CountryDetailReadStatus.NotFound,
                         ),
                         onAction = {},
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -444,7 +442,6 @@ class CountryDetailAccessibilityTest {
                         CountryDetailScreen(
                             state = CountryDetailState(country = country, isLoading = false),
                             onAction = onAction,
-                            onNavigateBack = {},
                         )
                     }
                 }

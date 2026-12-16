@@ -19,8 +19,10 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -291,14 +293,19 @@ class TravelTransferViewModelTest {
     }
 
     @Test
-    fun `merge applies once and reports additions`() = runTest(testDispatcher) {
+    fun `merge applies once even when both taps arrive as preview is published`() = runTest(testDispatcher) {
         coEvery { repository.preview(any()) } returns Result.Success(preview())
         val vm = viewModel()
-        previewState(vm)
 
-        vm.onAction(TravelTransferAction.OnApply)
-        vm.onAction(TravelTransferAction.OnApply)
-        advanceUntilIdle()
+        // Resume inline inside the StateFlow publication, before the producer can run
+        // any further cleanup. Waiting for the scheduler to drain first hides the race.
+        val taps = launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.state.first { it is TravelTransferState.Preview }
+            vm.onAction(TravelTransferAction.OnApply)
+            vm.onAction(TravelTransferAction.OnApply)
+        }
+        previewState(vm)
+        assertTrue(taps.isCompleted)
 
         coVerify(exactly = 1) { repository.apply(any(), ImportMode.MERGE) }
         val success = vm.state.value as TravelTransferState.ImportSucceeded

@@ -1,5 +1,6 @@
 import kotlinx.kover.gradle.plugin.dsl.AggregationType
 import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -404,4 +405,74 @@ dependencies {
 
     // Debug
     debugImplementation(libs.bundles.compose.debug)
+}
+
+/*
+ * Robolectric resolves its Android runtime jar from Maven Central at test time, outside
+ * Gradle's cache and retries. CI repeatedly got HTTP 429 there and lost whole jobs during
+ * class setup. Resolve the exact jar through Gradle instead and run Robolectric offline
+ * against that directory. The coordinate must describe the SDK declared in
+ * app/src/test/resources/robolectric.properties; verifyRobolectricRuntime enforces it by
+ * reading the resolved jar's build.prop, so an SDK bump fails loudly instead of silently.
+ */
+val robolectricRuntime by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+dependencies {
+    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+}
+
+val robolectricRuntimeDirectory = layout.buildDirectory.dir("robolectric-runtime")
+
+val prepareRobolectricRuntime by tasks.registering(Sync::class) {
+    from(robolectricRuntime)
+    into(robolectricRuntimeDirectory)
+}
+
+val verifyRobolectricRuntime by tasks.registering {
+    dependsOn(prepareRobolectricRuntime)
+    val propertiesFile = file("src/test/resources/robolectric.properties")
+    val runtimeDirectory = robolectricRuntimeDirectory.get().asFile
+    doLast {
+        val configuredSdk =
+            propertiesFile
+                .readLines()
+                .map(String::trim)
+                .firstOrNull { it.startsWith("sdk=") }
+                ?.substringAfter("sdk=")
+                ?: throw GradleException("$propertiesFile must declare sdk=")
+        val runtimeJar =
+            runtimeDirectory
+                .listFiles()
+                .orEmpty()
+                .firstOrNull { it.extension == "jar" }
+                ?: throw GradleException("No Robolectric runtime jar was resolved into $runtimeDirectory")
+        val runtimeSdk =
+            ZipFile(runtimeJar).use { zip ->
+                val entry =
+                    zip.getEntry("build.prop")
+                        ?: throw GradleException("${runtimeJar.name} has no build.prop")
+                zip.getInputStream(entry).bufferedReader().useLines { lines ->
+                    lines
+                        .map(String::trim)
+                        .firstOrNull { it.startsWith("ro.build.version.sdk=") }
+                        ?.substringAfter("=")
+                }
+            } ?: throw GradleException("${runtimeJar.name} build.prop has no ro.build.version.sdk")
+        if (runtimeSdk != configuredSdk) {
+            throw GradleException(
+                "Robolectric runtime ${runtimeJar.name} is API $runtimeSdk but robolectric.properties " +
+                    "declares sdk=$configuredSdk. Update the android-all-instrumented coordinate " +
+                    "in app/build.gradle.kts.",
+            )
+        }
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(verifyRobolectricRuntime)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricRuntimeDirectory.get().asFile.absolutePath)
 }

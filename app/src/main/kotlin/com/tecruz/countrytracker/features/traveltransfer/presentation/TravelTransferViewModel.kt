@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * MVI state machine for exporting and importing travel records.
@@ -63,6 +64,13 @@ class TravelTransferViewModel(
 
     /** Synchronous single-flight guard for document work and apply. */
     private val operationRunning = AtomicBoolean(false)
+
+    /**
+     * Identifies the operation that currently owns [operationRunning]. Releasing a
+     * guard only succeeds for its own generation, so a late `finally` from an older
+     * operation can never clear the guard of its successor.
+     */
+    private val operationGeneration = AtomicLong(0)
 
     /**
      * Canonical catalog/country availability as of the last host update.
@@ -227,11 +235,35 @@ class TravelTransferViewModel(
         )
     }
 
+    /**
+     * Starts one document operation. The generation it returns releases only its own
+     * guard; null means another operation is already running.
+     */
+    private fun beginOperation(): Long? {
+        if (!operationRunning.compareAndSet(false, true)) return null
+        return operationGeneration.incrementAndGet()
+    }
+
+    /** Idempotent release that never clears a newer operation's guard. */
+    private fun endOperation(generation: Long) {
+        if (operationGeneration.get() == generation) operationRunning.set(false)
+    }
+
+    /**
+     * Publishes a terminal state after freeing the guard. An action sent immediately
+     * after observing the state therefore cannot be dropped by the operation that
+     * produced it.
+     */
+    private fun publishOutcome(generation: Long, state: TravelTransferState) {
+        endOperation(generation)
+        _state.value = state
+    }
+
     // Unexpected failures at the operation boundary become an uncertain outcome. The
     // exception is intentionally dropped: provider messages may contain document details.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private fun startExport(location: String) {
-        if (!operationRunning.compareAndSet(false, true)) return
+        val generation = beginOperation() ?: return
         markExporting()
         _state.value = TravelTransferState.Exporting
         viewModelScope.launch {
@@ -239,15 +271,18 @@ class TravelTransferViewModel(
                 when (val result = repository.export(TravelDocument(location))) {
                     is Result.Success -> {
                         clearMarker()
-                        _state.value = TravelTransferState.ExportSucceeded(result.data)
+                        publishOutcome(generation, TravelTransferState.ExportSucceeded(result.data))
                     }
                     is Result.Failure -> {
                         clearMarker()
-                        _state.value = TravelTransferState.Failed(
-                            TravelFailure.Error(result.error),
-                            restart = TransferRestart.EXPORT,
-                            // The picker may already have created the destination document.
-                            documentMayBeIncomplete = true,
+                        publishOutcome(
+                            generation,
+                            TravelTransferState.Failed(
+                                TravelFailure.Error(result.error),
+                                restart = TransferRestart.EXPORT,
+                                // The picker may already have created the destination document.
+                                documentMayBeIncomplete = true,
+                            ),
                         )
                     }
                 }
@@ -255,20 +290,23 @@ class TravelTransferViewModel(
                 throw cancellation
             } catch (unexpected: Exception) {
                 clearMarker()
-                _state.value = TravelTransferState.Failed(
-                    TravelFailure.Error(TransferError.UncertainCompletion),
-                    restart = TransferRestart.EXPORT,
-                    documentMayBeIncomplete = true,
+                publishOutcome(
+                    generation,
+                    TravelTransferState.Failed(
+                        TravelFailure.Error(TransferError.UncertainCompletion),
+                        restart = TransferRestart.EXPORT,
+                        documentMayBeIncomplete = true,
+                    ),
                 )
             } finally {
-                operationRunning.set(false)
+                endOperation(generation)
             }
         }
     }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private fun startImportRead(location: String) {
-        if (!operationRunning.compareAndSet(false, true)) return
+        val generation = beginOperation() ?: return
         // Reading, validation and preview are not durable phases; a process
         // death here loses the preview and requires reselection.
         clearMarker()
@@ -276,41 +314,47 @@ class TravelTransferViewModel(
         viewModelScope.launch {
             try {
                 when (val result = repository.preview(TravelDocument(location))) {
-                    is Result.Success -> publishPreview(result.data)
-                    is Result.Failure -> _state.value = importFailure(result.error)
+                    is Result.Success -> publishPreview(result.data, generation)
+                    is Result.Failure -> publishOutcome(generation, importFailure(result.error))
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (unexpected: Exception) {
-                _state.value = TravelTransferState.Failed(
-                    TravelFailure.Error(TransferError.UncertainCompletion),
-                    restart = TransferRestart.IMPORT,
+                publishOutcome(
+                    generation,
+                    TravelTransferState.Failed(
+                        TravelFailure.Error(TransferError.UncertainCompletion),
+                        restart = TransferRestart.IMPORT,
+                    ),
                 )
             } finally {
-                operationRunning.set(false)
+                endOperation(generation)
             }
         }
     }
 
     /** Both immutable plans are built once on the default dispatcher. */
-    private suspend fun publishPreview(preview: TravelImportPreview) {
+    private suspend fun publishPreview(preview: TravelImportPreview, generation: Long) {
         val plans = withContext(dispatcherProvider.default) {
             PreviewPlans(
                 merge = planner.plan(preview.records, preview.baseline, ImportMode.MERGE),
                 replace = planner.plan(preview.records, preview.baseline, ImportMode.REPLACE),
             )
         }
-        _state.value = if (!canonicalDataAvailable) {
-            // Canonical data was lost while planning: require recovery and reselection.
-            TravelTransferState.Failed(TravelFailure.Error(TransferError.CatalogUnavailable))
-        } else {
-            TravelTransferState.Preview(
-                preview = preview,
-                mode = ImportMode.MERGE,
-                mergePlan = plans.merge,
-                replacePlan = plans.replace,
-            )
-        }
+        publishOutcome(
+            generation,
+            if (!canonicalDataAvailable) {
+                // Canonical data was lost while planning: require recovery and reselection.
+                TravelTransferState.Failed(TravelFailure.Error(TransferError.CatalogUnavailable))
+            } else {
+                TravelTransferState.Preview(
+                    preview = preview,
+                    mode = ImportMode.MERGE,
+                    mergePlan = plans.merge,
+                    replacePlan = plans.replace,
+                )
+            },
+        )
     }
 
     private fun importFailure(error: TransferError): TravelTransferState.Failed = TravelTransferState.Failed(
@@ -370,7 +414,7 @@ class TravelTransferViewModel(
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private fun startApply(preview: TravelImportPreview, mode: ImportMode, plan: ImportPlan) {
-        if (!operationRunning.compareAndSet(false, true)) return
+        val generation = beginOperation() ?: return
         // The marker is written before any write can start. A restored
         // marker is never replayed; it only tells the user to review.
         markApplying()
@@ -381,17 +425,23 @@ class TravelTransferViewModel(
                     is Result.Success -> {
                         clearMarker()
                         // Counts come from the confirmed plan, not a recomputation.
-                        _state.value = TravelTransferState.ImportSucceeded(
-                            added = plan.additions.size,
-                            overwritten = plan.replacements.size,
-                            removed = plan.removals.size,
+                        publishOutcome(
+                            generation,
+                            TravelTransferState.ImportSucceeded(
+                                added = plan.additions.size,
+                                overwritten = plan.replacements.size,
+                                removed = plan.removals.size,
+                            ),
                         )
                     }
                     is Result.Failure -> {
                         clearMarker()
-                        _state.value = TravelTransferState.Failed(
-                            TravelFailure.Error(result.error),
-                            restart = TransferRestart.IMPORT,
+                        publishOutcome(
+                            generation,
+                            TravelTransferState.Failed(
+                                TravelFailure.Error(result.error),
+                                restart = TransferRestart.IMPORT,
+                            ),
                         )
                     }
                 }
@@ -400,13 +450,16 @@ class TravelTransferViewModel(
             } catch (unexpected: Exception) {
                 clearMarker()
                 // An uncertain apply may already have committed: never offer a replay.
-                _state.value = TravelTransferState.Failed(
-                    TravelFailure.Error(TransferError.UncertainCompletion),
+                publishOutcome(
+                    generation,
+                    TravelTransferState.Failed(
+                        TravelFailure.Error(TransferError.UncertainCompletion),
+                    ),
                 )
             } finally {
                 // Drops the retained validated records and executable confirmation.
                 pendingApply = null
-                operationRunning.set(false)
+                endOperation(generation)
             }
         }
     }

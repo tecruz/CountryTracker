@@ -2,7 +2,7 @@
 
 Status: DRAFT — Release rights review incomplete
 Project license: Owner decision pending
-Reviewed: 2026-12-13 (release runtime graph of commit `734e161`)
+Reviewed: 2026-12-16 (release runtime graph of commit `9ec1fea` on `fix/review-2026-12-16`)
 
 Related documents: [Privacy policy draft](privacy-policy.md) · [Play data safety inventory](play-data-safety.md)
 
@@ -36,7 +36,7 @@ For unresolved assets, obtain original source evidence or permission, or replace
 
 ## 3. Third-party dependency licenses
 
-The resolved release runtime classpath contains 116 artifacts. Each artifact was scanned for `META-INF/AL2.0`, `META-INF/LGPL2.1`, and packaged license/notice files.
+The resolved release runtime classpath contains 117 artifacts from 116 modules. Declared licences were read from each module's POM (from the Gradle cache, or fetched from Google Maven / Maven Central when Gradle had not cached it) and every artifact was scanned for `META-INF/AL2.0`, `META-INF/LGPL2.1`, and packaged license/notice files, including `classes.jar` inside AARs. 76 artifacts package at least one license or notice file, no artifact contains an `AL2.0` or `LGPL2.1` marker, and the only BSD-3-Clause artifact is `datastore-preferences-external-protobuf`. The complete per-artifact table is in section 3.1.
 
 | SDK / library family | Maven coordinates (resolved) | Upstream license expectation | Packaged notice evidence | Status / remaining action |
 |---|---|---|---|---|
@@ -47,7 +47,7 @@ The resolved release runtime classpath contains 116 artifacts. Each artifact was
 | Navigation Compose | `androidx.navigation:navigation-compose:2.10.2` | Apache-2.0 | Not verified | Capture upstream license |
 | Material Icons Extended | `androidx.compose.material:material-icons-extended:1.7.8` | Apache-2.0 | Version marker only | Verify icon upstream terms and notices |
 | Koin | `io.insert-koin:koin-android:4.2.2`, `koin-androidx-compose:4.2.2`, `koin-compose*`, `koin-core*` | Apache-2.0 (upstream) | Not verified | Capture upstream license and notice |
-| Kotlin stdlib / Coroutines / Serialization | `org.jetbrains.kotlin:kotlin-stdlib:2.4.21`, `kotlinx-coroutines-*:1.11.0`, `kotlinx-serialization-*:1.13.0` | Apache-2.0 | Not verified | Capture upstream license and notice |
+| Kotlin stdlib / Coroutines / Serialization | `org.jetbrains.kotlin:kotlin-stdlib:2.5.0`, `kotlinx-coroutines-*:1.11.0`, `kotlinx-serialization-*:1.13.0` | Apache-2.0 | Not verified | Capture upstream license and notice |
 | Okio | `com.squareup.okio:okio-jvm:3.17.0` | Apache-2.0 (upstream) | Not verified | Capture upstream license |
 | Guava ListenableFuture | `com.google.guava:listenablefuture:1.0` | Apache-2.0 (upstream) | Not verified | Capture upstream license |
 | Emoji2 / Window / ProfileInstaller / Startup | `androidx.emoji2:emoji2:1.7.0`, `androidx.window:window:1.5.0`, `androidx.profileinstaller:profileinstaller:1.4.0`, `androidx.startup:startup-runtime:1.1.1` | Apache-2.0 | Not verified for every artifact | Capture per-artifact evidence |
@@ -66,7 +66,131 @@ No attribution text is listed as confirmed unless upstream evidence is captured.
 excludes += "/META-INF/{AL2.0,LGPL2.1}"
 ```
 
-All 116 release runtime artifacts were scanned, including `classes.jar` inside AARs. No artifact in this build contains `META-INF/AL2.0` or `META-INF/LGPL2.1`, so this exclusion removes no license text from the current release runtime classpath. It remains a fragility: a future dependency could add those marker files and lose required notice text. No Gradle packaging change is made under #140; recheck after dependency updates.
+All 117 release runtime artifacts were scanned, including `classes.jar` inside AARs. No artifact contains `META-INF/AL2.0` or `META-INF/LGPL2.1`, so this exclusion removes no license text from the current release runtime classpath. The release AAB built for the #174 signing exercise confirms it at the packaged level: 497 entries, 9 packaged `LICENSE.txt` files under `base/root/META-INF` (8 Apache-2.0 AndroidX artifacts and the BSD-3-Clause `datastore-preferences-external-protobuf`), and no `AL2.0`/`LGPL2.1` entry. It remains a fragility: a future dependency could add those marker files and lose required notice text. No Gradle packaging change is made under #140; recheck after dependency updates.
+
+### 3.1 Per-artifact inventory
+
+Generated from the resolved `releaseRuntimeClasspath` of commit `9ec1fea`. "Declared licence" is POM metadata; "Packaged notice evidence" is what the artifact itself contains. A declared licence is not artifact-level verification.
+
+| Artifact | Version | Declared licence (POM) | Packaged notice evidence |
+|---|---|---|---|
+| `androidx.activity:activity` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/activity/activity/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.activity:activity-compose` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/activity/activity-compose/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.activity:activity-ktx` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/activity/activity-ktx/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.annotation:annotation-experimental` | 1.5.1 | The Apache Software License, Version 2.0 | `META-INF/androidx/annotation/annotation-experimental/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.annotation:annotation-jvm` | 1.10.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/annotation/annotation/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.appcompat:appcompat` | 1.7.1 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.appcompat:appcompat-resources` | 1.7.1 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.arch.core:core-common` | 2.2.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.arch.core:core-runtime` | 2.2.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.autofill:autofill` | 1.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.collection:collection-jvm` | 1.6.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/collection/collection/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.collection:collection-ktx` | 1.6.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/collection/collection-ktx/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.animation:animation-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/animation/animation/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.animation:animation-core-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/animation/animation-core/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.foundation:foundation-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/foundation/foundation/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.foundation:foundation-layout-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/foundation/foundation-layout/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.material3.adaptive:adaptive-android` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/material3/adaptive/adaptive/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.material3.adaptive:adaptive-layout-android` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/material3/adaptive/adaptive-layout/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.material3.adaptive:adaptive-navigation-android` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/material3/adaptive/adaptive-navigation/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.material3:material3-android` | 1.5.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/material3/material3/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.material3:material3-ripple-android` | 1.5.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/material3/material3-ripple/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.material3:material3-window-size-class-android` | 1.5.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/material3/material3-window-size-class/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.material:material-icons-core-android` | 1.7.8 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.compose.material:material-icons-extended-android` | 1.7.8 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.compose.material:material-ripple-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/material/material-ripple/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.runtime:runtime-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/runtime/runtime/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.runtime:runtime-annotation-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/runtime/runtime-annotation/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.runtime:runtime-retain-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/runtime/runtime-retain/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.runtime:runtime-saveable-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/runtime/runtime-saveable/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.ui:ui-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/ui/ui/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.ui:ui-geometry-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/ui/ui-geometry/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.ui:ui-graphics-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/ui/ui-graphics/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.ui:ui-text-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/ui/ui-text/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.ui:ui-tooling-preview-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/ui/ui-tooling-preview/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.ui:ui-unit-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/ui/ui-unit/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.compose.ui:ui-util-android` | 1.13.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/compose/ui/ui-util/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.concurrent:concurrent-futures` | 1.1.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.core:core` | 1.19.1 | The Apache Software License, Version 2.0 | `META-INF/androidx/core/core/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.core:core` | 1.19.1 | The Apache Software License, Version 2.0 | `META-INF/androidx/core/core/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.core:core-ktx` | 1.19.1 | The Apache Software License, Version 2.0 | `META-INF/androidx/core/core-ktx/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.core:core-splashscreen` | 1.2.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/core/core-splashscreen/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.core:core-viewtree` | 1.0.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/core/core-viewtree/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.cursoradapter:cursoradapter` | 1.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.customview:customview` | 1.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.customview:customview-poolingcontainer` | 1.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.datastore:datastore-android` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/datastore/datastore/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.datastore:datastore-core-android` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/datastore/datastore-core/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.datastore:datastore-core-okio-jvm` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/datastore/datastore-core-okio/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.datastore:datastore-preferences-android` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/datastore/datastore-preferences/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.datastore:datastore-preferences-core-android` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/datastore/datastore-preferences-core/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.datastore:datastore-preferences-external-protobuf` | 1.3.0 | BSD-3-Clause | `META-INF/androidx/datastore/datastore-preferences-external-protobuf/LICENSE.txt` (BSD-3-Clause text) |
+| `androidx.datastore:datastore-preferences-proto` | 1.3.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/datastore/datastore-preferences-proto/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.drawerlayout:drawerlayout` | 1.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.emoji2:emoji2` | 1.7.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/emoji2/emoji2/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.emoji2:emoji2-views-helper` | 1.7.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/emoji2/emoji2-views-helper/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.fragment:fragment` | 1.8.9 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.fragment:fragment-ktx` | 1.8.9 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.graphics:graphics-path` | 1.1.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/graphics/graphics-path/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.graphics:graphics-shapes-android` | 1.0.1 | The Apache Software License, Version 2.0 | `META-INF/androidx/graphics/graphics-shapes/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.interpolator:interpolator` | 1.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.lifecycle:lifecycle-common-java8` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-common-java8/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-common-jvm` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-livedata` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-livedata/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-livedata-core` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-livedata-core/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-livedata-core-ktx` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-livedata-core-ktx/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-process` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-process/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-runtime-android` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-runtime/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-runtime-compose-android` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-runtime-compose/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-runtime-ktx-android` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-runtime-ktx/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-viewmodel` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-viewmodel/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-viewmodel-android` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-viewmodel/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-viewmodel-compose-android` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-viewmodel-compose/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-viewmodel-ktx` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-viewmodel-ktx/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.lifecycle:lifecycle-viewmodel-savedstate-android` | 2.11.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/lifecycle/lifecycle-viewmodel-savedstate/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.loader:loader` | 1.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.navigation:navigation-common-android` | 2.10.2 | The Apache Software License, Version 2.0 | `META-INF/androidx/navigation/navigation-common/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.navigation:navigation-compose-android` | 2.10.2 | The Apache Software License, Version 2.0 | `META-INF/androidx/navigation/navigation-compose/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.navigation:navigation-runtime-android` | 2.10.2 | The Apache Software License, Version 2.0 | `META-INF/androidx/navigation/navigation-runtime/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.navigationevent:navigationevent-android` | 1.1.2 | The Apache Software License, Version 2.0 | `META-INF/androidx/navigationevent/navigationevent/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.navigationevent:navigationevent-compose-android` | 1.1.2 | The Apache Software License, Version 2.0 | `META-INF/androidx/navigationevent/navigationevent-compose/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.profileinstaller:profileinstaller` | 1.4.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/profileinstaller/profileinstaller/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.resourceinspection:resourceinspection-annotation` | 1.0.1 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.room:room-common-jvm` | 2.8.5 | The Apache Software License, Version 2.0 | `META-INF/androidx/room/room-common/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.room:room-ktx` | 2.8.5 | The Apache Software License, Version 2.0 | `META-INF/androidx/room/room-ktx/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.room:room-runtime-android` | 2.8.5 | The Apache Software License, Version 2.0 | `META-INF/androidx/room/room-runtime/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.savedstate:savedstate-android` | 1.5.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/savedstate/savedstate/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.savedstate:savedstate-compose-android` | 1.5.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/savedstate/savedstate-compose/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.savedstate:savedstate-ktx` | 1.5.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/savedstate/savedstate-ktx/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.sqlite:sqlite-android` | 2.6.2 | The Apache Software License, Version 2.0 | `META-INF/androidx/sqlite/sqlite/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.sqlite:sqlite-framework-android` | 2.6.2 | The Apache Software License, Version 2.0 | `META-INF/androidx/sqlite/sqlite-framework/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.startup:startup-runtime` | 1.1.1 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.tracing:tracing-android` | 2.0.1 | The Apache Software License, Version 2.0 | `META-INF/androidx/tracing/tracing/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.vectordrawable:vectordrawable` | 1.1.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.vectordrawable:vectordrawable-animated` | 1.1.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.versionedparcelable:versionedparcelable` | 1.1.1 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.viewpager:viewpager` | 1.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `androidx.window:window` | 1.5.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/window/window/LICENSE.txt` (Apache-2.0 text) |
+| `androidx.window:window-core-android` | 1.5.0 | The Apache Software License, Version 2.0 | `META-INF/androidx/window/window-core/LICENSE.txt` (Apache-2.0 text) |
+| `co.touchlab:stately-concurrency-jvm` | 2.1.0 | The Apache Software License, Version 2.0 | none packaged |
+| `co.touchlab:stately-concurrent-collections-jvm` | 2.1.0 | The Apache Software License, Version 2.0 | none packaged |
+| `co.touchlab:stately-strict-jvm` | 2.1.0 | The Apache Software License, Version 2.0 | none packaged |
+| `com.google.guava:listenablefuture` | 1.0 | not declared in POM | none packaged |
+| `com.squareup.okio:okio-jvm` | 3.17.0 | The Apache Software License, Version 2.0 | none packaged |
+| `io.insert-koin:koin-android` | 4.2.2 | The Apache Software License, Version 2.0 | none packaged |
+| `io.insert-koin:koin-androidx-compose` | 4.2.2 | The Apache Software License, Version 2.0 | none packaged |
+| `io.insert-koin:koin-compose-android` | 4.2.2 | The Apache Software License, Version 2.0 | none packaged |
+| `io.insert-koin:koin-compose-viewmodel-android` | 4.2.2 | The Apache Software License, Version 2.0 | none packaged |
+| `io.insert-koin:koin-core-jvm` | 4.2.2 | The Apache Software License, Version 2.0 | none packaged |
+| `io.insert-koin:koin-core-viewmodel-android` | 4.2.2 | The Apache Software License, Version 2.0 | none packaged |
+| `org.jetbrains.kotlin:kotlin-stdlib` | 2.5.0 | Apache-2.0 | none packaged |
+| `org.jetbrains.kotlinx:atomicfu-jvm` | 0.28.0 | Apache-2.0 | none packaged |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.11.0 | Apache-2.0 | none packaged |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm` | 1.11.0 | Apache-2.0 | none packaged |
+| `org.jetbrains.kotlinx:kotlinx-serialization-core-jvm` | 1.13.0 | Apache-2.0 | none packaged |
+| `org.jetbrains.kotlinx:kotlinx-serialization-json-jvm` | 1.13.0 | Apache-2.0 | none packaged |
+| `org.jetbrains:annotations` | 23.0.0 | The Apache Software License, Version 2.0 | none packaged |
+| `org.jspecify:jspecify` | 1.0.0 | The Apache License, Version 2.0 | none packaged |
 
 ### Build-only and test-only components
 
@@ -88,4 +212,4 @@ KSP, Kover, JaCoCo, Detekt, Spotless, ktlint, JUnit, MockK, Turbine, Robolectric
 2. Country metadata source and redistribution rights are unverified.
 3. Launcher artwork rights are unverified.
 4. The project has no chosen license or clear distribution grant.
-5. Required third-party notices have not been fully verified against the release artifact.
+5. Third-party notices are packaged and the exclusion removes nothing, but `com.google.guava:listenablefuture:1.0` declares no licence in its POM and owner approval of the final attribution is outstanding.

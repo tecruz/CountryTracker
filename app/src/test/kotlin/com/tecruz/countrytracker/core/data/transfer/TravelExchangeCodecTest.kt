@@ -1,5 +1,6 @@
 package com.tecruz.countrytracker.core.data.transfer
 
+import com.tecruz.countrytracker.core.domain.model.VisitDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -203,6 +204,22 @@ class TravelExchangeCodecTest {
         assertError(TravelExchangeError.INVALID_RECORD, journal(record(date = "-1")))
         assertError(TravelExchangeError.INVALID_RECORD, journal(exportedAt = "0"))
         assertError(TravelExchangeError.INVALID_RECORD, journal(exportedAt = "-1"))
+    }
+
+    @Test
+    fun `positive dates are preserved exactly across the picker window`() {
+        // v1 compatibility: the codec accepts any positive instant, including
+        // non-midnight times and dates after the picker's 2100 window.
+        val dates = listOf(
+            1L,
+            1_704_067_200_123L,
+            VisitDate.PICKER_MAX,
+            VisitDate.PICKER_MAX + 1,
+        )
+        for (date in dates) {
+            val decoded = codec.decode(journal(record(date = date.toString())).toByteArray())
+            assertEquals(date, decoded.records.single().visitedDate)
+        }
     }
 
     @Test

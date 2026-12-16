@@ -103,7 +103,6 @@ class CountryDetailScreenComposableTest {
                     CountryDetailScreen(
                         state = CountryDetailState(country = country, isLoading = false),
                         onAction = { actions += it },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -118,7 +117,6 @@ class CountryDetailScreenComposableTest {
                     CountryDetailScreen(
                         state = screenState,
                         onAction = { actions += it },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -194,7 +192,6 @@ class CountryDetailScreenComposableTest {
                     CountryDetailScreen(
                         state = CountryDetailState(country = country, isLoading = false),
                         onAction = { actions += it },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -410,7 +407,6 @@ class CountryDetailScreenComposableTest {
                     CountryDetailScreen(
                         state = screenState,
                         onAction = { actions += it },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -452,7 +448,6 @@ class CountryDetailScreenComposableTest {
                     CountryDetailScreen(
                         state = screenState,
                         onAction = { actions += it },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -628,6 +623,16 @@ class CountryDetailScreenComposableTest {
     }
 
     @Test
+    fun `toolbar back requests navigation through the view model`() {
+        setScreen(visitedCountry)
+
+        composeTestRule.onNodeWithContentDescription(string(R.string.content_desc_back)).performClick()
+
+        // The ViewModel drains accepted writes before it emits NavigateBack.
+        assertEquals(1, actions.count { it is CountryDetailAction.OnBackRequested })
+    }
+
+    @Test
     fun `missing country displays back without retry`() {
         showScreenState(
             CountryDetailState(
@@ -682,7 +687,6 @@ class CountryDetailScreenComposableTest {
                                 readStatus = CountryDetailReadStatus.Unavailable,
                             ),
                             onAction = { actions += it },
-                            onNavigateBack = {},
                         )
                     }
                 }
@@ -747,7 +751,6 @@ class CountryDetailScreenComposableTest {
                         CountryDetailScreen(
                             state = CountryDetailState(country = visitedCountry, isLoading = false),
                             onAction = { actions += it },
-                            onNavigateBack = {},
                         )
                     }
                 }

@@ -676,7 +676,14 @@ class Sandbox:
                 path.chmod(mode)
             except OSError:
                 pass
-        self._tmp.cleanup()
+        try:
+            self._tmp.cleanup()
+        except PermissionError:
+            # Windows can keep handles briefly after child processes exit. The
+            # sandbox is disposable, so teardown never fails a scenario there.
+            if os.name != "nt":
+                raise
+            shutil.rmtree(self._tmp.name, ignore_errors=True)
 
 
 @contextmanager
@@ -773,6 +780,13 @@ SCENARIOS: list[tuple[str, callable]] = []
 
 def scenario(function):
     SCENARIOS.append((function.__name__.replace("_", " "), function))
+    return function
+
+
+def fifo_scenario(function):
+    """Like [scenario], but only where POSIX FIFOs exist (not on Windows)."""
+    if hasattr(os, "mkfifo"):
+        SCENARIOS.append((function.__name__.replace("_", " "), function))
     return function
 
 
@@ -1603,7 +1617,7 @@ def installer_exception_with_aggregate_testsuites_counts_vetoes_retry() -> None:
         require_vetoed(box, "ambiguous result evidence")
 
 
-@scenario
+@fifo_scenario
 def installer_exception_with_nonregular_xml_file_is_bounded_and_vetoed() -> None:
     started = time.monotonic()
     with sandbox(plan=("installer-failure", "success"), retry_min=1, timeout="60s") as box:
@@ -1987,7 +2001,7 @@ exec {real_python} "$@"
             require("Recovered on attempt 2" not in output, output)
 
 
-@scenario
+@fifo_scenario
 def successful_gradle_with_nonregular_xml_fails_verification_quickly() -> None:
     with sandbox(plan=("success",), timeout="30s") as box:
         results = box.connected_results()

@@ -111,6 +111,13 @@ class CountryDetailViewModel(
 
     private var consumerJob: Job? = null
 
+    /**
+     * Set when Back arrives while accepted writes are still queued. Navigation is
+     * emitted only after the queue drains, so leaving cannot discard a write the
+     * user already confirmed. A failed write clears it and keeps the error visible.
+     */
+    private var backRequested = false
+
     /** The single FIFO consumer; visible internally so tests can exercise its completion. */
     internal val writeConsumerJob: Job
         get() = checkNotNull(consumerJob)
@@ -156,6 +163,7 @@ class CountryDetailViewModel(
                         )
                     }
                     releaseLeaseIfDrained()
+                    navigateIfDrained()
                 }
             }
         }
@@ -166,6 +174,7 @@ class CountryDetailViewModel(
             // exactly once, also when cancellation happens before the body starts.
             consumerActive.set(false)
             writes.cancel()
+            backRequested = false
             editingLease?.release()
             editingLease = null
             _internalState.update { internal ->
@@ -199,17 +208,7 @@ class CountryDetailViewModel(
             is CountryDetailAction.OnMarkAsUnvisited -> {
                 if (state.value.country?.visited == true) enqueue(WriteRequest.RemoveVisit(countryCode))
             }
-            is CountryDetailAction.OnUpdateNotes -> {
-                // A read can become unavailable after the dialog was composed, so a
-                // click can arrive while the country is unknown. The submission is
-                // still answered with a terminal outcome; otherwise the editor would
-                // keep its in-flight guard forever after the read recovers.
-                if (state.value.country?.visited == true) {
-                    enqueueNotes(action.notes, action.submissionId)
-                } else {
-                    rejectNotes(action.submissionId)
-                }
-            }
+            is CountryDetailAction.OnUpdateNotes -> onUpdateNotes(action)
             is CountryDetailAction.OnUpdateRating -> {
                 if (state.value.country?.visited == true) enqueue(WriteRequest.UpdateRating(countryCode, action.rating))
             }
@@ -217,6 +216,35 @@ class CountryDetailViewModel(
             is CountryDetailAction.OnClearNotesSaveState ->
                 _internalState.update { it.copy(notesSaveState = NotesSaveState.Idle) }
             is CountryDetailAction.OnRetry -> retryGeneration.update { it + 1 }
+            is CountryDetailAction.OnBackRequested -> requestBack()
+        }
+    }
+
+    private fun requestBack() {
+        if (_internalState.value.pendingWrites == 0) {
+            _events.trySend(CountryDetailEvent.NavigateBack)
+            return
+        }
+        backRequested = true
+    }
+
+    private fun navigateIfDrained() {
+        if (!backRequested || _internalState.value.pendingWrites > 0) return
+        backRequested = false
+        _events.trySend(CountryDetailEvent.NavigateBack)
+    }
+
+    /**
+     * A read can become unavailable after the dialog was composed, so a click can
+     * arrive while the country is unknown. The submission is still answered with a
+     * terminal outcome; otherwise the editor would keep its in-flight guard forever
+     * after the read recovers.
+     */
+    private fun onUpdateNotes(action: CountryDetailAction.OnUpdateNotes) {
+        if (state.value.country?.visited == true) {
+            enqueueNotes(action.notes, action.submissionId)
+        } else {
+            rejectNotes(action.submissionId)
         }
     }
 
@@ -331,6 +359,9 @@ class CountryDetailViewModel(
     }
 
     private fun handleWriteFailure(request: WriteRequest, failure: Exception) {
+        // The queue continues, but Back must no longer silently leave: the failure is
+        // only visible while this destination survives.
+        backRequested = false
         // Never interpolate the request: its values include notes, ratings and visit dates.
         android.util.Log.e(
             "CountryDetailVM",

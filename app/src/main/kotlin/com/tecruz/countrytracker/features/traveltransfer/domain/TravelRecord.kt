@@ -1,6 +1,7 @@
 package com.tecruz.countrytracker.features.traveltransfer.domain
 
 import com.tecruz.countrytracker.core.domain.model.Country
+import com.tecruz.countrytracker.core.domain.model.VisitDate
 import com.tecruz.countrytracker.core.util.hasValidUnicode
 
 /**
@@ -30,6 +31,6 @@ data class TravelRecord(val code: String, val visitedDate: Long, val notes: Stri
 
         fun isValidRating(rating: Int): Boolean = rating in Country.MIN_RATING..Country.MAX_RATING
 
-        fun isValidVisitedDate(date: Long): Boolean = date > 0
+        fun isValidVisitedDate(date: Long): Boolean = VisitDate.isSupported(date)
     }
 }

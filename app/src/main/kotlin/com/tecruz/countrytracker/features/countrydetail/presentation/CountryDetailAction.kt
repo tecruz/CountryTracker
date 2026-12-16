@@ -9,4 +9,7 @@ sealed interface CountryDetailAction {
     data object OnClearError : CountryDetailAction
     data object OnClearNotesSaveState : CountryDetailAction
     data object OnRetry : CountryDetailAction
+
+    /** Back was requested; accepted writes are drained before the destination is left. */
+    data object OnBackRequested : CountryDetailAction
 }

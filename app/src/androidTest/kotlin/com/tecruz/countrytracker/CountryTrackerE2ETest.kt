@@ -284,11 +284,26 @@ class CountryTrackerE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Step 8: Add rating (5 stars)
+        // Step 8: Add a note and wait for the acknowledged save
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
+            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNode(hasSetTextAction()).performTextClearance()
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("E2E note")
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
+            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
+        }
+
+        // Step 8b: Add rating (5 stars)
         composeTestRule.onNodeWithContentDescription("Rate 5 stars", useUnmergedTree = true)
+            .performScrollTo()
             .performClick()
 
-        // Step 9: Navigate back
+        // Step 9: Navigate back. Accepted writes are drained before the destination closes.
         composeTestRule.onNodeWithContentDescription("Navigate back").performClick()
 
         // Wait to return to list
@@ -300,13 +315,17 @@ class CountryTrackerE2ETest {
         // Step 10: Open Canada again to verify changes persisted
         composeTestRule.onNodeWithTag("country_item_CA").performClick()
 
-        // Step 11: Verify it's still marked as visited
+        // Step 11: Verify the visit, rating and note survived navigation
         composeTestRule.waitUntil(timeoutMillis = 10000) {
             composeTestRule.onAllNodesWithText("Mark as not visited", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         composeTestRule.onNodeWithText("Mark as not visited", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Rate 5 stars", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsSelected()
+        composeTestRule.onNodeWithText("E2E note", substring = true).performScrollTo().assertIsDisplayed()
 
         // Step 12: Navigate back to list
         composeTestRule.onNodeWithContentDescription("Navigate back").performClick()

@@ -76,7 +76,7 @@ def readme_tech_stack(versions: dict[str, str]) -> str:
         (
             ("Language", "Kotlin", versions["kotlin"]),
             ("UI Framework", "Jetpack Compose (BOM)", versions["composeBom"]),
-            ("Design System", "Material 3 Expressive", versions["material3Expressive"]),
+            ("Design System", "Material 3 Expressive", f"{versions['material3Expressive']} (declared pin)"),
             ("Adaptive UI", "Material 3 Adaptive", versions["material3Adaptive"]),
             ("Architecture", "Clean Architecture + MVVM", "-"),
             ("DI", "Koin", versions["koin"]),
@@ -98,7 +98,7 @@ def architecture_technology_versions(versions: dict[str, str]) -> str:
         (
             ("Kotlin", versions["kotlin"]),
             ("Jetpack Compose BOM", versions["composeBom"]),
-            ("Material 3 Expressive", versions["material3Expressive"]),
+            ("Material 3 Expressive", f"{versions['material3Expressive']} (declared pin)"),
             ("Material 3 Adaptive", versions["material3Adaptive"]),
             ("Room", versions["room"]),
             ("Koin", versions["koin"]),
@@ -144,7 +144,7 @@ def architecture_key_technologies(versions: dict[str, str]) -> str:
         (
             ("Kotlin", versions["kotlin"], "Primary language"),
             ("Jetpack Compose (BOM)", versions["composeBom"], "Declarative UI framework"),
-            ("Material 3 Expressive", versions["material3Expressive"], "Design system"),
+            ("Material 3 Expressive", f"{versions['material3Expressive']} (declared pin)", "Design system"),
             ("Material 3 Adaptive", versions["material3Adaptive"], "Responsive layouts for all screen sizes"),
             ("Room", versions["room"], "Local SQLite database"),
             ("Koin", versions["koin"], "Dependency injection"),
