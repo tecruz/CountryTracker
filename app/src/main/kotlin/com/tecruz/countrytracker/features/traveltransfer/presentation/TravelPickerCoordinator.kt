@@ -132,7 +132,7 @@ class TravelPickerCoordinator(
      * stored in saved state, and is unregistered once that result arrives.
      */
     fun abandon(identity: String) {
-        if (identity in retiring) return
+        if (identity !in registrations || identity in retiring) return
         discarded += identity
     }
 

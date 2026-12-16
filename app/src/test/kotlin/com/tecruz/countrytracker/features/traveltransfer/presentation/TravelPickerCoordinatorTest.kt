@@ -240,6 +240,35 @@ class TravelPickerCoordinatorTest {
     }
 
     @Test
+    fun `abandon after retirement does not accumulate completed identities`() {
+        repeat(3) { index ->
+            val identity = "completed-$index"
+            coordinator.launch(PickerKind.EXPORT, identity, "name.json")
+            registry.deliver(registry.lastRequestCode, Uri.parse("content://provider/$identity.json"))
+            // The posted retirement ran before the awaiting effect was disposed.
+            runPosted()
+            assertFalse(coordinator.isRegistered(identity))
+
+            coordinator.abandon(identity)
+
+            // A reused identity must deliver a fresh result instead of a stale discard.
+            coordinator.launch(PickerKind.EXPORT, identity, "name.json")
+            val reused = Uri.parse("content://provider/reused-$index.json")
+            registry.deliver(registry.lastRequestCode, reused)
+            assertEquals(
+                Triple(PickerKind.EXPORT, identity, TravelPickerResult.Selected(reused.toString())),
+                // Each iteration records the completed result followed by the reused one.
+                results[index * 2 + 1],
+            )
+            runPosted()
+        }
+
+        assertEquals(6, results.size)
+        assertTrue(abandonedResults.isEmpty())
+        assertNoPendingDocuments()
+    }
+
+    @Test
     fun `a restored abandoned result is discarded during re-registration`() {
         coordinator.launch(PickerKind.IMPORT, "A", "")
         val codeA = registry.lastRequestCode
