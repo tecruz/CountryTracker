@@ -272,6 +272,22 @@ case "$action" in
     echo "There were failing tests."
     exit 1
     ;;
+  failure-with-failed-xml)
+    mkdir -p app/build/outputs/androidTest-results/connected
+    cat > app/build/outputs/androidTest-results/connected/TEST-example.SampleTest.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="example.SampleTest" tests="2" failures="1" errors="0">
+  <testcase classname="example.SampleTest" name="passes" time="0.01"/>
+  <testcase classname="example.SearchTest" name="timesOut" time="10.0">
+    <failure>java.util.concurrent.TimeoutException: search timed out</failure>
+  </testcase>
+</testsuite>
+XML
+    echo "12-15 00:00:05.000  100  200 I TestRunner: started: preview(example.PreviewTest)"
+    echo "12-15 00:00:06.000  100  200 I TestRunner: failed: timesOut(example.SearchTest)"
+    echo "There were failing tests."
+    exit 1
+    ;;
   build-failure)
     echo "Could not resolve com.example:missing:1.0" >&2
     exit 1
@@ -2131,9 +2147,40 @@ def empty_testrunner_marker_keeps_the_original_status() -> None:
         require_vetoed(box, "TestRunner execution marker observed")
 
 
+@scenario
+def foreign_anr_with_failed_junit_test_is_not_a_runtime_crash() -> None:
+    with sandbox(
+        plan=("failure-with-failed-xml",),
+        logcat_plan=(
+            "12-15 00:00:02.000  500  600 E ActivityManager: ANR in com.google.android.gms (pid 1234)",
+        ),
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        text = box.failure_text()
+        require_field(text, "classification", "test failure")
+        require_field(text, "foreign_anr_observed", "true")
+        require_field(text, "failed_xml_tests", "example.SearchTest#timesOut")
+        require_field(text, "last_started_test", "preview(example.PreviewTest)")
+
+
+@scenario
+def app_anr_with_failed_junit_test_remains_a_runtime_crash() -> None:
+    with sandbox(
+        plan=("failure-with-failed-xml",),
+        logcat_plan=(
+            "12-15 00:00:02.000  500  600 E ActivityManager: ANR in com.tecruz.countrytracker (pid 42)",
+        ),
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        text = box.failure_text()
+        require_field(text, "classification", "runtime crash")
+        require_field(text, "foreign_anr_observed", "false")
+        require_field(text, "failed_xml_tests", "example.SearchTest#timesOut")
+
+
 # --- runner ---------------------------------------------------------------
-
-
 def run_scenarios() -> int:
     failures: list[str] = []
     for description, function in SCENARIOS:
