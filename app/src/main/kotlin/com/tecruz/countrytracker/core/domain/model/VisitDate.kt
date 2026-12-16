@@ -32,6 +32,14 @@ object VisitDate {
 
     fun isOutsidePicker(date: Long): Boolean = !isPickerSelectable(date)
 
+    /** Both instants fall on the same UTC calendar day, regardless of their time of day. */
+    fun isSameUtcDay(first: Long, second: Long): Boolean = utcDayOf(first) == utcDayOf(second)
+
+    private fun utcDayOf(instant: Long): Long {
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = instant }
+        return utcMidnight(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH))
+    }
+
     /**
      * Picker seed: the stored date when the picker can represent it, the last
      * representable day when it is later, and the local calendar day otherwise.

@@ -362,7 +362,6 @@ class AdaptiveLayoutE2ETest {
                     CountryDetailScreen(
                         state = CountryDetailState(country = detailCountry, isLoading = false),
                         onAction = { actions += it },
-                        onNavigateBack = {},
                     )
                 }
             }

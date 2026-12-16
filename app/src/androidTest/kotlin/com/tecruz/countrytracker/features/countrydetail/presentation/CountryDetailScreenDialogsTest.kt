@@ -106,7 +106,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -147,7 +146,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -180,7 +178,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -211,7 +208,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -250,7 +246,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -289,7 +284,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -317,7 +311,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -360,7 +353,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -396,7 +388,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -435,7 +426,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -483,7 +473,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -594,7 +583,6 @@ class CountryDetailScreenDialogsTest {
                         CountryDetailScreen(
                             state = stateFlow.collectAsState().value,
                             onAction = { viewModel.onAction(it) },
-                            onNavigateBack = {},
                         )
                     }
                 }
@@ -616,7 +604,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -659,7 +646,6 @@ class CountryDetailScreenDialogsTest {
                     CountryDetailScreen(
                         state = stateFlow.collectAsState().value,
                         onAction = { viewModel.onAction(it) },
-                        onNavigateBack = {},
                     )
                 }
             }

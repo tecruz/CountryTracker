@@ -776,6 +776,13 @@ def scenario(function):
     return function
 
 
+def fifo_scenario(function):
+    """Like [scenario], but only where POSIX FIFOs exist (not on Windows)."""
+    if hasattr(os, "mkfifo"):
+        SCENARIOS.append((function.__name__.replace("_", " "), function))
+    return function
+
+
 @scenario
 def successful_api24_fixture() -> None:
     with sandbox(api="24", task="connectedDebugAndroidTest") as box:
@@ -1603,7 +1610,7 @@ def installer_exception_with_aggregate_testsuites_counts_vetoes_retry() -> None:
         require_vetoed(box, "ambiguous result evidence")
 
 
-@scenario
+@fifo_scenario
 def installer_exception_with_nonregular_xml_file_is_bounded_and_vetoed() -> None:
     started = time.monotonic()
     with sandbox(plan=("installer-failure", "success"), retry_min=1, timeout="60s") as box:
@@ -1987,7 +1994,7 @@ exec {real_python} "$@"
             require("Recovered on attempt 2" not in output, output)
 
 
-@scenario
+@fifo_scenario
 def successful_gradle_with_nonregular_xml_fails_verification_quickly() -> None:
     with sandbox(plan=("success",), timeout="30s") as box:
         results = box.connected_results()

@@ -46,6 +46,14 @@ class VisitDateTest {
     }
 
     @Test
+    fun `same UTC day ignores the time of day but not the date`() {
+        val midnight = VisitDate.utcMidnight(2026, Calendar.MARCH, 2)
+
+        assertTrue(VisitDate.isSameUtcDay(midnight, midnight + 13 * hour))
+        assertFalse(VisitDate.isSameUtcDay(midnight, midnight + 24 * hour))
+    }
+
+    @Test
     fun `today follows the local calendar on both sides of UTC`() {
         val lateUtc = VisitDate.utcMidnight(2026, Calendar.JANUARY, 1) + 23 * hour + 30 * 60 * 1000
 

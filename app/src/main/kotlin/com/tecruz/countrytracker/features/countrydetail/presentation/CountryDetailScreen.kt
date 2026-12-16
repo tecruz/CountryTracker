@@ -92,7 +92,6 @@ fun CountryDetailRoot(onNavigateBack: () -> Unit, modifier: Modifier = Modifier)
     CountryDetailScreen(
         state = state,
         onAction = viewModel::onAction,
-        onNavigateBack = onNavigateBack,
         modifier = modifier,
     )
 }
@@ -102,7 +101,6 @@ fun CountryDetailRoot(onNavigateBack: () -> Unit, modifier: Modifier = Modifier)
 fun CountryDetailScreen(
     state: CountryDetailState,
     onAction: (CountryDetailAction) -> Unit,
-    onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Use rememberSaveable to survive process death
@@ -242,11 +240,20 @@ fun CountryDetailScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        datePickerState.selectedDateMillis?.let { date ->
+                        // Confirming without changing the day keeps the stored instant
+                        // exactly, including an imported non-midnight time.
+                        val selected = datePickerState.selectedDateMillis
+                        val stored = country.visitedDate
+                        val date = if (selected != null && stored != null && VisitDate.isSameUtcDay(selected, stored)) {
+                            stored
+                        } else {
+                            selected
+                        }
+                        date?.let {
                             if (datePickerEditsVisit) {
-                                onAction(CountryDetailAction.OnUpdateVisitDate(date))
+                                onAction(CountryDetailAction.OnUpdateVisitDate(it))
                             } else {
-                                onAction(CountryDetailAction.OnMarkAsVisited(date))
+                                onAction(CountryDetailAction.OnMarkAsVisited(it))
                             }
                         }
                         showDatePicker = false
@@ -379,7 +386,7 @@ fun CountryDetailScreen(
             }
             Spacer(modifier = Modifier.height(12.dp))
             Button(
-                onClick = onNavigateBack,
+                onClick = { onAction(CountryDetailAction.OnBackRequested) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -685,7 +692,6 @@ private fun CountryDetailScreenVisitedPreview() {
                 isLoading = false,
             ),
             onAction = {},
-            onNavigateBack = {},
         )
     }
 }
@@ -701,7 +707,6 @@ private fun CountryDetailScreenUnvisitedPreview() {
                 isLoading = false,
             ),
             onAction = {},
-            onNavigateBack = {},
         )
     }
 }
@@ -717,7 +722,6 @@ private fun CountryDetailScreenShortLandscapePreview() {
                 isLoading = false,
             ),
             onAction = {},
-            onNavigateBack = {},
         )
     }
 }

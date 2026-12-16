@@ -84,7 +84,6 @@ class CountryDetailNotesSubmissionTest {
                     CountryDetailScreen(
                         state = screenState,
                         onAction = { actions += it },
-                        onNavigateBack = {},
                     )
                 }
             }
@@ -109,7 +108,6 @@ class CountryDetailNotesSubmissionTest {
                     CountryDetailScreen(
                         state = screenState,
                         onAction = { actions += it },
-                        onNavigateBack = {},
                     )
                 }
             }

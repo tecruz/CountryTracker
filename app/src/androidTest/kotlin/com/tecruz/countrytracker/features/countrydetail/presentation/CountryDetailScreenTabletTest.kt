@@ -133,7 +133,6 @@ class CountryDetailScreenTabletTest {
                         CountryDetailScreen(
                             state = CountryDetailState(country = testCountry, isLoading = false),
                             onAction = {},
-                            onNavigateBack = {},
                         )
                     }
                 }
