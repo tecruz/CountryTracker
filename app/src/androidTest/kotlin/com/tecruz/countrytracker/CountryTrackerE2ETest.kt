@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tecruz.countrytracker.core.data.datasource.WorldMapPathData
+import com.tecruz.countrytracker.test.searchListAndAwaitCountryItem
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -92,15 +93,8 @@ class CountryTrackerE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Step 4: Search for Brazil
-        composeTestRule.onNode(hasSetTextAction())
-            .performTextInput("Brazil")
-
-        // Wait for search results to appear
-        composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_BR")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        // Step 4: Search for Brazil and wait for the filtered row
+        composeTestRule.searchListAndAwaitCountryItem(query = "Brazil", countryCode = "BR")
 
         // Step 5: Click on Brazil to open detail screen
         composeTestRule.onNodeWithTag("country_item_BR").performClick()
@@ -224,15 +218,8 @@ class CountryTrackerE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Step 2: Search for Japan
-        composeTestRule.onNode(hasSetTextAction())
-            .performTextInput("Japan")
-
-        // Step 3: Wait for search results
-        composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_JP")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        // Step 2: Search for Japan and wait for the filtered row
+        composeTestRule.searchListAndAwaitCountryItem(query = "Japan", countryCode = "JP")
 
         // Step 4: Verify Japan is displayed
         composeTestRule.onNodeWithTag("country_item_JP").assertIsDisplayed()
@@ -266,15 +253,8 @@ class CountryTrackerE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Step 2: Search for Canada
-        composeTestRule.onNode(hasSetTextAction())
-            .performTextInput("Canada")
-
-        // Step 3: Wait for search results
-        composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_CA")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        // Step 2: Search for Canada and wait for the filtered row
+        composeTestRule.searchListAndAwaitCountryItem(query = "Canada", countryCode = "CA")
 
         // Step 4: Click on Canada
         composeTestRule.onNodeWithTag("country_item_CA").performClick()
@@ -370,14 +350,8 @@ class CountryTrackerE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Step 2: Search for Australia
-        composeTestRule.onNode(hasSetTextAction())
-            .performTextInput("Australia")
-
-        composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_AU")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        // Step 2: Search for Australia and wait for the filtered row
+        composeTestRule.searchListAndAwaitCountryItem(query = "Australia", countryCode = "AU")
 
         // Step 3: Click on Australia
         composeTestRule.onNodeWithTag("country_item_AU").performClick()
