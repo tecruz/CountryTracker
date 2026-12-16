@@ -195,8 +195,9 @@ The workflow is:
 3. Replace adds a second confirmation with the actual overwrite and removal counts.
 
 Cancel, Back, dismissal or picker cancellation before apply leave personal data unchanged.
-Only apply takes exclusive write access. The saved-state markers are non-sensitive phase
-information only (`Idle`, awaiting picker identity, `Exporting`, `Applying`). Documents,
+Only apply takes exclusive write access. The saved-state markers are non-sensitive
+phase information only (`Idle`, awaiting picker identity, at most one abandoned picker
+identity that still needs a discard callback, `Exporting`, `Applying`). Documents,
 URIs, records, notes and executable confirmations are never saved. After process death an
 outstanding picker may accept a matching restored result once; a restored `Exporting` marker
 warns that the external document may be incomplete; a restored `Applying` marker is never

@@ -2,7 +2,10 @@ package com.tecruz.countrytracker.test
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -20,7 +23,8 @@ import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTran
  *
  * It is declared in the target debug manifest (not the instrumentation APK), and
  * it installs the composition from [onCreate], so an activity recreation really
- * rebuilds the screen around the retained ViewModel.
+ * rebuilds the screen around the retained ViewModel. The activity-result owner
+ * is supplied by the test so no real system picker is ever launched.
  */
 class TransferHostTestActivity : ComponentActivity() {
 
@@ -29,6 +33,9 @@ class TransferHostTestActivity : ComponentActivity() {
         val dependencies = TransferHostTestDependencies
         val repository = checkNotNull(dependencies.repository) {
             "TransferHostTestDependencies must be configured before launch"
+        }
+        val registryOwner = checkNotNull(dependencies.activityResultRegistryOwner) {
+            "TransferHostTestDependencies must supply an ActivityResultRegistryOwner"
         }
         val factory = viewModelFactory {
             initializer {
@@ -41,16 +48,18 @@ class TransferHostTestActivity : ComponentActivity() {
         }
         setContent {
             CountryTrackerTheme {
-                val viewModel: TravelTransferViewModel = viewModel(factory = factory)
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                val abandonedPickers by viewModel.abandonedPickers.collectAsStateWithLifecycle()
-                TravelTransferHost(
-                    state = state,
-                    events = viewModel.events,
-                    onAction = viewModel::onAction,
-                    allCountries = dependencies.countries,
-                    abandonedPickers = abandonedPickers,
-                )
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+                    val viewModel: TravelTransferViewModel = viewModel(factory = factory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    val abandonedPickers by viewModel.abandonedPickers.collectAsStateWithLifecycle()
+                    TravelTransferHost(
+                        state = state,
+                        events = viewModel.events,
+                        onAction = viewModel::onAction,
+                        allCountries = dependencies.countries,
+                        abandonedPickers = abandonedPickers,
+                    )
+                }
             }
         }
     }
@@ -61,10 +70,12 @@ object TransferHostTestDependencies {
     var repository: TravelRecordRepository? = null
     var countries: List<CountryListItem> = emptyList()
     var newIdentity: () -> String = { "test-identity" }
+    var activityResultRegistryOwner: ActivityResultRegistryOwner? = null
 
     fun reset() {
         repository = null
         countries = emptyList()
         newIdentity = { "test-identity" }
+        activityResultRegistryOwner = null
     }
 }
