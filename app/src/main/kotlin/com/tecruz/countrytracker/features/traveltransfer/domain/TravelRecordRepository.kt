@@ -1,6 +1,7 @@
 package com.tecruz.countrytracker.features.traveltransfer.domain
 
 import com.tecruz.countrytracker.core.domain.EmptyResult
+import java.util.Collections
 
 /**
  * An opaque document location. The SAF adapter owns the Android URI representation.
@@ -17,8 +18,8 @@ value class TravelDocument(val location: String)
  * records or a baseline it was not created with.
  */
 class TravelImportPreview internal constructor(records: List<TravelRecord>, baseline: TravelSnapshot) {
-    val records: List<TravelRecord> = records.toList()
-    val baseline: TravelSnapshot = TravelSnapshot(baseline.records.toList())
+    val records: List<TravelRecord> = Collections.unmodifiableList(records.toList())
+    val baseline: TravelSnapshot = TravelSnapshot(Collections.unmodifiableList(baseline.records.toList()))
 
     /** Returns the first reason this preview cannot be applied, or null when it is safe. */
     internal fun firstIssue(): TransferError? {

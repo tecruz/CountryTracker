@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +70,30 @@ class SafDocumentStoreTest {
         } catch (failure: DocumentAccessException) {
             assertTrue(failure is DocumentAccessException.TooLarge)
         }
+    }
+
+    @Test
+    fun `oversized read with a failing close keeps only the category`() = runTest {
+        val sensitive = "content://provider/document?token=secret-value"
+        every { resolver.openInputStream(uri) } returns object : ByteArrayInputStream(ByteArray(6)) {
+            override fun close(): Unit = throw IOException(sensitive)
+        }
+
+        try {
+            store.read(location, 4)
+            org.junit.Assert.fail("Expected too large")
+        } catch (failure: DocumentAccessException) {
+            assertTrue(failure is DocumentAccessException.TooLarge)
+            assertNull(failure.cause)
+            assertTrue(failure.suppressed.isEmpty())
+            assertFalse(failure.selfAndRelated().any { it.message?.contains(sensitive) == true })
+        }
+    }
+
+    private fun Throwable.selfAndRelated(): Sequence<Throwable> = sequence {
+        yield(this@selfAndRelated)
+        cause?.let { yieldAll(it.selfAndRelated()) }
+        suppressed.forEach { yieldAll(it.selfAndRelated()) }
     }
 
     @Test
