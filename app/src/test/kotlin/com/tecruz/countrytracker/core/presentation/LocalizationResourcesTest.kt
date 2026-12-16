@@ -145,6 +145,33 @@ class LocalizationResourcesTest {
     }
 
     @Test
+    fun `travel transfer strings and plurals are translated`() {
+        val pt = portugueseContext()
+
+        assertEquals("Mais opções", pt.getString(R.string.transfer_more_options))
+        assertEquals("Exportar registos de viagem", pt.getString(R.string.transfer_export))
+        assertEquals("Importar registos de viagem", pt.getString(R.string.transfer_import))
+        assertEquals("Combinar", pt.getString(R.string.transfer_mode_merge))
+        assertEquals("Substituir", pt.getString(R.string.transfer_mode_replace))
+        assertEquals(
+            "2 registos no ficheiro",
+            pt.resources.getQuantityString(R.plurals.transfer_records_in_file, 2, 2),
+        )
+        assertEquals(
+            "1 nova visita",
+            pt.resources.getQuantityString(R.plurals.transfer_new_visits, 1, 1),
+        )
+        assertEquals(
+            "3 visitas adicionadas",
+            pt.resources.getQuantityString(R.plurals.transfer_imported_added, 3, 3),
+        )
+        assertEquals(
+            "2 visits added",
+            context.resources.getQuantityString(R.plurals.transfer_imported_added, 2, 2),
+        )
+    }
+
+    @Test
     fun `all metadata countries resolve to a real name in English and Portuguese`() {
         val overrides = mapOf("XK" to context.getString(R.string.country_name_xk))
         val metadata = JSONObject(

@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -16,7 +19,10 @@ import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.presentation.UiText
-import com.tecruz.countrytracker.features.countrylist.presentation.di.countryListPresentationModule
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferEvent
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferState
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferViewModel
+import com.tecruz.countrytracker.test.KoinResetRule
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,9 +32,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.koin.core.context.loadKoinModules
+import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
-import org.koin.core.context.unloadKoinModules
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
@@ -39,12 +44,19 @@ class CountryListRootEventTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    @get:Rule
+    val koinResetRule = KoinResetRule()
+
     private val state = MutableStateFlow(CountryListState(isLoading = false))
     private val mapState = MutableStateFlow(WorldMapState(status = DataReadStatus.Ready))
     private val events = MutableSharedFlow<CountryListEvent>(extraBufferCapacity = 4)
     private val fakeViewModel = mockk<CountryListViewModel>(relaxed = true)
+    private val transferState = MutableStateFlow<TravelTransferState>(TravelTransferState.Idle)
+    private val transferEvents = MutableSharedFlow<TravelTransferEvent>(extraBufferCapacity = 4)
+    private val fakeTransferViewModel = mockk<TravelTransferViewModel>(relaxed = true)
     private val testModule = module {
         viewModel { fakeViewModel }
+        viewModel { fakeTransferViewModel }
     }
     private val compactWindow = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(
         widthDp = 375f,
@@ -59,12 +71,15 @@ class CountryListRootEventTest {
         every { fakeViewModel.state } returns state
         every { fakeViewModel.mapState } returns mapState
         every { fakeViewModel.events } returns events
-        unloadKoinModules(countryListPresentationModule)
-        loadKoinModules(testModule)
+        every { fakeTransferViewModel.state } returns transferState
+        every { fakeTransferViewModel.events } returns transferEvents
+        every { fakeTransferViewModel.onAction(any()) } returns Unit
+        startKoin { modules(testModule) }
     }
 
     @After
     fun tearDown() {
+        viewModelOwner.viewModelStore.clear()
         try {
             stopKoin()
         } catch (_: IllegalStateException) {
@@ -124,6 +139,31 @@ class CountryListRootEventTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Could not load the world map").assertExists()
+    }
+
+    @Test
+    fun `transfer menu is disabled when the catalog is unavailable`() {
+        state.value = CountryListState(
+            isLoading = false,
+            catalogStatus = DataReadStatus.Unavailable,
+            countriesStatus = DataReadStatus.Unavailable,
+        )
+
+        showRoot()
+
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+        composeTestRule.onNodeWithText("Export travel records").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Import travel records").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `transfer menu is disabled while a transfer is active`() {
+        transferState.value = TravelTransferState.ExportWarning
+
+        showRoot()
+
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+        composeTestRule.onNodeWithText("Export travel records").assertIsNotEnabled()
     }
 
     private fun showRoot() {

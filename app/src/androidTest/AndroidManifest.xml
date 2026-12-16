@@ -1,0 +1,21 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+          Test-only SAF document provider. Never part of the shipped manifest.
+          It lives in the test APK, so the app under test reaches it through an
+          explicit exported provider with no permission; it contains no real data.
+        -->
+        <provider
+            android:name="com.tecruz.countrytracker.test.TravelDocumentTestProvider"
+            android:authorities="com.tecruz.countrytracker.test.traveldocuments"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+
+        <!-- Test-only host activity for recreation tests. -->
+        <activity
+            android:name="com.tecruz.countrytracker.test.TransferHostTestActivity"
+            android:exported="true" />
+    </application>
+
+</manifest>
