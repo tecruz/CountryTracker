@@ -285,21 +285,22 @@ class CountryTrackerE2ETest {
         }
 
         // Step 8: Add a note and wait for the acknowledged save
-        composeTestRule.onNodeWithContentDescription("Edit notes", useUnmergedTree = true).performClick()
+        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodes(hasSetTextAction())
+            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNode(hasSetTextAction()).performTextClearance()
         composeTestRule.onNode(hasSetTextAction()).performTextInput("E2E note")
-        composeTestRule.onNodeWithText("Save").performClick()
+        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).performClick()
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithText("Save")
+            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty()
         }
 
         // Step 8b: Add rating (5 stars)
         composeTestRule.onNodeWithContentDescription("Rate 5 stars", useUnmergedTree = true)
+            .performScrollTo()
             .performClick()
 
         // Step 9: Navigate back. Accepted writes are drained before the destination closes.
@@ -322,8 +323,9 @@ class CountryTrackerE2ETest {
 
         composeTestRule.onNodeWithText("Mark as not visited", substring = true).assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Rate 5 stars", useUnmergedTree = true)
+            .performScrollTo()
             .assertIsSelected()
-        composeTestRule.onNodeWithText("E2E note", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("E2E note", substring = true).performScrollTo().assertIsDisplayed()
 
         // Step 12: Navigate back to list
         composeTestRule.onNodeWithContentDescription("Navigate back").performClick()
