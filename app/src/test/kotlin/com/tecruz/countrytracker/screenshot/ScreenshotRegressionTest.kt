@@ -1,14 +1,21 @@
 package com.tecruz.countrytracker.screenshot
 
+import android.content.Context
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.test.core.app.ApplicationProvider
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.core.data.datasource.WorldMapPathData
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.util.SvgPathParser
 import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailScreen
 import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailState
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesDialogContent
@@ -17,6 +24,8 @@ import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListIt
 import com.tecruz.countrytracker.features.countrylist.presentation.CountryListScreen
 import com.tecruz.countrytracker.features.countrylist.presentation.CountryListState
 import com.tecruz.countrytracker.features.countrylist.presentation.DataReadStatus
+import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapCanvas
+import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.model.CountryPathData
 import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -196,6 +205,27 @@ class ScreenshotRegressionTest {
             )
         }
         capture("notes_dialog_short_landscape")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun worldMapWithVisits() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WorldMapPathData.loadCountryPaths(context)
+        val paths = WorldMapPathData.countryPaths.map { (code, svg) ->
+            val path = SvgPathParser.parse(svg)
+            CountryPathData(code, path, path.getBounds())
+        }
+        show {
+            WorldMapCanvas(
+                visitedCountryCodes = setOf("PT", "JP", "BR"),
+                countryPaths = paths,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f),
+            )
+        }
+        capture("world_map_visited")
     }
 
     private companion object {
