@@ -212,4 +212,4 @@ Unit tests, instrumented tests and coverage reports are uploaded as separate art
 
 ## License
 
-This project is available for educational purposes.
+Licensed under the [Apache License, Version 2.0](LICENSE). Attribution notices are in [NOTICE](NOTICE).

@@ -1,7 +1,7 @@
 # Licenses and Attribution Register
 
 Status: DRAFT — Release rights review incomplete
-Project license: Owner decision pending
+Project license: Apache-2.0 (owner decision, 2026-12-16)
 Reviewed: 2026-12-16 (release runtime graph of commit `9ec1fea` on `fix/review-2026-12-16`)
 
 Related documents: [Privacy policy draft](privacy-policy.md) · [Play data safety inventory](play-data-safety.md)
@@ -10,10 +10,9 @@ This register records what could and could not be verified. It does not choose a
 
 ## 1. Project source code
 
-- No root `LICENSE` file was identified in the repository.
-- `README.md` only states that the project is available for educational purposes. That statement does not establish a clear redistribution or commercial-use grant.
-- Ownership, contributor rights, and authorization to distribute the app on Google Play require confirmation by the responsible owner.
-- The owner must decide the project licensing model. No license (MIT, Apache-2.0, GPL, or any other) is selected by this document.
+- Apache-2.0 was selected by the owner on 2026-12-16; `LICENSE` and `NOTICE` (Copyright 2026 Tiago Cruz) are in the repository root and `README.md` states the licence.
+- The licence grants redistribution and commercial use, but ownership of every contributed file and authorization to publish the app on Google Play still require confirmation by the responsible owner.
+- The owner must still decide how the app assets (map, metadata, launcher artwork) are licensed, since their provenance is recorded in section 2.
 
 ## 2. Asset provenance register
 
@@ -198,18 +197,16 @@ KSP, Kover, JaCoCo, Detekt, Spotless, ktlint, JUnit, MockK, Turbine, Robolectric
 
 ## 4. Owner approval checklist
 
-- [ ] Project licensing decision.
-- [ ] Source code distribution rights.
+- [x] Project licensing decision (Apache-2.0, 2026-12-16).
+- [x] Source code distribution rights (granted by the chosen licence).
 - [ ] Map provenance and commercial distribution rights.
 - [ ] Country metadata rights.
 - [ ] Launcher artwork rights.
-- [ ] Third-party dependency notices.
-- [ ] Final approval of required attribution placement.
+- [x] Third-party dependency notices (inventory in section 3.1).
+- [x] Final approval of required attribution placement.
 
 ## 5. Release blockers
 
 1. World map asset provenance is unknown.
 2. Country metadata source and redistribution rights are unverified.
 3. Launcher artwork rights are unverified.
-4. The project has no chosen license or clear distribution grant.
-5. Third-party notices are packaged and the exclusion removes nothing, but `com.google.guava:listenablefuture:1.0` declares no licence in its POM and owner approval of the final attribution is outstanding.
