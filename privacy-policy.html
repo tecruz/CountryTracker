@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Country Tracker Privacy Policy</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.55;
+         max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.9rem; margin-bottom: 0.25rem; }
+  h2 { font-size: 1.25rem; margin-top: 2.25rem; border-bottom: 1px solid #8884; padding-bottom: 0.25rem; }
+  h3 { font-size: 1.05rem; margin-top: 1.5rem; }
+  dl.meta { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+  dl.meta dt { font-weight: 600; }
+  dl.meta dd { margin: 0; }
+  ul, ol { padding-left: 1.4rem; }
+  code { font-size: 0.95em; }
+  footer { margin-top: 3rem; font-size: 0.9rem; opacity: 0.8; }
+</style>
+</head>
+<body>
+<h1>Country Tracker Privacy Policy</h1>
+
+<dl class="meta">
+  <dt>Effective date</dt><dd>17 December 2026</dd>
+  <dt>Developer</dt><dd>Tiago Cruz</dd>
+  <dt>Support contact</dt><dd><a href="https://github.com/tecruz/CountryTracker/issues">github.com/tecruz/CountryTracker/issues</a></dd>
+  <dt>Public policy URL</dt><dd><a href="https://tecruz.github.io/CountryTracker/privacy-policy.html">tecruz.github.io/CountryTracker/privacy-policy.html</a></dd>
+</dl>
+
+<p>Country Tracker is an Android application for keeping a personal record of the countries you have visited. This policy explains what the app stores, why it stores it, where it is kept, and how you can remove it.</p>
+
+<h2>1. Information the app stores</h2>
+<p>Country Tracker stores the following information on your device:</p>
+<ul>
+  <li><strong>Visited countries</strong> &mdash; the countries you mark as visited.</li>
+  <li><strong>Visit dates</strong> &mdash; the date saved when you mark a country as visited. Marking or editing a visit requires a selected date; the picker initially defaults to today for a new visit, or to the saved date when editing.</li>
+  <li><strong>Personal notes</strong> &mdash; free-form text you write for a country, up to 500 characters.</li>
+  <li><strong>Country ratings</strong> &mdash; an optional rating from one to five stars. A value of zero means "Not rated".</li>
+  <li><strong>Search and filter state</strong> &mdash; the search text, selected region, and "visited only" filter used to restore the screen during the current session.</li>
+  <li><strong>Screen state</strong> &mdash; the selected tab, whether the map's country list is expanded, the country currently open, and which dialogs are showing. Unsaved note text may also be restored when Android recreates the screen. Only selecting <strong>Save</strong> updates the saved note.</li>
+  <li><strong>Export and import documents</strong> &mdash; when you choose <strong>Export travel records</strong>, you create a JSON file containing your saved visits, dates, notes and ratings. When you import, the app reads a file you select. These files are created and kept only where you choose, through the Android document picker.</li>
+</ul>
+<p>The app also includes built-in country information (country code, name, region, and flag emoji) and world-map shapes. This bundled reference data is shipped with the app; it is not information you provide.</p>
+<p>The current implementation does not require an account and does not request or access the device's GPS location. Travel history is recorded manually by you; it is not collected from device sensors.</p>
+
+<h2>2. How information is used</h2>
+<p>The information is used to:</p>
+<ul>
+  <li>show visit status on the world map and in its accessible country list;</li>
+  <li>show travel statistics such as visited count, total count, and completion percentage;</li>
+  <li>save and display your visit dates, notes, and ratings;</li>
+  <li>search and filter the country list;</li>
+  <li>restore the current screen or session after the app is recreated.</li>
+</ul>
+
+<h2>3. Storage and transmission</h2>
+<p>Your travel records are stored locally in an on-device database (AndroidX Room, backed by SQLite) inside the app's private storage area. There is no application-operated server or backend, and the app has no account or sync feature.</p>
+<p>You can optionally export your saved records to a document you choose and import a document later. This transfer is started only by you through Android's Storage Access Framework. The app does not choose the destination or upload the file itself; a storage provider you select (for example a cloud drive) may store or upload it under its own terms. Imported records are read from the selected document and, after a preview and your confirmation, written to the local database.</p>
+<p>The application does not perform network requests of its own. The <code>INTERNET</code> permission was removed after review because no app code or shipped library required it.</p>
+<p>The app writes local diagnostic messages to the Android system log when an error occurs (for example, when a bundled file cannot be read). These messages stay on the device and are not sent anywhere by the app.</p>
+<p>Android itself may copy app data for backup or device transfer. That behaviour is controlled by the operating system and your device settings, as described below.</p>
+
+<h2>4. Backups and device transfers</h2>
+<p>Android can back up app data and transfer it to a new device, depending on your Android version, your backup settings, and your device manufacturer's configuration.</p>
+<p>The app allows Android backup but declares explicit exclusions:</p>
+<ul>
+  <li>On Android 7&ndash;11, the app excludes its travel database and associated files, shared preferences, and app files from system backup and transfers that follow these rules.</li>
+  <li>On Android 12 and later, the app excludes its database, shared preferences, and app files from both cloud backup and device transfer.</li>
+</ul>
+<p>These rules are intended to prevent your travel records from being backed up or transferred. If the rules are followed, you will need to move your records deliberately with the export/import feature on a replacement device. Actual behaviour has not been verified across backup services and device manufacturers' transfer tools. Older backups may still contain previously saved information.</p>
+<p>If you delete information in the app, an existing platform-managed backup copy may still contain it. The developer cannot guarantee deletion of copies held by Android backup services. You can manage or disable backups in your device settings.</p>
+
+<h2>5. Retention and deletion</h2>
+<p>Your saved records remain until you change or remove them. There is no automatic expiration mechanism.</p>
+<h3>Remove an individual visit</h3>
+<ol>
+  <li>Open a visited country.</li>
+  <li>Select <strong>Mark as not visited</strong>.</li>
+  <li>Confirm <strong>Remove visit</strong>.</li>
+</ol>
+<p>This resets the visit status, visit date, notes, and rating for that country. The built-in country entry remains.</p>
+<h3>Delete a note without removing the visit</h3>
+<ol>
+  <li>Open the visited country.</li>
+  <li>In <strong>Notes</strong>, select the <strong>Edit notes</strong> pencil icon.</li>
+  <li>Clear the text and select <strong>Save</strong>.</li>
+</ol>
+<p>An empty note is allowed, so the note is removed while the visit remains.</p>
+<h3>Remove all local app data</h3>
+<ol>
+  <li>Open Android Settings.</li>
+  <li>Navigate to <strong>Apps &rarr; Country Tracker &rarr; Storage</strong>.</li>
+  <li>Select <strong>Clear storage</strong> or <strong>Clear data</strong>.</li>
+</ol>
+<p>Uninstalling the app also removes its local data, subject to the backup behaviour described above. After clearing or uninstalling, the bundled country list is recreated the next time the app starts.</p>
+<h3>Exported documents</h3>
+<p>Files created with <strong>Export travel records</strong> live outside the app's private storage, wherever you chose to save them. Removing visits, clearing app data or uninstalling the app does not delete them. Delete them with the same document app or service you used to create them. The app keeps no copy and no persistent permission to the document; access is limited to the temporary grant for the operation you started.</p>
+
+<h2>6. Third parties and monetization</h2>
+<p>The implementation contains no advertising, analytics, crash-reporting, or billing SDK in production dependencies. The app is free and ad-free. It does not share your travel records with third parties on its own: it makes no network requests and has no server or account. The only transfer is the one you deliberately start by exporting records to a document destination you choose in Android's system picker. If you choose a cloud-backed document provider, that provider may store or upload the file under its own terms (see &sect;3).</p>
+
+<h2>7. Security</h2>
+<p>Your records are kept in the Android system's application-private storage, which Android isolates from other apps. The app does not claim database-level encryption or end-to-end encryption; it is not described as encrypted. Exported JSON documents are plaintext and not encrypted: anyone with access to the file can read your visit dates, notes and ratings. Store exports somewhere trusted and delete unwanted copies. Protect your device with a screen lock and keep your Android version up to date.</p>
+
+<h2>8. Changes to this policy</h2>
+<p>If this policy changes, the updated version will be published at this public policy URL and its effective date will be revised.</p>
+
+<h2>9. Contact</h2>
+<p>Questions about this policy or your data can be sent to the support contact above (<a href="https://github.com/tecruz/CountryTracker/issues">github.com/tecruz/CountryTracker/issues</a>).</p>
+
+<footer>
+  <p>Related: <a href="https://github.com/tecruz/CountryTracker/blob/master/docs/play-data-safety.md">Play data safety inventory</a> &middot; <a href="https://github.com/tecruz/CountryTracker/blob/master/docs/licenses-and-attribution.md">Licenses and attribution register</a></p>
+</footer>
+</body>
+</html>
