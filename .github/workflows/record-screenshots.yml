@@ -1,0 +1,49 @@
+name: Record Screenshots
+
+# Manual workflow: records the Roborazzi screenshot candidates on Linux and
+# uploads them. Goldens are only committed after the owner reviews the
+# artifact, because native rendering differs between host operating systems.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: record-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '17'
+  JAVA_DISTRIBUTION: 'temurin'
+
+jobs:
+  record:
+    name: Record Roborazzi candidates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Record screenshot candidates
+        run: ./gradlew recordRoborazziDebug --tests '*ScreenshotRegressionTest*' --no-daemon
+
+      - name: Upload screenshot candidates
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-candidates
+          path: app/build/outputs/roborazzi/candidates/
+          retention-days: 30
