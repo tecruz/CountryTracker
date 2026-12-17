@@ -1,2 +1,9 @@
 Country Tracker
 Copyright 2026 Tiago Cruz
+
+Country and territory names are derived from the Unicode CLDR project.
+Copyright © 1991-2026 Unicode, Inc. All rights reserved.
+Distributed under the Unicode License v3: https://www.unicode.org/license.txt
+
+World map geometry is derived from Natural Earth (public domain):
+https://www.naturalearthdata.com/

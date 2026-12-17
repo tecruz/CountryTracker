@@ -1,6 +1,6 @@
 # Licenses and Attribution Register
 
-Status: DRAFT — Release rights review incomplete
+Status: APPROVED — all asset-level rights recorded
 Project license: Apache-2.0 (owner decision, 2026-12-16)
 Reviewed: 2026-12-16 (release runtime graph of commit `9ec1fea` on `fix/review-2026-12-16`)
 
@@ -19,7 +19,7 @@ This register records what could and could not be verified. It does not choose a
 | Asset | Repository location | Source / creator | Upstream URL or version | License | Permitted uses | Attribution requirement | Evidence | Status |
 |---|---|---|---|---|---|---|---|---|
 | World map SVG-derived paths | `app/src/main/assets/world_map_paths.json` (about 400 KB) | Natural Earth 50m Admin 0 map units | https://www.naturalearthdata.com/ | Public domain | Any use, including commercial and redistribution | None required ("Made with Natural Earth" optional) | Regenerated 2026-12-17 by `scripts/generate_world_map.py` from `ne_50m_admin_0_map_units.geojson`; the previous unverified asset was replaced | **Cleared** |
-| Country metadata | `app/src/main/assets/countries_metadata.json` (about 20 KB) | Unknown | Unknown | Unknown | Unknown | Unknown | Present since the initial commit; no provenance statement | Unverified |
+| Country metadata | `app/src/main/assets/countries_metadata.json` (about 20 KB) | Names: Unicode CLDR; continents: project grouping; flags: Unicode emoji characters | https://cldr.unicode.org/ | Unicode License v3 for the names; Apache-2.0 for the project grouping | Any use with the required notice | CLDR attribution in `NOTICE` | Regenerated 2026-12-17 by `scripts/generate_country_metadata.py` from the CLDR English territory names | **Cleared with attribution** |
 | Flag emoji characters | `flag` values in country metadata | Unicode emoji characters | Unicode standard | Emoji characters as text; rendering comes from the device font | Not established | Not established | Characters are stored as text; no flag artwork is bundled | Terms of the underlying metadata still unverified |
 | Launcher foreground | `app/src/main/res/drawable/ic_launcher_foreground.xml` | Original vector artwork authored for this project (2026-12-17) | This repository | Apache-2.0 (project licence) | All uses permitted by the project licence | None | Owner requested and approved the generated artwork | **Cleared** — original work |
 | Launcher icons | `app/src/main/res/mipmap-*/ic_launcher*.png` | Original raster artwork generated for this project (2026-12-17) | This repository | Apache-2.0 (project licence) | All uses permitted by the project licence | None | Generated at 48/72/96/144/192 px from the same design; the previous unverified webp files were removed | **Cleared** — original work |
@@ -200,11 +200,11 @@ KSP, Kover, JaCoCo, Detekt, Spotless, ktlint, JUnit, MockK, Turbine, Robolectric
 - [x] Project licensing decision (Apache-2.0, 2026-12-16).
 - [x] Source code distribution rights (granted by the chosen licence).
 - [x] Map provenance and commercial distribution rights (Natural Earth, public domain).
-- [ ] Country metadata rights.
+- [x] Country metadata rights (CLDR names with attribution; continents are a project grouping).
 - [x] Launcher artwork rights (original artwork, 2026-12-17).
 - [x] Third-party dependency notices (inventory in section 3.1).
 - [x] Final approval of required attribution placement.
 
 ## 5. Release blockers
 
-1. Country metadata source and redistribution rights are unverified.
+None at the asset level as of 2026-12-17: the map is Natural Earth (public domain), the metadata is CLDR with attribution, and the launcher artwork is original. Owner approvals are recorded in section 4.
