@@ -652,6 +652,25 @@ class CountryDetailScreenComposableTest {
     }
 
     @Test
+    fun `clearing the rating dispatches zero without removing the visit`() {
+        setScreen(visitedCountry)
+
+        composeTestRule.onNodeWithText(string(R.string.clear_rating)).performScrollTo().performClick()
+
+        assertEquals(
+            listOf(CountryDetailAction.OnUpdateRating(0)),
+            actions.filterIsInstance<CountryDetailAction.OnUpdateRating>(),
+        )
+    }
+
+    @Test
+    fun `clear rating is hidden when no rating is set`() {
+        setScreen(visitedCountry.copy(rating = 0))
+
+        composeTestRule.onNodeWithText(string(R.string.clear_rating)).assertDoesNotExist()
+    }
+
+    @Test
     fun `missing country displays back without retry`() {
         showScreenState(
             CountryDetailState(
