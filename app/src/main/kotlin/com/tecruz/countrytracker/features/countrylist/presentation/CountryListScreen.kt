@@ -785,9 +785,17 @@ private fun ListTab(
         )
     }
 
-    // Only one layout is composed at a time. Resetting the inactive state
-    // would suspend forever waiting for a layout that will never be measured.
-    LaunchedEffect(state.debouncedSearchQuery, state.selectedRegion, state.showOnlyVisited, gridColumns) {
+    // Reset only when the query or filters actually change. A new composition
+    // (returning from detail, rotation, process restoration) restores the saved
+    // scroll position instead of jumping to the first item.
+    val filterKey = "${state.debouncedSearchQuery}|${state.selectedRegion.id}|" +
+        "${state.showOnlyVisited}|$gridColumns"
+    var lastFilterKey by rememberSaveable { mutableStateOf(filterKey) }
+    LaunchedEffect(filterKey) {
+        if (filterKey == lastFilterKey) return@LaunchedEffect
+        lastFilterKey = filterKey
+        // Only one layout is composed at a time. Resetting the inactive state
+        // would suspend forever waiting for a layout that will never be measured.
         if (gridColumns > 1) {
             gridState.scrollToItem(0)
         } else {
