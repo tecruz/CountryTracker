@@ -68,17 +68,18 @@ fun TravelTransferDialogs(
         TravelTransferState.Exporting -> ProgressDialog(
             label = stringResource(R.string.transfer_exporting),
             modifier = modifier,
+            onCancel = { onAction(TravelTransferAction.OnDismiss) },
         )
         is TravelTransferState.AwaitingImportDocument -> PickerWaitingDialog(state, onAction, modifier)
         TravelTransferState.ReadingImport -> ProgressDialog(
             label = stringResource(R.string.transfer_reading),
             modifier = modifier,
+            onCancel = { onAction(TravelTransferAction.OnDismiss) },
         )
         is TravelTransferState.Preview -> ImportPreviewDialog(state, allCountries, onAction, modifier)
         is TravelTransferState.ConfirmReplace -> ConfirmReplaceDialog(state, onAction, modifier)
         TravelTransferState.Applying -> ProgressDialog(
             label = stringResource(R.string.transfer_applying),
-            dismissible = false,
             modifier = modifier,
         )
         is TravelTransferState.ExportSucceeded -> OutcomeDialog(
@@ -489,16 +490,25 @@ private fun OutcomeDialog(
 }
 
 @Composable
-private fun ProgressDialog(label: String, modifier: Modifier, dismissible: Boolean = false) {
+private fun ProgressDialog(label: String, modifier: Modifier, onCancel: (() -> Unit)? = null) {
     TransferAlertDialog(
         title = stringResource(R.string.transfer_progress_title),
-        onDismissRequest = {},
+        onDismissRequest = { onCancel?.invoke() },
         modifier = modifier,
         properties = DialogProperties(
-            dismissOnBackPress = dismissible,
-            dismissOnClickOutside = dismissible,
+            dismissOnBackPress = onCancel != null,
+            dismissOnClickOutside = onCancel != null,
         ),
-        confirmButton = {},
+        confirmButton = {
+            if (onCancel != null) {
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

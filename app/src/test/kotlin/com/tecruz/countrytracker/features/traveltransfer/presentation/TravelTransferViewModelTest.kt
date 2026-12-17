@@ -16,6 +16,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -86,6 +87,46 @@ class TravelTransferViewModelTest {
         assertEquals(TravelTransferViewModel.MARKER_IDLE, saved.get<String>(TravelTransferViewModel.KEY_MARKER))
         assertNull(saved.get<String>(TravelTransferViewModel.KEY_IDENTITY))
     }
+
+    @Test
+    fun `cancelling a slow export reports an interrupted export and ignores the late result`() =
+        runTest(testDispatcher) {
+            val gate = CompletableDeferred<Unit>()
+            coEvery { repository.export(any()) } coAnswers {
+                gate.await()
+                Result.Success(1)
+            }
+            val saved = SavedStateHandle()
+            val vm = viewModel(saved)
+            vm.onAction(TravelTransferAction.OnExportRequested)
+            vm.onAction(TravelTransferAction.OnExportConfirmed)
+            val identity = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+            vm.onAction(
+                TravelTransferAction.OnPickerResult(
+                    PickerKind.EXPORT,
+                    identity,
+                    TravelPickerResult.Selected("content://document"),
+                ),
+            )
+            assertEquals(TravelTransferState.Exporting, vm.state.value)
+            advanceUntilIdle()
+
+            vm.onAction(TravelTransferAction.OnDismiss)
+
+            val failed = vm.state.value as TravelTransferState.Failed
+            assertEquals(TravelFailure.Interrupted(TransferOperation.EXPORT), failed.failure)
+            assertEquals(TransferRestart.EXPORT, failed.restart)
+            assertTrue(failed.documentMayBeIncomplete)
+            assertEquals(
+                TravelTransferViewModel.MARKER_IDLE,
+                saved.get<String>(TravelTransferViewModel.KEY_MARKER),
+            )
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(failed, vm.state.value)
+        }
 
     @Test
     fun `export request shows the privacy warning before launching anything`() = runTest(testDispatcher) {
