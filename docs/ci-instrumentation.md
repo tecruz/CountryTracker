@@ -163,12 +163,17 @@ bounded `adb logcat -d` snapshot remains a secondary evidence source.
 ## Stall thread dump
 
 While Gradle runs, a background monitor polls the attempt-local logcat stream
-every `INSTRUMENTED_STALL_POLL_SECONDS` (default 30). It tracks the individual
-`TestRunner` `started:`/`finished:`/`failed:` markers by test name: suite-level
-`run started:`/`run finished:` lines are ignored, and a failed test is completed
-once even though AndroidX logs both `failed:` and `finished:`. When the stream
-has not changed for `INSTRUMENTED_STALL_SECONDS` (default 300) and a started test
-has no matching completion, it attempts one best-effort thread dump per attempt:
+and the Gradle log every `INSTRUMENTED_STALL_POLL_SECONDS` (default 30). It
+tracks the individual `TestRunner` `started:`/`finished:`/`failed:` markers by
+test name: suite-level `run started:`/`run finished:` lines are ignored, and a
+failed test is completed once even though AndroidX logs both `failed:` and
+`finished:`. When neither the stream nor the Gradle log has changed for
+`INSTRUMENTED_STALL_SECONDS` (default 300), it attempts one best-effort thread
+dump per attempt. Two cases qualify:
+
+- a started test has no matching completion, or
+- no test has started at all (the pre-test installation/startup stall), which
+  is recorded as `stalled_test: no test started`.
 
 1. `adb shell pidof com.tecruz.countrytracker` (instrumentation runs in the app
    process).
