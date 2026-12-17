@@ -169,7 +169,8 @@ def main(argv: list[str]) -> int:
         # detached parts); concatenating keeps every part.
         paths[code] = paths.get(code, "") + path
 
-    OUTPUT.write_text(json.dumps(dict(sorted(paths.items())), separators=(",", ":")) + "\n", encoding="utf-8")
+    with OUTPUT.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(dict(sorted(paths.items())), separators=(",", ":")) + "\n")
     missing = sorted(catalog - set(paths))
     print(f"wrote {len(paths)} paths to {OUTPUT.relative_to(ROOT)}")
     print(f"catalog entries without a path ({len(missing)}): {' '.join(missing)}")
