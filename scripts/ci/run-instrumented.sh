@@ -296,9 +296,14 @@ take_stall_dump() {
   {
     echo "Stall thread dump"
     echo "================="
-    echo "TestRunner reported 'started: $stalled_test' with no matching"
-    echo "finished/failed marker and no new TestRunner line for at least"
-    echo "${STALL_SECONDS}s (poll ${STALL_POLL_SECONDS}s, attempt $attempt_number)."
+    if [[ $stalled_test == "no test started" ]]; then
+      echo "No TestRunner test started and neither the Gradle log nor logcat moved"
+      echo "for at least ${STALL_SECONDS}s (poll ${STALL_POLL_SECONDS}s, attempt $attempt_number)."
+    else
+      echo "TestRunner reported 'started: $stalled_test' with no matching"
+      echo "finished/failed marker and no new TestRunner line for at least"
+      echo "${STALL_SECONDS}s (poll ${STALL_POLL_SECONDS}s, attempt $attempt_number)."
+    fi
     echo "Best effort: every adb call is bounded and failures are recorded."
     echo
   } > "$dump_dir/README.txt" 2> /dev/null || true
@@ -441,13 +446,14 @@ take_stall_dump() {
   } >> "$dump_dir/README.txt" 2> /dev/null || true
 }
 
-# Poll the attempt-local logcat stream. A dump is attempted once when the
-# TestRunner line count has not moved for STALL_SECONDS and an individual test
-# has started without a matching completion.
+# Poll the attempt-local logcat stream and the Gradle log. A dump is attempted
+# once when neither has moved for STALL_SECONDS: after a started test without a
+# matching completion, or before any test started (the pre-test installer
+# stall). The dump is best effort and never changes the run's exit status.
 stall_monitor_loop() {
-  local stream=$1 attempt_number=$2
-  local last_count=-1 last_change now count
-  local dumped=0 sleep_pid="" stop=0
+  local stream=$1 attempt_number=$2 gradle_log=$3
+  local last_count=-1 last_size=-1 last_change now count size
+  local dumped=0 sleep_pid="" stop=0 stalled_label
   # Set by the TERM trap so an in-progress dump stops issuing probes once the
   # monitor's process group is being terminated.
   stall_monitor_stopping=0
@@ -460,13 +466,20 @@ stall_monitor_loop() {
     wait "$sleep_pid" 2> /dev/null || true
     sleep_pid=""
     ((stop == 0)) || break
-    [[ -f $stream ]] || continue
 
-    count=$(grep -ac 'TestRunner:' "$stream" || true)
-    count=${count:-0}
+    count=0
+    if [[ -f $stream ]]; then
+      count=$(grep -ac 'TestRunner:' "$stream" || true)
+      count=${count:-0}
+    fi
+    size=0
+    if [[ -f $gradle_log ]]; then
+      size=$(stat -c %s "$gradle_log" 2> /dev/null || echo 0)
+    fi
     now=$(date +%s)
-    if [[ $count != "$last_count" ]]; then
+    if [[ $count != "$last_count" || $size != "$last_size" ]]; then
       last_count=$count
+      last_size=$size
       last_change=$now
       continue
     fi
@@ -474,10 +487,17 @@ stall_monitor_loop() {
     ((dumped == 0)) || continue
 
     analyze_marker_stream "$stream"
-    [[ $marker_unmatched_start == true ]] || continue
+    if [[ $marker_unmatched_start == true ]]; then
+      stalled_label=${marker_last_started:-unknown test}
+    elif [[ -z $marker_last_started ]]; then
+      # No test ever started: this is the pre-test installation/startup stall.
+      stalled_label="no test started"
+    else
+      continue
+    fi
 
     dumped=1
-    take_stall_dump "$attempt_number" "${marker_last_started:-unknown test}"
+    take_stall_dump "$attempt_number" "$stalled_label"
   done
 }
 
@@ -499,8 +519,8 @@ start_stall_monitor() {
     STALL_SECONDS="$STALL_SECONDS" \
     STALL_POLL_SECONDS="$STALL_POLL_SECONDS" \
     STALL_ADB_TIMEOUT="$STALL_ADB_TIMEOUT" \
-    setsid bash -c "$(declare -f analyze_marker_stream newest_anr_basename copy_anr_trace stall_monitor_loop take_stall_dump write_stall_status); stall_monitor_loop \"\$1\" \"\$2\"" \
-    _ "$logcat_stream" "$attempt_number" > "$monitor_log" 2>&1 &
+    setsid bash -c "$(declare -f analyze_marker_stream newest_anr_basename copy_anr_trace stall_monitor_loop take_stall_dump write_stall_status); stall_monitor_loop \"\$1\" \"\$2\" \"\$3\"" \
+    _ "$logcat_stream" "$attempt_number" "$gradle_log" > "$monitor_log" 2>&1 &
   stall_monitor_pid=$!
   # Kept outside the temp cleanup so a completed run can be audited for
   # leftover monitor processes.

@@ -2180,6 +2180,25 @@ def app_anr_with_failed_junit_test_remains_a_runtime_crash() -> None:
         require_field(text, "failed_xml_tests", "example.SearchTest#timesOut")
 
 
+@scenario
+def pre_test_stall_triggers_a_bounded_dump() -> None:
+    with sandbox(
+        plan=("hang-with-install-evidence",),
+        timeout="10s",
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        status = box.diagnostics() / "stall-dump" / "status.txt"
+        require(status.exists(), "pre-test stall dump missing")
+        text = status.read_text(encoding="utf-8")
+        require("stalled_test: no test started" in text, text)
+        require(
+            count_adb_calls(box, "shell pidof com.tecruz.countrytracker") == 1,
+            f"expected one bounded pidof probe: {adb_calls(box)}",
+        )
+
+
 # --- runner ---------------------------------------------------------------
 def run_scenarios() -> int:
     failures: list[str] = []
