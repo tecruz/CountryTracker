@@ -54,8 +54,8 @@ class CountryCatalogValidationTest {
     }
 
     @Test
-    fun mapContainsExactly241ValidPaths() {
-        assertEquals(241, mapPaths.length())
+    fun mapContainsExactly243ValidPaths() {
+        assertEquals(243, mapPaths.length())
 
         val keys = mapPaths.keys()
         while (keys.hasNext()) {
@@ -70,11 +70,11 @@ class CountryCatalogValidationTest {
         val metadataCodes = metadata.keys().asSequence().toSet()
         val mapCodes = mapPaths.keys().asSequence().toSet()
 
-        // Known reviewed exceptions: four tiny territories have no Natural Earth
+        // Known reviewed exceptions: two tiny territories have no Natural Earth
         // geometry at this scale, and no map code lacks a catalog entry.
         assertEquals(
             "Unexpected metadata-only codes: ${metadataCodes - mapCodes}",
-            setOf("GI", "TK", "UM", "VA"),
+            setOf("GI", "UM"),
             metadataCodes - mapCodes,
         )
         assertEquals(
@@ -82,7 +82,28 @@ class CountryCatalogValidationTest {
             emptySet<String>(),
             mapCodes - metadataCodes,
         )
-        assertEquals(241, metadataCodes.intersect(mapCodes).size)
+        assertEquals(243, metadataCodes.intersect(mapCodes).size)
+    }
+
+    @Test
+    fun mapEntriesAllHaveFillableRings() {
+        val keys = mapPaths.keys()
+        val unfillable = mutableListOf<String>()
+        while (keys.hasNext()) {
+            val code = keys.next()
+            if (signedRingAreas(mapPaths.getString(code)).none { it != ZERO }) unfillable.add(code)
+        }
+
+        assertEquals("Map entries without fillable rings: $unfillable", emptyList<String>(), unfillable)
+    }
+
+    @Test
+    fun southAfricaKeepsItsLesothoHole() {
+        val rings = signedRingAreas(mapPaths.getString("ZA"))
+
+        // An exterior has one winding and an enclave hole the opposite one, so
+        // non-zero filling subtracts the hole instead of painting over Lesotho.
+        assertTrue("Expected an exterior and a hole, got $rings", rings.any { it > ZERO } && rings.any { it < ZERO })
     }
 
     @Test
@@ -117,6 +138,21 @@ class CountryCatalogValidationTest {
         assertEquals("Unexpected region for $code", region, metadata.getJSONObject(code).getString("continent"))
     }
 
+    /** Signed shoelace area per ring; opposite signs mean a hole in non-zero filling. */
+    private fun signedRingAreas(path: String): List<Double> = path.split("Z")
+        .filter { it.isNotBlank() }
+        .map { ring ->
+            val points = POINT_PATTERN.findAll(ring).map { match ->
+                val (x, y) = match.value.drop(1).split(",")
+                x.toDouble() to y.toDouble()
+            }.toList()
+            points.indices.sumOf { index ->
+                val (ax, ay) = points[index]
+                val (bx, by) = points[(index + 1) % points.size]
+                ax * by - bx * ay
+            } / TWICE_AREA
+        }
+
     private fun readAsset(name: String): String = context.assets.open(name).bufferedReader().use { it.readText() }
 
     /**
@@ -138,5 +174,8 @@ class CountryCatalogValidationTest {
 
     private companion object {
         val CODE_PATTERN = Regex("[A-Z]{2}")
+        val POINT_PATTERN = Regex("[ML][0-9.]+,[0-9.]+")
+        const val ZERO = 0.0
+        const val TWICE_AREA = 2.0
     }
 }
