@@ -1,7 +1,7 @@
 # Country Tracker Privacy Policy
 
 Effective date: 17 December 2026
-Developer: Tiago Cruz
+Developer: tecruz
 Support contact: https://github.com/tecruz/CountryTracker/issues
 Public policy URL: https://tecruz.github.io/CountryTracker/privacy-policy.html
 
