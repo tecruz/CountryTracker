@@ -84,4 +84,26 @@ class GetCountryStatisticsUseCaseTest {
             awaitComplete()
         }
     }
+
+    @Test
+    fun `invoke should not report zero percent once a country is visited`() = runTest {
+        every { repository.getVisitedCount() } returns flowOf(1)
+        every { repository.getTotalCount() } returns flowOf(245)
+
+        useCase().test {
+            assertEquals(1, awaitItem().percentage) // 1/245 = 0.41% must not read as 0%
+            awaitComplete()
+        }
+    }
+
+    @Test
+    fun `invoke should not report 100 percent while one country is missing`() = runTest {
+        every { repository.getVisitedCount() } returns flowOf(244)
+        every { repository.getTotalCount() } returns flowOf(245)
+
+        useCase().test {
+            assertEquals(99, awaitItem().percentage) // 244/245 = 99.59% must not read as 100%
+            awaitComplete()
+        }
+    }
 }
