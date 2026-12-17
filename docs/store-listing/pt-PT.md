@@ -2,7 +2,7 @@
 
 ## Estado
 
-Rascunho. Rever face à versão candidata final e validar os limites na Play Console.
+Pronto para revisão face à versão candidata final. Validar os limites na Play Console.
 
 ## Nome da aplicação
 
@@ -16,20 +16,28 @@ Registe os países que visitou, adicione notas e acompanhe o seu progresso.
 
 Guarde um registo pessoal dos países que visitou com o Country Tracker.
 
-Consulte a lista de países, pesquise por nome e filtre por região. Assinale os
-países que visitou, registe as datas das visitas e adicione notas e avaliações
+Consulte 245 países e territórios, pesquise por nome e filtre por região. Assinale
+os países que visitou, registe as datas das visitas e adicione notas e avaliações
 pessoais.
 
-Acompanhe o seu progresso através de estatísticas e de um mapa-múndi estático que
-destaca os países que já visitou.
+Acompanhe o seu progresso através de estatísticas e de um mapa-múndi que destaca
+os países que já visitou.
 
 **Funcionalidades**
 
-- Pesquise e filtre países por região.
+- Pesquise e filtre países por região ou por estado de visita.
 - Mantenha um registo dos países visitados.
 - Registe datas de visita, notas e avaliações.
 - Consulte as suas estatísticas de viagem.
 - Veja os países visitados destacados no mapa-múndi.
-- Utilize uma interface adaptada a telemóveis e tablets.
+- Exporte os seus registos para um ficheiro JSON e importe-os noutro dispositivo.
+- Utilize uma interface adaptada a telemóveis, dobráveis e tablets.
+- Inglês e português europeu.
+
+**Privada por design**
+
+- Sem conta, sem anúncios e sem análise de utilização.
+- A aplicação não tem permissão de internet e não pode enviar os seus dados.
+- Os registos das suas viagens ficam no seu dispositivo.
 
 Recorde as suas viagens e acompanhe os lugares por onde já passou.
