@@ -21,9 +21,9 @@ This register records what could and could not be verified. It does not choose a
 | World map SVG-derived paths | `app/src/main/assets/world_map_paths.json` (about 1.3 MB) | Unknown | Unknown | Unknown | Unknown | Unknown | Present since the initial commit `aeca85d`; no provenance statement in the repository | **Release blocker** — unknown provenance |
 | Country metadata | `app/src/main/assets/countries_metadata.json` (about 20 KB) | Unknown | Unknown | Unknown | Unknown | Unknown | Present since the initial commit; no provenance statement | Unverified |
 | Flag emoji characters | `flag` values in country metadata | Unicode emoji characters | Unicode standard | Emoji characters as text; rendering comes from the device font | Not established | Not established | Characters are stored as text; no flag artwork is bundled | Terms of the underlying metadata still unverified |
-| Launcher foreground | `app/src/main/res/drawable/ic_launcher_foreground.xml` | Unknown | Unknown | Unknown | Unknown | Unknown | No creator or source statement | Unverified |
-| Launcher icons | `app/src/main/res/mipmap-*/ic_launcher*.webp` | Unknown | Unknown | Unknown | Unknown | Unknown | No creator or source statement | Unverified |
-| Adaptive icon definitions | `app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml` | Project files referencing the artwork above | Not applicable | Not established | Not established | Not established | XML only; underlying artwork rights come from the launcher assets | Unverified |
+| Launcher foreground | `app/src/main/res/drawable/ic_launcher_foreground.xml` | Original vector artwork authored for this project (2026-12-17) | This repository | Apache-2.0 (project licence) | All uses permitted by the project licence | None | Owner requested and approved the generated artwork | **Cleared** — original work |
+| Launcher icons | `app/src/main/res/mipmap-*/ic_launcher*.png` | Original raster artwork generated for this project (2026-12-17) | This repository | Apache-2.0 (project licence) | All uses permitted by the project licence | None | Generated at 48/72/96/144/192 px from the same design; the previous unverified webp files were removed | **Cleared** — original work |
+| Adaptive icon definitions | `app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml` | Project files referencing the artwork above | Not applicable | Apache-2.0 (project licence) | All uses permitted by the project licence | None | XML only; both referenced assets are original | **Cleared** |
 | Material icons | `androidx.compose.material:material-icons-extended` 1.7.8 | Google / Material Design | Material Design Icons upstream project | Apache-2.0 upstream (artifact evidence to be captured) | Per upstream license | Per upstream license | Dependency declared in the version catalog | Verify notice obligations |
 | Fonts or additional artwork | Application-owned files under `app/src/main/res` | Not applicable | Not applicable | Not applicable | Not applicable | Not applicable | No font directory or other application-owned artwork found beyond the launcher assets | App-owned source resources only; dependency-provided resources are covered in section 3 |
 
@@ -201,7 +201,7 @@ KSP, Kover, JaCoCo, Detekt, Spotless, ktlint, JUnit, MockK, Turbine, Robolectric
 - [x] Source code distribution rights (granted by the chosen licence).
 - [ ] Map provenance and commercial distribution rights.
 - [ ] Country metadata rights.
-- [ ] Launcher artwork rights.
+- [x] Launcher artwork rights (original artwork, 2026-12-17).
 - [x] Third-party dependency notices (inventory in section 3.1).
 - [x] Final approval of required attribution placement.
 
@@ -209,4 +209,3 @@ KSP, Kover, JaCoCo, Detekt, Spotless, ktlint, JUnit, MockK, Turbine, Robolectric
 
 1. World map asset provenance is unknown.
 2. Country metadata source and redistribution rights are unverified.
-3. Launcher artwork rights are unverified.
