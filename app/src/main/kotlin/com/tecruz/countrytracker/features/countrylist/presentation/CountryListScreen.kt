@@ -2,6 +2,8 @@
 
 package com.tecruz.countrytracker.features.countrylist.presentation
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -125,6 +127,7 @@ import com.tecruz.countrytracker.core.designsystem.preview.PreviewCountryListIte
 import com.tecruz.countrytracker.core.designsystem.preview.PreviewWrapper
 import com.tecruz.countrytracker.core.designsystem.preview.previewRegions
 import com.tecruz.countrytracker.core.domain.model.Region
+import com.tecruz.countrytracker.core.presentation.AppLinks
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.core.presentation.components.ReadFailureNotice
 import com.tecruz.countrytracker.core.presentation.resolve
@@ -217,6 +220,9 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
         transferEnabled = transferEnabled,
         onExportClick = { transferViewModel.onAction(TravelTransferAction.OnExportRequested) },
         onImportClick = { transferViewModel.onAction(TravelTransferAction.OnImportRequested) },
+        onPrivacyPolicyClick = {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.PRIVACY_POLICY)))
+        },
     )
 
     TravelTransferHost(
@@ -239,6 +245,7 @@ fun CountryListScreen(
     transferEnabled: Boolean = false,
     onExportClick: () -> Unit = {},
     onImportClick: () -> Unit = {},
+    onPrivacyPolicyClick: () -> Unit = {},
 ) {
     val windowSizeClass = LocalWindowSizeClass.current
     val hPadding = windowSizeClass.horizontalPadding()
@@ -343,6 +350,15 @@ fun CountryListScreen(
                                     onClick = {
                                         showTransferMenu = false
                                         onImportClick()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.privacy_policy)) },
+                                    // Always available: the policy link does not depend on
+                                    // transfer readiness or catalog state.
+                                    onClick = {
+                                        showTransferMenu = false
+                                        onPrivacyPolicyClick()
                                     },
                                 )
                             }

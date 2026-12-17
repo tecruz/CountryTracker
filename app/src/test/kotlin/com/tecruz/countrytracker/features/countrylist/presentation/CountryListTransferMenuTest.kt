@@ -68,6 +68,7 @@ class CountryListTransferMenuTest {
         fontScale: Float = 1f,
         onExport: () -> Unit = {},
         onImport: () -> Unit = {},
+        onPrivacyPolicy: () -> Unit = {},
     ) {
         composeTestRule.setContent {
             ProvideLocale(locale) {
@@ -84,6 +85,7 @@ class CountryListTransferMenuTest {
                             transferEnabled = transferEnabled,
                             onExportClick = onExport,
                             onImportClick = onImport,
+                            onPrivacyPolicyClick = onPrivacyPolicy,
                         )
                     }
                 }
@@ -138,6 +140,17 @@ class CountryListTransferMenuTest {
     }
 
     @Test
+    fun `privacy policy stays available while transfer is disabled`() {
+        var opened = 0
+        setContent(transferEnabled = false, onPrivacyPolicy = { opened++ })
+
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+
+        composeTestRule.onNodeWithText("Privacy policy").assertIsEnabled().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
     @Config(qualifiers = "pt-rPT")
     fun `portuguese menu labels are translated`() {
         setContent(locale = Locale.forLanguageTag("pt-PT"))
@@ -146,6 +159,7 @@ class CountryListTransferMenuTest {
 
         composeTestRule.onNodeWithText("Exportar registos de viagem").assertExists()
         composeTestRule.onNodeWithText("Importar registos de viagem").assertExists()
+        composeTestRule.onNodeWithText("Política de privacidade").assertExists()
     }
 
     @Test
