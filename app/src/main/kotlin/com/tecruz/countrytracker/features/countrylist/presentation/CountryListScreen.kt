@@ -2,6 +2,9 @@
 
 package com.tecruz.countrytracker.features.countrylist.presentation
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -73,6 +76,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
@@ -161,7 +165,10 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
     val transferAbandonedPickers by transferViewModel.abandonedPickers.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val errorDismissText = stringResource(R.string.error_dismiss)
+    val privacyUnavailableText = stringResource(R.string.privacy_policy_unavailable)
+    val copyLinkText = stringResource(R.string.copy_link)
     val stateErrorText = state.error?.resolve()
     val mapErrorText = mapState.error?.resolve()
     val canonicalDataReady = state.catalogStatus == DataReadStatus.Ready &&
@@ -221,7 +228,28 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
         onExportClick = { transferViewModel.onAction(TravelTransferAction.OnExportRequested) },
         onImportClick = { transferViewModel.onAction(TravelTransferAction.OnImportRequested) },
         onPrivacyPolicyClick = {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.PRIVACY_POLICY)))
+            // A missing or blocked browser must not crash the app; offer the URL instead.
+            val reportUnavailable = {
+                scope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = privacyUnavailableText,
+                        actionLabel = copyLinkText,
+                        withDismissAction = true,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText(copyLinkText, AppLinks.PRIVACY_POLICY))
+                    }
+                }
+                Unit
+            }
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.PRIVACY_POLICY)))
+            } catch (_: ActivityNotFoundException) {
+                reportUnavailable()
+            } catch (_: SecurityException) {
+                reportUnavailable()
+            }
         },
     )
 

@@ -188,20 +188,11 @@ The current application has no identified account system. If accounts are introd
 
 Do not implement speculative account functionality under #140.
 
-## 8. Policy access and publication plan
+## 8. Policy access and publication
 
-`CountryListScreen.kt` already has a `TopAppBar`, and its overflow menu now contains only **Export travel records** and **Import travel records**. There is still no About screen or policy-link menu.
+The policy is published at the stable URL `https://tecruz.github.io/CountryTracker/privacy-policy.html` and is reachable from the country-list overflow menu (PR #212). The menu action opens the external browser only: no WebView and no `INTERNET` permission are added. If no browser can handle the link, the app reports it and offers to copy the URL instead of crashing.
 
-The smallest suitable in-app integration after an approved URL exists:
-
-1. Add a privacy-policy action to the existing `TopAppBar` in `CountryListScreen.kt`.
-2. Add the user-visible label to both `app/src/main/res/values/strings.xml` and `app/src/main/res/values-pt-rPT/strings.xml`, and the approved URL to `app/src/main/res/values/strings.xml`, once the owner approves a URL.
-3. Open the approved HTTPS URL with Compose's `LocalUriHandler` or an external browser intent.
-4. Handle the absence of a browser gracefully.
-
-This needs no new navigation destination, ViewModel, Koin module, WebView, or app-level `INTERNET` permission.
-
-The UI change is deferred from #140 because there is no approved stable public policy URL yet; linking to a placeholder or unapproved draft would produce a broken or premature release feature. The eventual URL must be publicly accessible, stable, readable without authentication, and controlled by the responsible owner.
+The URL is defined once in `AppLinks.kt`; the English and pt-PT labels are `privacy_policy`. The action stays available when catalog data or transfer readiness is unavailable.
 
 ## 9. Manual verification checklist
 
@@ -224,7 +215,7 @@ Device-dependent items cannot be run in this environment (no emulator or device)
 | PRIV-13 | Perform export and import in airplane mode | Both work through a local provider; no app network activity | Not run on device; test-only provider covers the resolver path in instrumented tests |
 | PRIV-14 | Rotate and kill the process during picker, preview and apply | Nothing is reapplied automatically; interrupted states are reported; preview after process death requires reselection | Not run on device; saved-state and recreation tests cover the state logic |
 
-When the approved policy link is implemented, extend `CountryListScreenComposableTest.kt` to verify that the privacy action is discoverable, opens exactly the approved URL, and handles browser-launch failure without crashing.
+Browser-launch failure is covered by `CountryListRootEventTest` (localized message and copyable URL); `CountryListTransferMenuTest` covers discoverability in both languages and availability independent of transfer readiness.
 
 ## 10. Authoritative references
 

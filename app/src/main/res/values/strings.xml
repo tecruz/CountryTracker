@@ -148,6 +148,8 @@
     <string name="transfer_export">Export travel records</string>
     <string name="transfer_import">Import travel records</string>
     <string name="privacy_policy">Privacy policy</string>
+    <string name="privacy_policy_unavailable">No app can open the privacy policy</string>
+    <string name="copy_link">Copy link</string>
     <string name="transfer_export_warning_title">Export travel records?</string>
     <string name="transfer_export_warning_includes">The file includes your visit dates, notes and ratings.</string>
     <string name="transfer_export_warning_not_encrypted">It is not encrypted. Anyone with access can read it.</string>

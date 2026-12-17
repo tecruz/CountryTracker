@@ -154,6 +154,8 @@
     <string name="transfer_export">Exportar registos de viagem</string>
     <string name="transfer_import">Importar registos de viagem</string>
     <string name="privacy_policy">Política de privacidade</string>
+    <string name="privacy_policy_unavailable">Nenhuma aplicação pode abrir a política de privacidade</string>
+    <string name="copy_link">Copiar ligação</string>
     <string name="transfer_export_warning_title">Exportar registos de viagem?</string>
     <string name="transfer_export_warning_includes">O ficheiro inclui as datas das suas visitas, notas e avaliações.</string>
     <string name="transfer_export_warning_not_encrypted">Não está encriptado. Qualquer pessoa com acesso ao ficheiro pode lê-lo.</string>
