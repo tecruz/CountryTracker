@@ -1,0 +1,179 @@
+package com.tecruz.countrytracker.screenshot
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.window.core.layout.WindowSizeClass
+import androidx.window.core.layout.computeWindowSizeClass
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailScreen
+import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailState
+import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
+import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
+import com.tecruz.countrytracker.features.countrylist.presentation.CountryListScreen
+import com.tecruz.countrytracker.features.countrylist.presentation.CountryListState
+import com.tecruz.countrytracker.features.countrylist.presentation.DataReadStatus
+import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.stopKoin
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Deterministic screenshot regression tests for the main screens.
+ *
+ * Locale, density, SDK, theme, data and animation are pinned. Goldens are only
+ * committed after the owner approves them, and must be recorded on Linux CI:
+ * Robolectric's native rendering differs between host operating systems. Until a
+ * golden exists its case is skipped, so pending approvals never fail a PR.
+ * Recording writes candidates to `app/build/outputs/roborazzi/candidates/`.
+ *
+ * Record on Linux: `./gradlew recordRoborazziDebug --tests '*ScreenshotRegressionTest*'`
+ * Verify: `./gradlew verifyRoborazziDebug --tests '*ScreenshotRegressionTest*'`
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34])
+class ScreenshotRegressionTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @After
+    fun tearDown() {
+        stopKoin()
+    }
+
+    private fun capture(name: String) {
+        val golden = File("src/test/screenshots/$name.png")
+        val recording = System.getProperty("roborazzi.test.record") == "true"
+        assumeTrue("Baseline $name awaits owner approval", recording || golden.exists())
+        // Recording never writes into the source tree: candidates are reviewed first,
+        // and only an approved image is copied to the golden path.
+        val output = if (recording) File("build/outputs/roborazzi/candidates/$name.png") else golden
+        output.parentFile?.mkdirs()
+        composeTestRule.onRoot().captureRoboImage(output.path)
+    }
+
+    private fun show(
+        widthDp: Float = 360f,
+        heightDp: Float = 640f,
+        darkTheme: Boolean = false,
+        content: @Composable () -> Unit,
+    ) {
+        val windowSizeClass = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(
+            widthDp = widthDp,
+            heightDp = heightDp,
+        )
+        composeTestRule.setContent {
+            // Fixed (non-dynamic) colours keep the rendering independent of the device.
+            CountryTrackerTheme(darkTheme = darkTheme, dynamicColor = false) {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                    content()
+                }
+            }
+        }
+    }
+
+    private val countries = listOf(
+        CountryListItem("PT", "Portugal", "Europe", true, "\uD83C\uDDF5\uD83C\uDDF9"),
+        CountryListItem("JP", "Japan", "Asia", true, "\uD83C\uDDEF\uD83C\uDDF5"),
+        CountryListItem("US", "United States", "North America", false, "\uD83C\uDDFA\uD83C\uDDF8"),
+    )
+
+    private fun listState() = CountryListState(
+        countries = countries,
+        allCountries = countries,
+        visitedCountryCodes = setOf("PT", "JP"),
+        visitedCount = 2,
+        totalCount = 3,
+        percentage = 67,
+        isLoading = false,
+        countriesStatus = DataReadStatus.Ready,
+        statisticsStatus = DataReadStatus.Ready,
+        visitedCodesStatus = DataReadStatus.Ready,
+        regionsStatus = DataReadStatus.Ready,
+    )
+
+    private val visitedDetail = CountryDetailUi(
+        code = "PT",
+        name = "Portugal",
+        region = "Europe",
+        visited = true,
+        visitedDate = 1_704_067_200_000L,
+        notes = "Lisboa e S\u00E3o Miguel",
+        rating = 5,
+        flagEmoji = "\uD83C\uDDF5\uD83C\uDDF9",
+    )
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun countryListCompact() {
+        show(widthDp = 360f) {
+            CountryListScreen(state = listState(), onAction = {})
+        }
+        capture("country_list_compact")
+    }
+
+    @Test
+    @Config(qualifiers = "w1100dp-h800dp-xhdpi")
+    fun countryListExpanded() {
+        show(widthDp = 1100f, heightDp = 800f) {
+            CountryListScreen(state = listState(), onAction = {})
+        }
+        capture("country_list_expanded")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun countryListCompactDark() {
+        show(widthDp = 360f, darkTheme = true) {
+            CountryListScreen(state = listState(), onAction = {})
+        }
+        capture("country_list_compact_dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun countryDetailVisited() {
+        show(widthDp = 360f) {
+            CountryDetailScreen(
+                state = CountryDetailState(country = visitedDetail, isLoading = false),
+                onAction = {},
+            )
+        }
+        capture("country_detail_visited")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun countryDetailUnvisited() {
+        show(widthDp = 360f) {
+            CountryDetailScreen(
+                state = CountryDetailState(
+                    country = visitedDetail.copy(
+                        code = "BR",
+                        name = "Brazil",
+                        region = "South America",
+                        visited = false,
+                        visitedDate = null,
+                        notes = "",
+                        rating = 0,
+                        flagEmoji = "\uD83C\uDDE7\uD83C\uDDF7",
+                    ),
+                    isLoading = false,
+                ),
+                onAction = {},
+            )
+        }
+        capture("country_detail_unvisited")
+    }
+}

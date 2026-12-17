@@ -720,11 +720,11 @@ Report locations:
 | Instrumented JaCoCo XML / HTML | `app/build/reports/jacoco/jacocoAndroidTestReport/` |
 | Combined JaCoCo | `app/build/reports/jacoco/jacocoCombinedReport/` |
 
-#### Visual regression follow-up
+#### Visual regression
 
-Screenshot testing is not implemented in #137: no screens are changed, no approved reference images exist, and adding a screenshot engine introduces a separate compatibility and review burden. Roborazzi is the recommended follow-up because the project already uses Robolectric 4.17, Compose UI testing, JUnit 4 and shared preview/adaptive-window infrastructure.
+Screenshot regression testing uses Roborazzi `1.82.0` (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.17, Compose UI testing and JUnit 4 stack. `ScreenshotRegressionTest` pins SDK 34, density, fixed non-dynamic colours, the window size class and its data, and captures the country list at 360dp and 1100dp, the dark list, and the visited and unvisited detail screens.
 
-A follow-up should verify compatibility with the AGP, Kotlin and Compose BOM versions listed in Technology Versions; add the plugin and test dependencies through the version catalog; capture deterministic states from the existing test data; commit reviewed golden images; compare screenshots on pull requests; and upload expected, actual and difference images on failure. Suggested initial cases are the country list at 360dp and 1100dp, country detail (unvisited at 360dp, visited at 1100dp) and the world map at 360dp with a known visited-country selection. Pin locale, density, font scale, theme, SDK, animation behavior and test data. The intended future commands are `./gradlew recordRoborazziDebug` and `./gradlew verifyRoborazziDebug`; they are not expected to work yet. Existing semantic Compose assertions remain in place but are not visual regression tests.
+Recording writes candidates to `app/build/outputs/roborazzi/candidates/` and never to the golden path. Goldens are committed only after the owner approves them, and because Robolectric's native rendering differs between host operating systems they must be recorded on Linux CI. Until a golden exists its case is skipped, so a pending approval cannot fail a pull request. CI runs the unit tests with `-Proborazzi.test.verify=true` and uploads `app/build/outputs/roborazzi/` and `app/src/test/screenshots/` when the job fails. Record with `./gradlew recordRoborazziDebug` and verify with `./gradlew verifyRoborazziDebug`. Existing semantic Compose assertions remain in place and are not replaced by the screenshots.
 
 ### CI Pipeline
 
@@ -810,7 +810,7 @@ The separate `.github/workflows/release.yml` workflow handles manual and release
 
 6. **Testing**
    - Expand UI test coverage with Compose Testing
-   - Add screenshot testing
+   - Approve screenshot goldens for the Roborazzi regression suite
 
 ## Code Style Guidelines
 

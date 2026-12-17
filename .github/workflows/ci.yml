@@ -48,7 +48,11 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build debug APK, run JVM tests and verify coverage
-        run: ./gradlew assembleDebug testDebugUnitTest koverXmlReport koverHtmlReport koverVerify --no-daemon
+        # roborazzi.test.verify compares approved screenshot goldens; cases whose
+        # golden is still awaiting owner approval are skipped by the test itself.
+        run: >-
+          ./gradlew assembleDebug testDebugUnitTest koverXmlReport koverHtmlReport koverVerify
+          -Proborazzi.test.verify=true --no-daemon
 
       - name: Upload unit test results
         uses: actions/upload-artifact@v7
@@ -66,6 +70,16 @@ jobs:
         with:
           name: unit-coverage-kover
           path: app/build/reports/kover/
+          retention-days: 7
+
+      - name: Upload screenshot diffs
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: screenshot-diffs
+          path: |
+            app/build/outputs/roborazzi/
+            app/src/test/screenshots/
           retention-days: 7
 
       - name: Upload unit test coverage to Codecov
