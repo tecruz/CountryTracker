@@ -11,6 +11,7 @@ import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailScreen
 import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailState
+import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesDialogContent
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.CountryListScreen
@@ -55,6 +56,12 @@ class ScreenshotRegressionTest {
     private fun capture(name: String) {
         val golden = File("src/test/screenshots/$name.png")
         val recording = System.getProperty("roborazzi.test.record") == "true"
+        // An approved baseline that disappears must fail, not silently remove coverage.
+        if (!recording && name in APPROVED_GOLDENS) {
+            check(golden.exists()) {
+                "Approved screenshot '$name' is missing. Restore it, or remove it from APPROVED_GOLDENS after review."
+            }
+        }
         assumeTrue("Baseline $name awaits owner approval", recording || golden.exists())
         // Recording never writes into the source tree: candidates are reviewed first,
         // and only an approved image is copied to the golden path.
@@ -175,5 +182,30 @@ class ScreenshotRegressionTest {
             )
         }
         capture("country_detail_unvisited")
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-xhdpi")
+    fun notesDialogShortLandscape() {
+        show(widthDp = 640f, heightDp = 360f) {
+            NotesDialogContent(
+                notes = "Lisboa e S\u00E3o Miguel",
+                onNotesChange = {},
+                onDismiss = {},
+                onSave = {},
+            )
+        }
+        capture("notes_dialog_short_landscape")
+    }
+
+    private companion object {
+        /** Owner-approved baselines; a missing file is a failure, not a skip. */
+        val APPROVED_GOLDENS = setOf(
+            "country_list_compact",
+            "country_list_expanded",
+            "country_list_compact_dark",
+            "country_detail_visited",
+            "country_detail_unvisited",
+        )
     }
 }
