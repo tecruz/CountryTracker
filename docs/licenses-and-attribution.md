@@ -37,11 +37,13 @@ For unresolved assets, obtain original source evidence or permission, or replace
 
 The resolved release runtime classpath contains 117 artifacts from 116 modules. Declared licences were read from each module's POM (from the Gradle cache, or fetched from Google Maven / Maven Central when Gradle had not cached it) and every artifact was scanned for `META-INF/AL2.0`, `META-INF/LGPL2.1`, and packaged license/notice files, including `classes.jar` inside AARs. 76 artifacts package at least one license or notice file, no artifact contains an `AL2.0` or `LGPL2.1` marker, and the only BSD-3-Clause artifact is `datastore-preferences-external-protobuf`. The complete per-artifact table is in section 3.1.
 
+AndroidX DataStore and its transitive artifacts were removed from the release graph on 2026-12-17 (#222): `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` no longer resolves `datastore` or `okio`. The DataStore rows below describe the earlier audited graph at `9ec1fea` and no longer ship.
+
 | SDK / library family | Maven coordinates (resolved) | Upstream license expectation | Packaged notice evidence | Status / remaining action |
 |---|---|---|---|---|
 | AndroidX Core / Activity / Lifecycle / SavedState | `androidx.core:core-ktx:1.19.1`, `androidx.activity:activity-compose:1.13.0`, `androidx.lifecycle:*:2.11.0`, `androidx.savedstate:savedstate:1.5.0` | Apache-2.0 | Apache-2.0 `LICENSE.txt` packaged for `lifecycle-common` and `lifecycle-common-java8`; not verified for every artifact | Capture per-artifact license evidence |
 | AndroidX Room / SQLite | `androidx.room:room-runtime:2.8.5`, `androidx.room:room-ktx:2.8.5`, `androidx.sqlite:sqlite:2.6.2` | Apache-2.0 | Apache-2.0 `LICENSE.txt` packaged for `room-common`; not verified for all artifacts | Capture per-artifact evidence |
-| AndroidX DataStore Preferences | `androidx.datastore:datastore-preferences:1.3.0` and transitive DataStore artifacts | Apache-2.0, except `datastore-preferences-external-protobuf:1.3.0` (BSD-3-Clause) | Apache-2.0 `LICENSE.txt` packaged for `datastore-core-okio` and `datastore-preferences-proto`; BSD-3-Clause `LICENSE.txt` packaged for `datastore-preferences-external-protobuf` | Declared but unused in production; retain the BSD copyright notice, conditions, and disclaimer in distributions |
+| AndroidX DataStore Preferences | `androidx.datastore:datastore-preferences:1.3.0` and transitive DataStore artifacts | Apache-2.0, except `datastore-preferences-external-protobuf:1.3.0` (BSD-3-Clause) | Apache-2.0 `LICENSE.txt` packaged for `datastore-core-okio` and `datastore-preferences-proto`; BSD-3-Clause `LICENSE.txt` packaged for `datastore-preferences-external-protobuf` | Removed from the release graph in #222; no longer shipped |
 | Jetpack Compose / Material / Adaptive | Compose UI 1.13.0, Material 3 1.5.0, Adaptive 1.3.0 | Apache-2.0 | Version markers packaged; full license text not verified for every artifact | Capture per-artifact evidence |
 | Navigation Compose | `androidx.navigation:navigation-compose:2.10.2` | Apache-2.0 | Not verified | Capture upstream license |
 | Material Icons Extended | `androidx.compose.material:material-icons-extended:1.7.8` | Apache-2.0 | Version marker only | Verify icon upstream terms and notices |
@@ -53,7 +55,7 @@ The resolved release runtime classpath contains 117 artifacts from 116 modules. 
 | Stately | `co.touchlab:stately-*:2.1.0` | Apache-2.0 (upstream) | Not verified | Capture upstream license |
 | Annotations / JSpecify | `org.jetbrains:annotations:23.0.0`, `org.jspecify:jspecify:1.0.0` | Apache-2.0 for both (confirmed in POM metadata) | Not verified in packaged artifacts | Capture per-artifact notice evidence |
 
-`datastore-preferences-external-protobuf:1.3.0` is BSD-3-Clause per its POM and its packaged `META-INF/androidx/datastore/datastore-preferences-external-protobuf/LICENSE.txt`. BSD-3-Clause requires redistributions to retain the copyright notice, the list of conditions, and the disclaimer; the license text is currently packaged in the release APK.
+`datastore-preferences-external-protobuf:1.3.0` is BSD-3-Clause per its POM and its packaged `META-INF/androidx/datastore/datastore-preferences-external-protobuf/LICENSE.txt`. BSD-3-Clause requires redistributions to retain the copyright notice, the list of conditions, and the disclaimer; the license text was packaged in the release APK until the dependency was removed in #222.
 
 No attribution text is listed as confirmed unless upstream evidence is captured. "Upstream license expectation" is not a verified artifact-level license.
 

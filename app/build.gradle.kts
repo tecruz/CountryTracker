@@ -388,9 +388,6 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
-    // DataStore
-    implementation(libs.androidx.datastore.preferences)
-
     // Unit Testing
     testImplementation(libs.bundles.testing)
     testImplementation(libs.robolectric)

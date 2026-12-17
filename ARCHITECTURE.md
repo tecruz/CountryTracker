@@ -778,7 +778,6 @@ The separate `.github/workflows/release.yml` workflow handles manual and release
 | Coroutines | 1.11.0 | Asynchronous operations |
 | Flow | (with Coroutines) | Reactive data streams |
 | Navigation Compose | 2.10.2 | Screen navigation |
-| DataStore | 1.3.0 | Preferences storage |
 | Splash Screen | 1.2.0 | Native splash screen API |
 | SavedStateHandle | (with Lifecycle 2.11.0) | Process death survival |
 <!-- versions:key-technologies:end -->
