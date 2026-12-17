@@ -551,7 +551,8 @@ fun CountryDetailScreen(
  * two cannot drift into different foreground/background pairs.
  */
 @Composable
-private fun datePickerColors(): DatePickerColors {    val colors = MaterialTheme.colorScheme
+private fun datePickerColors(): DatePickerColors {
+    val colors = MaterialTheme.colorScheme
     return DatePickerDefaults.colors(
         containerColor = colors.surface,
         titleContentColor = colors.onSurface,
