@@ -1,12 +1,9 @@
 # Country Tracker Privacy Policy
 
-> **DRAFT — Pending responsible owner approval.**
-> Not approved for publication or Google Play submission.
-
-Effective date: [OWNER TO CONFIRM]
-Developer: [OWNER TO CONFIRM]
-Support contact: [SUPPORT EMAIL TO BE PROVIDED]
-Public policy URL: [APPROVED HTTPS URL REQUIRED]
+Effective date: 17 December 2026
+Developer: tecruz
+Support contact: https://github.com/tecruz/CountryTracker/issues
+Public policy URL: https://tecruz.github.io/CountryTracker/privacy-policy.html
 
 Country Tracker is an Android application for keeping a personal record of the countries you have visited. This policy explains what the app stores, why it stores it, where it is kept, and how you can remove it.
 
@@ -95,9 +92,7 @@ Files created with **Export travel records** live outside the app's private stor
 
 ## 6. Third parties and monetization
 
-The reviewed implementation contains no advertising, analytics, crash-reporting, or billing SDK identified in production dependencies. The app does not share your travel records with third parties on its own: it makes no network requests and has no server or account. The only transfer is the one you deliberately start by exporting records to a document destination you choose in Android's system picker. If you choose a cloud-backed document provider, that provider may store or upload the file under its own terms (see §3).
-
-> **Internal note for the owner:** confirm before publication whether the release is free, paid, ad-supported, or otherwise monetized, and whether any purchase, advertising, analytics, or related SDK will be added before release. Do not publish speculative monetization terms.
+The reviewed implementation contains no advertising, analytics, crash-reporting, or billing SDK identified in production dependencies. The app is free and ad-free. It does not share your travel records with third parties on its own: it makes no network requests and has no server or account. The only transfer is the one you deliberately start by exporting records to a document destination you choose in Android's system picker. If you choose a cloud-backed document provider, that provider may store or upload the file under its own terms (see §3).
 
 ## 7. Security
 
@@ -105,23 +100,10 @@ Your records are kept in the Android system's application-private storage, which
 
 ## 8. Changes to this policy
 
-If this policy changes, the updated version will be published at the public policy URL and its effective date will be revised. [OWNER TO CONFIRM how users will be notified, if required.]
+If this policy changes, the updated version will be published at the public policy URL and its effective date will be revised.
 
 ## 9. Contact
 
-Questions about this policy or your data can be sent to [SUPPORT EMAIL TO BE PROVIDED].
-
----
-
-## Internal approval notes (remove before publication)
-
-- [ ] Confirm the responsible owner and developer identity.
-- [ ] Provide a monitored support email.
-- [ ] Provide and approve a stable public HTTPS URL.
-- [ ] Confirm the final monetization model and any release SDKs.
-- [ ] Confirm backup behavior against actual devices (see `docs/play-data-safety.md` and issue #136).
-- [ ] Confirm the note-deletion wording on a device.
-- [ ] Confirm whether a target audience / children's privacy section is required.
-- [ ] Re-review against the final release artifact before submitting to Google Play.
+Questions about this policy or your data can be sent to the support contact above (https://github.com/tecruz/CountryTracker/issues).
 
 Related documents: [Play data safety inventory](play-data-safety.md) · [Licenses and attribution register](licenses-and-attribution.md)
