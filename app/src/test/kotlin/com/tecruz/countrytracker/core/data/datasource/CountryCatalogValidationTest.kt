@@ -54,8 +54,8 @@ class CountryCatalogValidationTest {
     }
 
     @Test
-    fun mapContainsExactly246ValidPaths() {
-        assertEquals(246, mapPaths.length())
+    fun mapContainsExactly241ValidPaths() {
+        assertEquals(241, mapPaths.length())
 
         val keys = mapPaths.keys()
         while (keys.hasNext()) {
@@ -70,18 +70,19 @@ class CountryCatalogValidationTest {
         val metadataCodes = metadata.keys().asSequence().toSet()
         val mapCodes = mapPaths.keys().asSequence().toSet()
 
-        // Known reviewed exceptions: UM exists only in metadata; GO and JU exist only in the map.
+        // Known reviewed exceptions: four tiny territories have no Natural Earth
+        // geometry at this scale, and no map code lacks a catalog entry.
         assertEquals(
             "Unexpected metadata-only codes: ${metadataCodes - mapCodes}",
-            setOf("UM"),
+            setOf("GI", "TK", "UM", "VA"),
             metadataCodes - mapCodes,
         )
         assertEquals(
             "Unexpected map-only codes: ${mapCodes - metadataCodes}",
-            setOf("GO", "JU"),
+            emptySet<String>(),
             mapCodes - metadataCodes,
         )
-        assertEquals(244, metadataCodes.intersect(mapCodes).size)
+        assertEquals(241, metadataCodes.intersect(mapCodes).size)
     }
 
     @Test
