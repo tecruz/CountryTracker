@@ -185,9 +185,22 @@ jobs:
           emulator-boot-timeout: 300
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash scripts/ci/run-instrumented.sh ${{ matrix.gradle_task }}
+          # One bounded retry only after a watchdog expiry (exit 124), on the already
+          # warm emulator. A test failure (exit 1) is never retried. The shorter
+          # per-run watchdog keeps two attempts inside the 35-minute job timeout.
+          script: |
+            set +e
+            bash scripts/ci/run-instrumented.sh ${{ matrix.gradle_task }}
+            status=$?
+            if [ "$status" -eq 124 ]; then
+              echo "Watchdog expired; retrying the instrumented run once on the warm emulator." >&2
+              bash scripts/ci/run-instrumented.sh ${{ matrix.gradle_task }}
+              exit $?
+            fi
+            exit "$status"
         env:
           INSTRUMENTED_API_LEVEL: ${{ matrix.api-level }}
+          INSTRUMENTED_GRADLE_TIMEOUT: 12m
 
       - name: Run instrumented tests
         if: matrix.cache_avd
