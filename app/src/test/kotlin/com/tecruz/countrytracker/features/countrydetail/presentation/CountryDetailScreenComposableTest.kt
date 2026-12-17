@@ -31,9 +31,11 @@ import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.domain.model.VisitDate
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesDialog
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
+import java.util.Calendar
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -630,6 +632,23 @@ class CountryDetailScreenComposableTest {
 
         // The ViewModel drains accepted writes before it emits NavigateBack.
         assertEquals(1, actions.count { it is CountryDetailAction.OnBackRequested })
+    }
+
+    @Test
+    fun `confirming an out-of-window date without a selection keeps the stored instant`() {
+        val stored = VisitDate.utcMidnight(2101, Calendar.JANUARY, 1)
+        setScreen(visitedCountry.copy(visitedDate = stored))
+
+        composeTestRule.onNodeWithContentDescription(string(R.string.content_desc_edit_date))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithText(string(R.string.ok)).performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(
+            "No date update expected, got ${actions.filterIsInstance<CountryDetailAction.OnUpdateVisitDate>()}",
+            actions.none { it is CountryDetailAction.OnUpdateVisitDate },
+        )
     }
 
     @Test

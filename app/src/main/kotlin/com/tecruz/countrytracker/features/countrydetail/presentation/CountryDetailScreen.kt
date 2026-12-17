@@ -233,6 +233,13 @@ fun CountryDetailScreen(
             yearRange = VisitDate.PICKER_MIN_YEAR..VisitDate.PICKER_MAX_YEAR,
             selectableDates = selectableDates,
         )
+        // A stored date outside the picker window is only shown through a seed.
+        // Track a deliberate day selection so confirming the unchanged seed does
+        // not replace the original instant.
+        var pickerSelectionChanged by remember(storedDate) { mutableStateOf(false) }
+        LaunchedEffect(datePickerState.selectedDateMillis) {
+            if (datePickerState.selectedDateMillis != pickerSeed) pickerSelectionChanged = true
+        }
 
         val pickerColors = datePickerColors()
         DatePickerDialog(
@@ -241,19 +248,21 @@ fun CountryDetailScreen(
                 TextButton(
                     onClick = {
                         // Confirming without changing the day keeps the stored instant
-                        // exactly, including an imported non-midnight time.
-                        val selected = datePickerState.selectedDateMillis
-                        val stored = country.visitedDate
-                        val date = if (selected != null && stored != null && VisitDate.isSameUtcDay(selected, stored)) {
-                            stored
-                        } else {
-                            selected
-                        }
-                        date?.let {
-                            if (datePickerEditsVisit) {
-                                onAction(CountryDetailAction.OnUpdateVisitDate(it))
-                            } else {
-                                onAction(CountryDetailAction.OnMarkAsVisited(it))
+                        // exactly, including an imported non-midnight time or a date the
+                        // picker cannot represent.
+                        val date = resolvePickedVisitDate(
+                            selected = datePickerState.selectedDateMillis,
+                            stored = country.visitedDate,
+                            selectionChanged = pickerSelectionChanged,
+                        )
+                        // A confirmation without a change must not enqueue a write.
+                        if (date != country.visitedDate) {
+                            date?.let {
+                                if (datePickerEditsVisit) {
+                                    onAction(CountryDetailAction.OnUpdateVisitDate(it))
+                                } else {
+                                    onAction(CountryDetailAction.OnMarkAsVisited(it))
+                                }
                             }
                         }
                         showDatePicker = false
@@ -542,8 +551,7 @@ fun CountryDetailScreen(
  * two cannot drift into different foreground/background pairs.
  */
 @Composable
-private fun datePickerColors(): DatePickerColors {
-    val colors = MaterialTheme.colorScheme
+private fun datePickerColors(): DatePickerColors {    val colors = MaterialTheme.colorScheme
     return DatePickerDefaults.colors(
         containerColor = colors.surface,
         titleContentColor = colors.onSurface,
@@ -562,6 +570,23 @@ private fun datePickerColors(): DatePickerColors {
         todayDateBorderColor = colors.actionOnSurface,
         dividerColor = colors.outlineVariant,
     )
+}
+
+/**
+ * The date to persist when the date picker is confirmed.
+ *
+ * [stored] is kept exactly when the selected day did not change (including an
+ * imported non-midnight instant) and when the picker was merely seeded for a
+ * stored date outside its representable window. An explicit selection wins.
+ */
+internal fun resolvePickedVisitDate(selected: Long?, stored: Long?, selectionChanged: Boolean): Long? = when {
+    selected == null -> null
+    stored == null -> selected
+    VisitDate.isSameUtcDay(selected, stored) -> stored
+    // Only a stored date the picker cannot represent can be "unchanged" while the
+    // selection differs from it; confirming the seed must keep the original.
+    VisitDate.isOutsidePicker(stored) && !selectionChanged -> stored
+    else -> selected
 }
 
 // region Previews
