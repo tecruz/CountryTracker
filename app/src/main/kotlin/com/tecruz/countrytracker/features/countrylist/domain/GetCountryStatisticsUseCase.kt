@@ -28,8 +28,18 @@ class GetCountryStatisticsUseCase(private val repository: CountryRepository) {
      * 244 of 245 as 100%.
      */
     private fun completionPercentage(visited: Int, total: Int): Int = when {
-        total <= 0 || visited <= 0 -> 0
-        visited >= total -> 100
-        else -> ((visited * 100.0) / total).roundToInt().coerceIn(1, 99)
+        total <= 0 || visited <= 0 -> PERCENT_NONE
+        visited >= total -> PERCENT_ALL
+        else -> ((visited * PERCENT_ALL) / total.toDouble()).roundToInt().coerceIn(
+            PERCENT_PARTIAL_MIN,
+            PERCENT_PARTIAL_MAX,
+        )
+    }
+
+    private companion object {
+        const val PERCENT_NONE = 0
+        const val PERCENT_ALL = 100
+        const val PERCENT_PARTIAL_MIN = 1
+        const val PERCENT_PARTIAL_MAX = 99
     }
 }
