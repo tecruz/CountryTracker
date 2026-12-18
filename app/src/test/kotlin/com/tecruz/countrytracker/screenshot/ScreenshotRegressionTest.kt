@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
@@ -26,6 +27,14 @@ import com.tecruz.countrytracker.features.countrylist.presentation.CountryListSt
 import com.tecruz.countrytracker.features.countrylist.presentation.DataReadStatus
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.WorldMapCanvas
 import com.tecruz.countrytracker.features.countrylist.presentation.components.worldmap.model.CountryPathData
+import com.tecruz.countrytracker.features.traveltransfer.domain.ImportMode
+import com.tecruz.countrytracker.features.traveltransfer.domain.ImportPlanner
+import com.tecruz.countrytracker.features.traveltransfer.domain.PersonalRecord
+import com.tecruz.countrytracker.features.traveltransfer.domain.TravelImportPreview
+import com.tecruz.countrytracker.features.traveltransfer.domain.TravelRecord
+import com.tecruz.countrytracker.features.traveltransfer.domain.TravelSnapshot
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferDialogs
+import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferState
 import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -63,6 +72,17 @@ class ScreenshotRegressionTest {
     }
 
     private fun capture(name: String) {
+        val (recording, output) = approvedOutput(name)
+        composeTestRule.onRoot().captureRoboImage(output.path)
+    }
+
+    /** Dialogs live in their own window, so they are captured through the dialog node. */
+    private fun captureDialog(name: String) {
+        val (_, output) = approvedOutput(name)
+        composeTestRule.onNode(isDialog()).captureRoboImage(output.path)
+    }
+
+    private fun approvedOutput(name: String): Pair<Boolean, File> {
         val golden = File("src/test/screenshots/$name.png")
         val recording = System.getProperty("roborazzi.test.record") == "true"
         // An approved baseline that disappears must fail, not silently remove coverage.
@@ -76,7 +96,7 @@ class ScreenshotRegressionTest {
         // and only an approved image is copied to the golden path.
         val output = if (recording) File("build/outputs/roborazzi/candidates/$name.png") else golden
         output.parentFile?.mkdirs()
-        composeTestRule.onRoot().captureRoboImage(output.path)
+        return recording to output
     }
 
     private fun show(
@@ -226,6 +246,60 @@ class ScreenshotRegressionTest {
             )
         }
         capture("world_map_visited")
+    }
+
+    private val transferCountries = listOf(
+        CountryListItem("PT", "Portugal", "Europe", true, "\uD83C\uDDF5\uD83C\uDDF9"),
+        CountryListItem("JP", "Japan", "Asia", true, "\uD83C\uDDEF\uD83C\uDDF5"),
+        CountryListItem("US", "United States", "North America", false, "\uD83C\uDDFA\uD83C\uDDF8"),
+    )
+
+    private fun importPreviewState(): TravelTransferState.Preview {
+        val planner = ImportPlanner()
+        val baseline = TravelSnapshot(
+            listOf(
+                PersonalRecord("JP", true, 200, "local notes", 4),
+                PersonalRecord("PT", true, 100, "local notes", 5),
+                PersonalRecord("US", false, null, "", 0),
+            ),
+        )
+        val imported = listOf(
+            TravelRecord("PT", 999, "imported notes", 1),
+            TravelRecord("US", 300, "new visit", 2),
+        )
+        val preview = TravelImportPreview(imported, baseline)
+        return TravelTransferState.Preview(
+            preview = preview,
+            mode = ImportMode.MERGE,
+            mergePlan = planner.plan(imported, baseline, ImportMode.MERGE),
+            replacePlan = planner.plan(imported, baseline, ImportMode.REPLACE),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun importPreview() {
+        show {
+            TravelTransferDialogs(
+                state = importPreviewState(),
+                onAction = {},
+                allCountries = transferCountries,
+            )
+        }
+        captureDialog("import_preview")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun confirmReplace() {
+        show {
+            TravelTransferDialogs(
+                state = TravelTransferState.ConfirmReplace(overwriteCount = 1, removalCount = 1),
+                onAction = {},
+                allCountries = transferCountries,
+            )
+        }
+        captureDialog("confirm_replace")
     }
 
     private companion object {
