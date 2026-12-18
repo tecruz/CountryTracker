@@ -129,6 +129,49 @@ class TravelTransferViewModelTest {
         }
 
     @Test
+    fun `a new export starts after the previous one was cancelled`() = runTest(testDispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { repository.export(any()) } coAnswers {
+            gate.await()
+            Result.Success(1)
+        }
+        val vm = viewModel()
+        vm.onAction(TravelTransferAction.OnExportRequested)
+        vm.onAction(TravelTransferAction.OnExportConfirmed)
+        val identity = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+        vm.onAction(
+            TravelTransferAction.OnPickerResult(
+                PickerKind.EXPORT,
+                identity,
+                TravelPickerResult.Selected("content://document"),
+            ),
+        )
+        assertEquals(TravelTransferState.Exporting, vm.state.value)
+        advanceUntilIdle()
+
+        vm.onAction(TravelTransferAction.OnDismiss)
+        assertTrue(vm.state.value is TravelTransferState.Failed)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        vm.onAction(TravelTransferAction.OnDismiss)
+        assertEquals(TravelTransferState.Idle, vm.state.value)
+
+        vm.onAction(TravelTransferAction.OnExportRequested)
+        vm.onAction(TravelTransferAction.OnExportConfirmed)
+        val secondIdentity = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+        vm.onAction(
+            TravelTransferAction.OnPickerResult(
+                PickerKind.EXPORT,
+                secondIdentity,
+                TravelPickerResult.Selected("content://document"),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(TravelTransferState.ExportSucceeded(1), vm.state.value)
+    }
+
+    @Test
     fun `export request shows the privacy warning before launching anything`() = runTest(testDispatcher) {
         val vm = viewModel()
         vm.onAction(TravelTransferAction.OnExportRequested)

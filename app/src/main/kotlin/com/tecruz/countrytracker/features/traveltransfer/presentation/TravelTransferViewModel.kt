@@ -279,6 +279,9 @@ class TravelTransferViewModel(
         // Bump first: a late completion from the cancelled attempt sees a newer
         // generation and cannot clear the guard or publish a result.
         operationGeneration.incrementAndGet()
+        // The cancelled attempt's own release can no longer match the generation,
+        // so the guard is freed here; otherwise no later transfer could ever start.
+        operationRunning.set(false)
         operationJob?.cancel()
         operationJob = null
         clearMarker()
