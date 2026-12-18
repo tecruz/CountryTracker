@@ -17,7 +17,6 @@ import com.tecruz.countrytracker.core.domain.model.VisitDate
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,7 +77,7 @@ class CountryDetailVisitEditingTest {
     }
 
     @Test
-    fun `confirming an out-of-window date without a selection keeps the stored instant`() {
+    fun `confirming an out-of-window date keeps the stored instant`() {
         val stored = VisitDate.utcMidnight(2101, Calendar.JANUARY, 1)
         setScreen(visitedCountry.copy(visitedDate = stored))
 
@@ -88,10 +87,8 @@ class CountryDetailVisitEditingTest {
         composeTestRule.onNodeWithText(string(R.string.ok)).performClick()
         composeTestRule.waitForIdle()
 
-        assertTrue(
-            "No date update expected, got ${actions.filterIsInstance<CountryDetailAction.OnUpdateVisitDate>()}",
-            actions.none { it is CountryDetailAction.OnUpdateVisitDate },
-        )
+        val dispatched = actions.filterIsInstance<CountryDetailAction.OnUpdateVisitDate>().single()
+        assertEquals(stored, dispatched.date)
     }
 
     @Test

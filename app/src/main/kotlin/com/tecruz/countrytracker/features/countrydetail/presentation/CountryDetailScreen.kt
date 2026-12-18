@@ -255,14 +255,13 @@ fun CountryDetailScreen(
                             stored = country.visitedDate,
                             selectionChanged = pickerSelectionChanged,
                         )
-                        // A confirmation without a change must not enqueue a write.
-                        if (date != country.visitedDate) {
-                            date?.let {
-                                if (datePickerEditsVisit) {
-                                    onAction(CountryDetailAction.OnUpdateVisitDate(it))
-                                } else {
-                                    onAction(CountryDetailAction.OnMarkAsVisited(it))
-                                }
+                        // A confirmation without a new selection still reports the
+                        // stored instant, as before; it is never the clamped seed.
+                        date?.let {
+                            if (datePickerEditsVisit) {
+                                onAction(CountryDetailAction.OnUpdateVisitDate(it))
+                            } else {
+                                onAction(CountryDetailAction.OnMarkAsVisited(it))
                             }
                         }
                         showDatePicker = false
