@@ -266,6 +266,21 @@ class SafDocumentStoreTest {
     }
 
     @Test
+    fun `cancellation while opening the destination prevents the write`() = runTest {
+        lateinit var job: Job
+        val output = ByteArrayOutputStream()
+        every { resolver.openOutputStream(uri, "wt") } answers {
+            // The provider returns only after the user cancelled the transfer.
+            job.cancel()
+            output
+        }
+        job = launch { store.write(location, byteArrayOf(1, 2, 3)) }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(0, output.size())
+    }
+
+    @Test
     fun `non-content destination is rejected`() = runTest {
         try {
             store.write("file:///tmp/records.json", byteArrayOf(1))

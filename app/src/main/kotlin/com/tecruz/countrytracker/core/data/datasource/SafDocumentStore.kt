@@ -111,6 +111,8 @@ class SafDocumentStore(
                 withContext(ioDispatcher) {
                     val stream = resolver.openOutputStream(uri, "wt") ?: throw DocumentAccessException.Write()
                     stream.use { output ->
+                        // Opening may have blocked past a cancellation; never write then.
+                        currentCoroutineContext().ensureActive()
                         output.write(payload)
                         output.flush()
                     }
