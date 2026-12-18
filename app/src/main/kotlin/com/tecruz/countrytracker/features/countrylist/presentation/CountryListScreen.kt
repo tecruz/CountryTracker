@@ -787,9 +787,9 @@ private fun ListTab(
 
     // Reset only when the query or filters actually change. A new composition
     // (returning from detail, rotation, process restoration) restores the saved
-    // scroll position instead of jumping to the first item.
-    val filterKey = "${state.debouncedSearchQuery}|${state.selectedRegion.id}|" +
-        "${state.showOnlyVisited}|$gridColumns"
+    // scroll position instead of jumping to the first item; a window-size change
+    // keeps each layout's own position.
+    val filterKey = "${state.debouncedSearchQuery}|${state.selectedRegion.id}|${state.showOnlyVisited}"
     var lastFilterKey by rememberSaveable { mutableStateOf(filterKey) }
     LaunchedEffect(filterKey) {
         if (filterKey == lastFilterKey) return@LaunchedEffect
