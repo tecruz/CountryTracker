@@ -6,7 +6,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -45,10 +47,10 @@ sealed class DocumentAccessException(message: String) : Exception(message) {
  * payload before this adapter opens the destination stream. Coroutine cancellation always
  * propagates and is never translated into an ordinary document failure.
  *
- * Both operations run under a bounded timeout with interruptible blocking, so a provider that
- * stops responding is reported as [DocumentAccessException.Timeout] instead of blocking the
- * workflow forever. A provider that ignores thread interruption can still hold its worker
- * thread, but the operation reports the timeout as soon as the blocked call returns.
+ * Both operations run under a bounded timeout, so a provider that stops responding is reported
+ * as [DocumentAccessException.Timeout] instead of blocking the workflow forever. A read or
+ * write that never returns cannot be preempted; the timeout is reported as soon as the blocked
+ * call returns, and the transfer UI can still abandon the workflow.
  */
 class SafDocumentStore(
     private val resolver: ContentResolver,
@@ -62,7 +64,7 @@ class SafDocumentStore(
         val uri = contentUri(location) ?: throw DocumentAccessException.Read()
         try {
             return bounded {
-                runInterruptible(ioDispatcher) {
+                withContext(ioDispatcher) {
                     val stream = resolver.openInputStream(uri) ?: throw DocumentAccessException.Read()
                     stream.use { readBounded(it, maxBytes) }
                 }
@@ -83,11 +85,13 @@ class SafDocumentStore(
     }
 
     /** Reads at most [maxBytes] plus one byte, so an oversized document is never loaded. */
-    private fun readBounded(input: InputStream, maxBytes: Int): ByteArray {
+    private suspend fun readBounded(input: InputStream, maxBytes: Int): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var total = 0
         while (true) {
+            // A stream may cancel this coroutine from inside read(); stop before looping again.
+            currentCoroutineContext().ensureActive()
             val remaining = maxBytes + 1 - total
             if (remaining <= 0) throw DocumentAccessException.TooLarge()
             val read = input.read(buffer, 0, minOf(buffer.size, remaining))
@@ -104,7 +108,7 @@ class SafDocumentStore(
         val uri = contentUri(location) ?: throw DocumentAccessException.Write()
         try {
             bounded {
-                runInterruptible(ioDispatcher) {
+                withContext(ioDispatcher) {
                     val stream = resolver.openOutputStream(uri, "wt") ?: throw DocumentAccessException.Write()
                     stream.use { output ->
                         output.write(payload)

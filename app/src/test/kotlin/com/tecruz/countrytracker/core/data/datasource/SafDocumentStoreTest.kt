@@ -62,7 +62,7 @@ class SafDocumentStoreTest {
     fun `read times out when the provider stops responding`() = runBlocking {
         every { resolver.openInputStream(uri) } returns object : InputStream() {
             override fun read(): Int {
-                Thread.sleep(30_000)
+                Thread.sleep(300)
                 return -1
             }
         }
@@ -83,7 +83,7 @@ class SafDocumentStoreTest {
     fun `write times out when the provider stops responding`() = runBlocking {
         every { resolver.openOutputStream(uri, "wt") } returns object : OutputStream() {
             override fun write(b: Int) {
-                Thread.sleep(30_000)
+                Thread.sleep(300)
             }
         }
         val bounded = SafDocumentStore(resolver, Dispatchers.IO, timeoutMillis = 100)
