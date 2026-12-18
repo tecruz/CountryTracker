@@ -161,6 +161,8 @@ class TravelRecordRepositoryImplTest {
         assertEquals(TransferError.FileTooLarge, (repository.preview(document) as Result.Failure).error)
         documentStore.readFailure = DocumentAccessException.Read()
         assertEquals(TransferError.DocumentReadFailed, (repository.preview(document) as Result.Failure).error)
+        documentStore.readFailure = DocumentAccessException.Timeout()
+        assertEquals(TransferError.DocumentReadFailed, (repository.preview(document) as Result.Failure).error)
     }
 
     @Test
@@ -474,6 +476,8 @@ class TravelRecordRepositoryImplTest {
         val preview = preview(listOf(TravelExchangeRecord("PT", true, 2, "b", 2)))
         documentStore.writeFailure = DocumentAccessException.Write()
 
+        assertEquals(TransferError.DocumentWriteFailed, (repository.export(document) as Result.Failure).error)
+        documentStore.writeFailure = DocumentAccessException.Timeout()
         assertEquals(TransferError.DocumentWriteFailed, (repository.export(document) as Result.Failure).error)
         assertTrue(repository.apply(preview, ImportMode.REPLACE) is Result.Success)
         val pt = database.countryDao().getCountryByCode("PT")!!

@@ -7,8 +7,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -32,7 +34,9 @@ class SafDocumentStoreTest {
     val koinResetRule = KoinResetRule()
 
     private val resolver = mockk<ContentResolver>()
-    private val store = SafDocumentStore(resolver)
+
+    // Virtual-time tests disable the wall-clock bound; timeout behavior has dedicated tests.
+    private val store = SafDocumentStore(resolver, timeoutMillis = 0)
     private val uri = Uri.parse("content://provider/document")
     private val location = uri.toString()
 
@@ -52,6 +56,47 @@ class SafDocumentStoreTest {
         } catch (_: CancellationException) {
             // Expected: cancellation must never become a DocumentAccessException.
         }
+    }
+
+    @Test
+    fun `read times out when the provider stops responding`() = runBlocking {
+        every { resolver.openInputStream(uri) } returns object : InputStream() {
+            override fun read(): Int {
+                Thread.sleep(30_000)
+                return -1
+            }
+        }
+        val bounded = SafDocumentStore(resolver, Dispatchers.IO, timeoutMillis = 100)
+
+        val started = System.nanoTime()
+        try {
+            bounded.read(location, 10)
+            org.junit.Assert.fail("Expected timeout")
+        } catch (failure: DocumentAccessException) {
+            assertTrue(failure is DocumentAccessException.Timeout)
+        }
+        val elapsedMillis = (System.nanoTime() - started) / 1_000_000
+        assertTrue("Timed out only after ${elapsedMillis}ms", elapsedMillis < 5_000)
+    }
+
+    @Test
+    fun `write times out when the provider stops responding`() = runBlocking {
+        every { resolver.openOutputStream(uri, "wt") } returns object : OutputStream() {
+            override fun write(b: Int) {
+                Thread.sleep(30_000)
+            }
+        }
+        val bounded = SafDocumentStore(resolver, Dispatchers.IO, timeoutMillis = 100)
+
+        val started = System.nanoTime()
+        try {
+            bounded.write(location, byteArrayOf(1))
+            org.junit.Assert.fail("Expected timeout")
+        } catch (failure: DocumentAccessException) {
+            assertTrue(failure is DocumentAccessException.Timeout)
+        }
+        val elapsedMillis = (System.nanoTime() - started) / 1_000_000
+        assertTrue("Timed out only after ${elapsedMillis}ms", elapsedMillis < 5_000)
     }
 
     @Test
