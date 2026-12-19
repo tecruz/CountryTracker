@@ -12,16 +12,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -522,6 +525,89 @@ class CountryListScreenComposableTest {
         visitedCodesStatus = DataReadStatus.Ready,
         regionsStatus = DataReadStatus.Ready,
     )
+
+    @Test
+    fun `restoring the list keeps the scroll position`() {
+        val entries = (1..55).map {
+            CountryListItemModel("Q$it", "Country ${100 + it}", "Europe", false, "XX")
+        }
+        val state = populatedState(countries = entries)
+        val restorationTester = StateRestorationTester(composeTestRule)
+
+        restorationTester.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides compactWindow()) {
+                    CountryListScreen(state = state, onAction = {})
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_list").performScrollToIndex(35)
+        composeTestRule.waitForIdle()
+        val before = scrollPosition()
+        assertTrue(before > 0f)
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.waitForIdle()
+
+        assertEquals(before, scrollPosition(), 1f)
+    }
+
+    @Test
+    fun `changing the window size keeps the list scroll position`() {
+        val entries = (1..55).map {
+            CountryListItemModel("Q$it", "Country ${100 + it}", "Europe", false, "XX")
+        }
+        var window by mutableStateOf(compactWindow())
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides window) {
+                    CountryListScreen(state = populatedState(countries = entries), onAction = {})
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_list").performScrollToIndex(35)
+        composeTestRule.waitForIdle()
+        val before = scrollPosition()
+        assertTrue(before > 0f)
+
+        window = mediumWindow()
+        composeTestRule.waitForIdle()
+        window = compactWindow()
+        composeTestRule.waitForIdle()
+
+        assertEquals(before, scrollPosition(), 1f)
+    }
+
+    @Test
+    fun `changing the search query scrolls the list back to the top`() {
+        val entries = (1..55).map {
+            CountryListItemModel("Q$it", "Country ${100 + it}", "Europe", false, "XX")
+        }
+        var state by mutableStateOf(populatedState(countries = entries))
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides compactWindow()) {
+                    CountryListScreen(state = state, onAction = {})
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_list").performScrollToIndex(30)
+        composeTestRule.waitForIdle()
+        assertTrue(scrollPosition() > 0f)
+
+        state = state.copy(searchQuery = "Q", debouncedSearchQuery = "Q")
+        composeTestRule.waitForIdle()
+
+        assertEquals(0f, scrollPosition(), 1f)
+    }
+
+    private fun scrollPosition(): Float = composeTestRule.onNodeWithTag("country_list")
+        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     @Test
     fun `search keyboard action retains query and clears focus`() {

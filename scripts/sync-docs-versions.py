@@ -151,7 +151,6 @@ def architecture_key_technologies(versions: dict[str, str]) -> str:
             ("Coroutines", versions["coroutines"], "Asynchronous operations"),
             ("Flow", "(with Coroutines)", "Reactive data streams"),
             ("Navigation Compose", versions["navigationCompose"], "Screen navigation"),
-            ("DataStore", versions["datastore"], "Preferences storage"),
             ("Splash Screen", versions["splashscreen"], "Native splash screen API"),
             ("SavedStateHandle", f"(with Lifecycle {versions['lifecycleRuntime']})", "Process death survival"),
         ),

@@ -5,15 +5,16 @@ Usage::
 
     python scripts/generate_world_map.py ne_50m_admin_0_countries.geojson
 
-The source is the Natural Earth 50m Admin 0 Countries layer, which is public
+The source is the Natural Earth 50m Admin 0 Map Units layer, which is public
 domain (https://www.naturalearthdata.com/about/terms-of-use/). Download the
 GeoJSON from the natural-earth-vector project and pass it as the argument; the
 catalog codes come from ``countries_metadata.json`` and the output is sorted by
 code so the result is deterministic.
 
 Projection: plate carree (equirectangular), fitted to the world-map viewport
-width and centred vertically. Rings are split at the antimeridian and
-simplified with Douglas-Peucker, exterior rings only.
+width and centred vertically. Rings are split at the antimeridian and simplified
+with Douglas-Peucker. Every ring is kept, so holes (enclaves) are subtracted;
+simplification adapts to the ring size so small territories are not collapsed.
 """
 
 from __future__ import annotations
@@ -103,8 +104,15 @@ def split_antimeridian(ring: list[tuple[float, float]]) -> list[list[tuple[float
 
 
 def ring_path(ring: list[tuple[float, float]]) -> str:
-    simplified = simplify(ring, TOLERANCE)
-    if len(simplified) < 3:
+    xs = [point[0] for point in ring]
+    ys = [point[1] for point in ring]
+    diagonal = ((max(xs) - min(xs)) ** 2 + (max(ys) - min(ys)) ** 2) ** 0.5
+    # A fixed tolerance collapses small islands into a line; scale it to the
+    # ring so every territory keeps its shape.
+    tolerance = min(TOLERANCE, diagonal / 200.0)
+    simplified = simplify(ring, tolerance)
+    # Fewer than three distinct vertices cannot be filled or hatched.
+    if len({(round(lon, 6), round(lat, 6)) for lon, lat in simplified}) < 3:
         return ""
     commands = []
     for index, (lon, lat) in enumerate(simplified):
@@ -122,12 +130,14 @@ def geometry_paths(geometry: dict) -> str:
         return ""
     paths = []
     for polygon in polygons:
-        # Exterior ring only: holes are sub-pixel at this scale and non-zero
-        # filling would paint them anyway.
-        for piece in split_antimeridian(polygon[0]):
-            path = ring_path(piece)
-            if path:
-                paths.append(path)
+        # Every ring, not only the exterior: holes (for example Lesotho inside
+        # South Africa) must be subtracted so enclaves stay visible. GeoJSON
+        # gives holes the opposite winding, which non-zero filling honours.
+        for ring in polygon:
+            for piece in split_antimeridian(ring):
+                path = ring_path(piece)
+                if path:
+                    paths.append(path)
     return "".join(paths)
 
 

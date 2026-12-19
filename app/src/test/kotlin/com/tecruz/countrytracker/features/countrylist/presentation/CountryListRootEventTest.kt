@@ -1,8 +1,15 @@
 package com.tecruz.countrytracker.features.countrylist.presentation
 
+import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -13,11 +20,13 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.test.core.app.ApplicationProvider
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
+import com.tecruz.countrytracker.core.presentation.AppLinks
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferAction
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferEvent
@@ -30,6 +39,7 @@ import io.mockk.verify
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -190,10 +200,41 @@ class CountryListRootEventTest {
         }
     }
 
-    private fun showRoot() {
+    @Test
+    fun `privacy policy launch failure is reported and the link can be copied`() {
+        showRoot(noBrowser = true)
+
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+        composeTestRule.onNodeWithText("Privacy policy").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("No app can open the privacy policy").assertExists()
+        composeTestRule.onNodeWithText("Copy link").performClick()
+        composeTestRule.waitForIdle()
+
+        val clipboard = ApplicationProvider.getApplicationContext<Context>()
+            .getSystemService(ClipboardManager::class.java)
+        assertEquals(AppLinks.PRIVACY_POLICY, clipboard?.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    private fun showRoot(noBrowser: Boolean = false) {
         composeTestRule.setContent {
+            val baseContext = LocalContext.current
+            val context = remember(baseContext, noBrowser) {
+                if (!noBrowser) {
+                    baseContext
+                } else {
+                    object : ContextWrapper(baseContext) {
+                        override fun startActivity(intent: Intent) {
+                            if (intent.action == Intent.ACTION_VIEW) throw ActivityNotFoundException()
+                            super.startActivity(intent)
+                        }
+                    }
+                }
+            }
             CountryTrackerTheme {
                 CompositionLocalProvider(
+                    LocalContext provides context,
                     LocalWindowSizeClass provides compactWindow,
                     LocalViewModelStoreOwner provides viewModelOwner,
                 ) {

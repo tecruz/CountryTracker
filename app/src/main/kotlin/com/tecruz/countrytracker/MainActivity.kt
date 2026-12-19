@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         splashScreen.setKeepOnScreenCondition { !viewModel.isInitialized.value }
 
         setContent {
-            val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
+            val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
             CountryTrackerTheme {
                 CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
                     Surface(

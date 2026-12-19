@@ -76,7 +76,7 @@ class TravelRecordRepositoryImpl(
             withContext(dispatcherProvider.io) { documentStore.write(document.location, payload) }
             Result.Success(records.size)
         } catch (failure: DocumentAccessException) {
-            Result.Failure(failure.toTransferError())
+            Result.Failure(failure.toTransferError(forWrite = true))
         }
     }
 
@@ -110,7 +110,7 @@ class TravelRecordRepositoryImpl(
                 documentStore.read(document.location, TravelExchangeContract.MAX_FILE_BYTES)
             }
         } catch (failure: DocumentAccessException) {
-            return Result.Failure(failure.toTransferError())
+            return Result.Failure(failure.toTransferError(forWrite = false))
         }
         return try {
             Result.Success(withContext(dispatcherProvider.default) { codec.decode(bytes) })
@@ -247,10 +247,15 @@ class TravelRecordRepositoryImpl(
         TravelExchangeError.DUPLICATE_MEMBER -> TransferError.DuplicateMember
     }
 
-    private fun DocumentAccessException.toTransferError(): TransferError = when (this) {
+    private fun DocumentAccessException.toTransferError(forWrite: Boolean): TransferError = when (this) {
         is DocumentAccessException.TooLarge -> TransferError.FileTooLarge
         is DocumentAccessException.Read -> TransferError.DocumentReadFailed
         is DocumentAccessException.Write -> TransferError.DocumentWriteFailed
+        is DocumentAccessException.Timeout -> if (forWrite) {
+            TransferError.DocumentWriteFailed
+        } else {
+            TransferError.DocumentReadFailed
+        }
     }
 
     private class TransferAbort(val error: TransferError) : Exception()

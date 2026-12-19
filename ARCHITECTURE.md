@@ -722,9 +722,9 @@ Report locations:
 
 #### Visual regression
 
-Screenshot regression testing uses Roborazzi `1.82.0` (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.17, Compose UI testing and JUnit 4 stack. `ScreenshotRegressionTest` pins SDK 34, density, fixed non-dynamic colours, the window size class and its data, and captures the country list at 360dp and 1100dp, the dark list, and the visited and unvisited detail screens.
+Screenshot regression testing uses Roborazzi `1.82.0` (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.17, Compose UI testing and JUnit 4 stack. `ScreenshotRegressionTest` pins SDK 34, density, fixed non-dynamic colours, the window size class and its data, and captures the country list at 360dp and 1100dp, the dark list, and the visited and unvisited detail screens. Pending cases for the real world map and the notes dialog in short landscape stay skipped until their baselines are approved.
 
-Recording writes candidates to `app/build/outputs/roborazzi/candidates/` and never to the golden path. Run the manual **Record Screenshots** workflow (`record-screenshots.yml`) on Linux, download the `screenshot-candidates` artifact, review it, and only then commit the approved images. Goldens are committed only after the owner approves them, and because Robolectric's native rendering differs between host operating systems they must be recorded on Linux CI. Until a golden exists its case is skipped, so a pending approval cannot fail a pull request. CI runs the unit tests with `-Proborazzi.test.verify=true` and uploads `app/build/outputs/roborazzi/` and `app/src/test/screenshots/` when the job fails. Record with `./gradlew recordRoborazziDebug` and verify with `./gradlew verifyRoborazziDebug`. Existing semantic Compose assertions remain in place and are not replaced by the screenshots.
+Recording writes candidates to `app/build/outputs/roborazzi/candidates/` and never to the golden path. Run the manual **Record Screenshots** workflow (`record-screenshots.yml`) on Linux, download the `screenshot-candidates` artifact, review it, and only then commit the approved images. Goldens are committed only after the owner approves them, and because Robolectric's native rendering differs between host operating systems they must be recorded on Linux CI. Cases without an approved baseline are skipped, but the approved baselines are declared explicitly: deleting one fails verification instead of silently dropping coverage. CI runs the unit tests with `-Proborazzi.test.verify=true` and uploads `app/build/outputs/roborazzi/` and `app/src/test/screenshots/` when the job fails. Record with `./gradlew recordRoborazziDebug` and verify with `./gradlew verifyRoborazziDebug`. Existing semantic Compose assertions remain in place and are not replaced by the screenshots.
 
 ### CI Pipeline
 
@@ -778,7 +778,6 @@ The separate `.github/workflows/release.yml` workflow handles manual and release
 | Coroutines | 1.11.0 | Asynchronous operations |
 | Flow | (with Coroutines) | Reactive data streams |
 | Navigation Compose | 2.10.2 | Screen navigation |
-| DataStore | 1.3.0 | Preferences storage |
 | Splash Screen | 1.2.0 | Native splash screen API |
 | SavedStateHandle | (with Lifecycle 2.11.0) | Process death survival |
 <!-- versions:key-technologies:end -->

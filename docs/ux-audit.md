@@ -4,6 +4,7 @@ Review and improve the visual experience of the main user flows.
 
 - **Issue:** [#132](https://github.com/tecruz/countrytracker/issues/132) (repository reference; no remote link is assumed)
 - **Baseline revision:** `734e161314c1530898483219d68af71e3610c175`
+- **Refreshed:** 2026-12-17 against `70528e2`. See the refresh table below; the original review is kept as history.
 - **Status:** Partial implementation delivered. Broader visual work is **pending owner review**.
 - **Screens and components reviewed:** `CountryListScreen` (list/grid, map, search, filters, statistics), `CountryDetailScreen` (hero, visit status, rating, notes, date picker), `NotesDialog`, `UnvisitedConfirmationDialog`, `SearchBar`, `FilterChips`, `CountryListItem`, `StatsCard`, `WorldMapCanvas`, `ReadFailureNotice`, `Theme.kt`, `Color.kt`, `MainActivity`, `AndroidManifest.xml` and the preview infrastructure.
 
@@ -16,7 +17,7 @@ This is a **source review** of the current implementation, cross-checked against
 
 No screenshots were captured in this environment (no emulator is available). Inferred visual problems are **not** presented as observed evidence. Screenshot slots below are placeholders, not fabricated images.
 
-## Prioritized findings
+## Prioritized findings (original review at `734e161`)
 
 Priorities describe user impact, not authorization to implement the whole backlog.
 
@@ -34,6 +35,30 @@ Priorities describe user impact, not authorization to implement the whole backlo
 | P1 | Notes | Draft uses `remember`, so a configuration change discards unsaved text | Confirmed | Preserve the draft with `rememberSaveable` |
 | P1 | Detail errors | The null-country branch returns a loading indicator before rendering the snackbar host | Confirmed | Design a recoverable error state |
 | P2 | Cross-screen | Typography, spacing, elevation, gradients and corner radii are frequently specified locally | Confirmed | Consolidate usage around existing design-system primitives |
+
+## Refresh 2026-12-17 (review at `70528e2`)
+
+Each original finding is re-checked against the current source and tests. No device screenshots were available, so "needs device" means the code is in place but visual/accessibility evidence is still missing.
+
+| Original finding | Status now | Evidence | Remaining |
+|---|---|---|---|
+| P0 deprecated status bar mutation | **Implemented** | `MainActivity` calls `enableEdgeToEdge()`; no `statusBarColor` assignment remains | Device screenshot |
+| P0 duplicated insets | **Implemented** | Scaffold is the single inset owner and screens call `consumeWindowInsets` | Device check |
+| P0 notes dialog height with IME | **Implemented** | Editor lines derive from available height; content scrolls; `safeDrawing` includes the IME | Real keyboard at 200% in EN and pt-PT |
+| P0 remove-visit action and surface | **Implemented** | Explicit "Remove visit" confirmation with loss warning on a themed surface | Device check |
+| P1 hardcoded white search/filter surfaces | **Implemented** | Components use `MaterialTheme.colorScheme` roles; contrast tests cover the pairs | Dynamic-theme device check |
+| P1 grid not reset on filter change | **Implemented** (#219) | The filter effect resets only the active layout, and only on a real filter change | - |
+| P1 map palette, hint, legend | **Implemented (partial)** | Localized hint and legend; map card uses a surface role; visited countries get outline and hatching | Palette stays intentionally branded; verify on device |
+| P1 hero pushes the primary action | **Outstanding** | `HeroCard` keeps a 240dp minimum plus a 300dp pulse | Landscape/large-font device review |
+| P1 rating selected-state distinction | **Needs device** | Theme-aware star tints and 48dp targets | Visual check |
+| P1 notes draft lost on recreation | **Implemented** | `rememberSaveable` plus a hoisted session draft | - |
+| P1 detail error branch | **Implemented** | Explicit NotFound/Unavailable states with Retry and Back | - |
+| P2 locally specified typography/spacing | **Outstanding** | Partially consolidated | Owner priorities |
+
+New observations since the original audit:
+
+- The detail top bar still fixes white content on `PrimaryGreen` (4.71:1 for normal text). It passes, but it bypasses the theme role pattern used elsewhere.
+- The approved screenshot goldens now cover list compact/expanded/dark and detail visited/unvisited; map, notes and import cases are pending approval.
 
 ## Implemented in this change set
 
@@ -71,6 +96,8 @@ Reuse the existing infrastructure rather than introducing a new theme or compone
 ## Screenshot and comparison matrix
 
 Screenshots must use equivalent data, viewport, theme, font scale and navigation mode. Capture the baseline from the recorded pre-change revision. Entries are intentionally placeholders.
+
+Since the original audit, five owner-approved Roborazzi goldens were added (`app/src/test/screenshots/`): list compact light, list compact dark, list expanded, detail visited and detail unvisited. The map, notes, import, removal and remaining adaptive/error entries are still pending.
 
 | Screenshot ID | Scenario | Before | After |
 |---|---|---|---|

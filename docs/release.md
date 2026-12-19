@@ -245,7 +245,10 @@ R8 mapping output:
 app/build/outputs/mapping/release/mapping.txt
 ```
 
-The mapping is not embedded in the AAB. The workflow uploads it as
+The AAB also carries an R8 mapping under
+`BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`, but that internal copy is not
+a substitute for the release mapping artifact. The workflow uploads
+`app/build/outputs/mapping/release/mapping.txt` as
 `country-tracker-<versionName>-<versionCode>-mapping` alongside the
 `country-tracker-<versionName>-<versionCode>` AAB artifact, so download the
 mapping from the same workflow run as the AAB it matches. Retain the mapping

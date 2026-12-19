@@ -28,7 +28,7 @@ Results (historical #140 audit; not repeated against the current revision):
 - `INTERNET` appeared only in `app/src/main/AndroidManifest.xml`. `DataError.Network.NO_INTERNET`, the `error_no_internet` string, and their tests are error-model remnants, not network operations.
 - No HTTP client, socket, WebView, URL opener, download manager, image loader, or other networking API was found in `app/src/main`. The only `http://` matches are XML namespace URIs.
 - No Firebase, analytics, crash-reporting, advertising, billing, or attribution SDK was found in production source, the app build file, or the version catalog.
-- No production `DataStore` or `SharedPreferences` usage was found. `DataStore` is declared as a dependency but appears unused. `SavedStateHandle` and `rememberSaveable` are used for restorable UI state. `Log.*` calls exist for local diagnostics, and Koin uses `androidLogger(Level.ERROR)`.
+- No production `DataStore` or `SharedPreferences` usage was found. `DataStore` was declared as a dependency but unused, and was removed in #222. `SavedStateHandle` and `rememberSaveable` are used for restorable UI state. `Log.*` calls exist for local diagnostics, and Koin uses `androidLogger(Level.ERROR)`.
 - Resolved graphs were inspected with `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` and `--configuration debugRuntimeClasspath`. Merged manifests were generated with `./gradlew :app:processDebugMainManifest :app:processReleaseMainManifest` and inspected in `app/build/intermediates/merged_manifest/{debug,release}/.../AndroidManifest.xml` plus `app/build/outputs/logs/manifest-merger-*-report.txt`.
 
 ## 2. Data inventory
@@ -68,14 +68,14 @@ Resolved runtime versions below are from the original #140 audit of the reviewed
 | AndroidX Lifecycle / SavedState | Lifecycle 2.11.0; SavedState 1.5.0 | Restorable UI/screen state | OS saved state | None | OS-managed | Source usage reviewed |
 | Jetpack Compose / Material / Adaptive | Compose BOM 2026.11.01 → Compose UI 1.13.0; Material 3 1.5.0 (catalog pin `1.5.0-rc01`); Adaptive 1.3.0 | Rendering and user interaction | None | None | Not applicable | Release graph resolved |
 | Navigation Compose | 2.10.2 | Navigation arguments and back stack | OS saved state | None | OS-managed | Source usage reviewed |
-| AndroidX DataStore Preferences | 1.3.0 | Declared dependency; no production use identified | No production DataStore file identified | None | Would be under `file` domain if used | Declared in `app/build.gradle.kts`; no source usage found |
+| AndroidX DataStore Preferences | 1.3.0 | Declared dependency; no production use identified | No production DataStore file identified | None | Would be under `file` domain if used | Removed in #222; no longer in the release graph |
 | Koin | 4.2.2 | Dependency injection and local error logging | None | None | Not applicable | `CountryTrackerApplication.kt` |
 | Kotlin Coroutines / Flow | 1.11.0 | In-process asynchronous work | None | None | Not applicable | Source usage reviewed |
 | Kotlin Serialization | JSON 1.13.0 | Local serialization (including type-safe navigation routes) | None | None | Not applicable | Source and graph |
 | AndroidX Core / Activity / Splash Screen | `core-ktx` 1.19.1; `activity-compose` 1.13.0; `core-splashscreen` 1.2.0 | Platform lifecycle integration; Core declares the app's signature-level dynamic-receiver permission | None | None | Not applicable | Merged manifest report shows `androidx.core:core:1.19.1` origin |
 | Material Icons Extended | 1.7.8 | Bundled UI icons | None | None | Not applicable | Release graph resolved |
 | ProfileInstaller / Startup Runtime | `profileinstaller` 1.4.0; `startup-runtime` 1.1.1 | Merged initialization provider and profile-install receiver; writes installation metadata (`profileinstaller_profileWrittenFor_lastUpdateTime.dat` and installed-profile state) under the app's files directory | App-private installation metadata | None | App-private `file` domain: configured for exclusion on API 24–30 and API 31+; actual device behavior unverified | Merged manifest; AAR class inspection; [Baseline Profiles guide](https://developer.android.com/topic/performance/baselineprofiles) |
-| Okio | 3.17.0 (transitive, via DataStore) | File I/O primitives | None by itself | None | Not applicable | Release graph resolved; no networking use found |
+| Okio | 3.17.0 (was transitive via DataStore) | File I/O primitives | None by itself | None | Not applicable | No longer in the release graph after #222 |
 | Emoji2 | 1.7.0 (transitive) | Emoji rendering; may request downloadable emoji fonts from a system font provider through `FontRequestEmojiCompatConfig` | No app-owned persistence identified; the system font provider may cache the font | Font request is delegated to the system font provider; the app has no `INTERNET` permission; provider behavior is outside the app and unverified | Not applicable to app data | Merged manifest; AAR class inspection; [EmojiCompat guide](https://developer.android.com/develop/ui/views/text/emoji) |
 | AndroidX Window | 1.5.0 (transitive) | Window/adaptive layout information | None | None | Not applicable | Release graph; optional uses-library entries |
 | Kotlin stdlib / annotations / JSpecify | `kotlin-stdlib` 2.4.21 (historical #140 resolved-graph evidence; the current catalog/plugin is Kotlin 2.5.0 and current `kotlin-stdlib` resolution is pending); annotations 23.0.0; JSpecify 1.0.0 | Language and annotation support | None | None | Not applicable | Original release graph; `docs/licenses-and-attribution.md:50` |
@@ -188,20 +188,11 @@ The current application has no identified account system. If accounts are introd
 
 Do not implement speculative account functionality under #140.
 
-## 8. Policy access and publication plan
+## 8. Policy access and publication
 
-`CountryListScreen.kt` already has a `TopAppBar`, and its overflow menu now contains only **Export travel records** and **Import travel records**. There is still no About screen or policy-link menu.
+The policy is published at the stable URL `https://tecruz.github.io/CountryTracker/privacy-policy.html` and is reachable from the country-list overflow menu (PR #212). The menu action opens the external browser only: no WebView and no `INTERNET` permission are added. If no browser can handle the link, the app reports it and offers to copy the URL instead of crashing.
 
-The smallest suitable in-app integration after an approved URL exists:
-
-1. Add a privacy-policy action to the existing `TopAppBar` in `CountryListScreen.kt`.
-2. Add the user-visible label to both `app/src/main/res/values/strings.xml` and `app/src/main/res/values-pt-rPT/strings.xml`, and the approved URL to `app/src/main/res/values/strings.xml`, once the owner approves a URL.
-3. Open the approved HTTPS URL with Compose's `LocalUriHandler` or an external browser intent.
-4. Handle the absence of a browser gracefully.
-
-This needs no new navigation destination, ViewModel, Koin module, WebView, or app-level `INTERNET` permission.
-
-The UI change is deferred from #140 because there is no approved stable public policy URL yet; linking to a placeholder or unapproved draft would produce a broken or premature release feature. The eventual URL must be publicly accessible, stable, readable without authentication, and controlled by the responsible owner.
+The URL is defined once in `AppLinks.kt`; the English and pt-PT labels are `privacy_policy`. The action stays available when catalog data or transfer readiness is unavailable.
 
 ## 9. Manual verification checklist
 
@@ -224,7 +215,7 @@ Device-dependent items cannot be run in this environment (no emulator or device)
 | PRIV-13 | Perform export and import in airplane mode | Both work through a local provider; no app network activity | Not run on device; test-only provider covers the resolver path in instrumented tests |
 | PRIV-14 | Rotate and kill the process during picker, preview and apply | Nothing is reapplied automatically; interrupted states are reported; preview after process death requires reselection | Not run on device; saved-state and recreation tests cover the state logic |
 
-When the approved policy link is implemented, extend `CountryListScreenComposableTest.kt` to verify that the privacy action is discoverable, opens exactly the approved URL, and handles browser-launch failure without crashing.
+Browser-launch failure is covered by `CountryListRootEventTest` (localized message and copyable URL); `CountryListTransferMenuTest` covers discoverability in both languages and availability independent of transfer readiness.
 
 ## 10. Authoritative references
 
