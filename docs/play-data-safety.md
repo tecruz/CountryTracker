@@ -1,16 +1,16 @@
 # Google Play Data Safety and Disclosure Inventory
 
-Status: DRAFT — Not submitted
-Owner approval: Pending
+Status: Owner reported the Play Console Data safety submission complete on 2026-12-19; the Console copy is not verifiable from the repository.
+Owner approval: Reported complete by the owner (2026-12-19)
 Package: `com.tecruz.countrytracker`
 Original #140 audit: `versionCode 1`, `versionName 1.0`; repository commit `734e161` with the #140 manifest change
 Source, backup configuration and version catalog cross-check: `6827d1a` (#171). Current release dependency resolution and packaged-artifact verification remain pending.
-Monetization model: [OWNER CONFIRMATION REQUIRED]
+Monetization model: Free and ad-free (owner decision recorded 2026-12-16, #138)
 Original audit date: 2026-12-13
 
 Related documents: [Privacy policy draft](privacy-policy.md) · [Licenses and attribution register](licenses-and-attribution.md)
 
-This is an internal release-preparation worksheet, not a submitted declaration. It records what was verified in the code and resolved dependency graph, and it separates those facts from answers that still need owner, device, or Play Console confirmation.
+This is an internal release-preparation worksheet, not the declaration submitted in Play Console. It records what was verified in the code and resolved dependency graph, and it separates those facts from answers that still need owner, device, or Play Console confirmation. The owner reports that the Data safety form was submitted on 2026-12-19; the submitted answers must be reconciled with this worksheet in Console.
 
 ## 1. Audit log
 
