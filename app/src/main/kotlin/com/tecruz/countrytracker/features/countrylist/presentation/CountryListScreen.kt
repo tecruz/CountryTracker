@@ -89,6 +89,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -96,6 +97,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -144,6 +146,7 @@ import com.tecruz.countrytracker.features.countrylist.presentation.model.TabItem
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferAction
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferHost
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferViewModel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
@@ -529,6 +532,20 @@ private fun MapTab(
 ) {
     // Visited codes are global, never derived from list filters.
     val visitedCountryCodes = state.visitedCountryCodes
+    // Visits without drawable geometry cannot be highlighted on the map; the
+    // legend says so instead of implying every visited country is visible.
+    val mapOutlineCodes = remember(mapState.status, mapState.paths) {
+        if (mapState.status == DataReadStatus.Ready) {
+            mapState.paths.mapTo(mutableSetOf()) { it.code }
+        } else {
+            emptySet()
+        }
+    }
+    val trackedWithoutOutline = if (mapState.status == DataReadStatus.Ready) {
+        visitedCountryCodes.count { it !in mapOutlineCodes }
+    } else {
+        0
+    }
     val scrollState = rememberScrollState()
     val retry = { onAction(CountryListAction.OnRetry) }
     var showCountryList by rememberSaveable { mutableStateOf(false) }
@@ -609,9 +626,22 @@ private fun MapTab(
         ) {
             val stackControls = maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.5f
             val legend: @Composable () -> Unit = {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LegendItem(color = MapVisitedLight, label = stringResource(R.string.map_legend_visited))
-                    LegendItem(color = LandColor, label = stringResource(R.string.map_legend_not_visited))
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LegendItem(color = MapVisitedLight, label = stringResource(R.string.map_legend_visited))
+                        LegendItem(color = LandColor, label = stringResource(R.string.map_legend_not_visited))
+                    }
+                    if (trackedWithoutOutline > 0) {
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.map_visited_without_outline,
+                                trackedWithoutOutline,
+                                trackedWithoutOutline,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             val toggle: @Composable () -> Unit = {
@@ -787,13 +817,39 @@ private fun ListTab(
     // scroll position instead of jumping to the first item; a window-size or
     // available-height change keeps the shared position.
     val filterKey = "${state.debouncedSearchQuery}|${state.selectedRegion.id}|${state.showOnlyVisited}"
-    var lastFilterKey by rememberSaveable { mutableStateOf(filterKey) }
-    LaunchedEffect(filterKey) {
-        if (filterKey == lastFilterKey) return@LaunchedEffect
+    // The initial state is a loading placeholder with default filters, not the
+    // restored selection. Comparing against it would reset the restored position
+    // before the real filters arrive, so only an authoritative state can signal
+    // a change, and the first one establishes the baseline.
+    val filtersAreAuthoritative = state.catalogStatus == DataReadStatus.Ready && !state.isLoading
+    // Kept separately from the lazy state: while a loading placeholder is the only
+    // item, the lazy state is clamped to the top and loses the restored position.
+    var savedIndex by rememberSaveable { mutableIntStateOf(0) }
+    var savedOffset by rememberSaveable { mutableIntStateOf(0) }
+    var lastFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(filterKey, filtersAreAuthoritative) {
+        if (!filtersAreAuthoritative) return@LaunchedEffect
+        val previous = lastFilterKey
         lastFilterKey = filterKey
-        // requestScrollToItem updates the position without waiting for a layout
-        // that may not be composed.
-        gridState.requestScrollToItem(0)
+        if (previous != null && previous != filterKey) {
+            savedIndex = 0
+            savedOffset = 0
+            // requestScrollToItem updates the position without waiting for a layout
+            // that may not be composed.
+            gridState.requestScrollToItem(0)
+        }
+    }
+    LaunchedEffect(gridState, filtersAreAuthoritative, visibleCountries) {
+        if (!filtersAreAuthoritative || visibleCountries.isEmpty()) return@LaunchedEffect
+        // Restore before tracking: the first tracked emission after loading is 0.
+        if (gridState.firstVisibleItemIndex == 0 && savedIndex > 0) {
+            gridState.requestScrollToItem(savedIndex, savedOffset)
+        }
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                savedIndex = index
+                savedOffset = offset
+            }
     }
 
     // The header moves between the fixed layout and the lazy-list fallback when the

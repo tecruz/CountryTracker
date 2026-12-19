@@ -3,7 +3,7 @@
 
 Usage::
 
-    python scripts/generate_world_map.py ne_50m_admin_0_countries.geojson
+    python scripts/generate_world_map.py ne_50m_admin_0_map_units.geojson
 
 The source is the Natural Earth 50m Admin 0 Map Units layer, which is public
 domain (https://www.naturalearthdata.com/about/terms-of-use/). Download the

@@ -38,6 +38,11 @@
         <item quantity="many">%1$d países destacados</item>
         <item quantity="other">%1$d países destacados</item>
     </plurals>
+    <plurals name="map_visited_without_outline">
+        <item quantity="one">%1$d país visitado não tem contorno e aparece apenas na lista de países</item>
+        <item quantity="many">%1$d países visitados não têm contorno e aparecem apenas na lista de países</item>
+        <item quantity="other">%1$d países visitados não têm contorno e aparecem apenas na lista de países</item>
+    </plurals>
     <string name="map_show_country_list">Mostrar lista de países</string>
     <string name="map_hide_country_list">Ocultar lista de países</string>
     <string name="map_country_list_expanded">Lista de países expandida</string>

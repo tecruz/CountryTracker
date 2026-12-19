@@ -32,6 +32,16 @@ class CountryCatalogValidationTest {
     private val mapPaths: JSONObject by lazy { JSONObject(readAsset("world_map_paths.json")) }
 
     @Test
+    fun noticeShipsTheUnicodePermissionNotice() {
+        val notice = readAsset("NOTICE")
+
+        assertTrue(notice.contains("Copyright © 1991-2026 Unicode, Inc."))
+        assertTrue(notice.contains("COPYRIGHT AND PERMISSION NOTICE"))
+        assertTrue(notice.contains("Permission is hereby granted"))
+        assertTrue(notice.contains("Except as contained in this notice"))
+    }
+
+    @Test
     fun catalogContainsExactly245ValidEntries() {
         assertEquals(245, metadata.length())
 
@@ -86,24 +96,36 @@ class CountryCatalogValidationTest {
     }
 
     @Test
-    fun mapEntriesAllHaveFillableRings() {
+    fun mapRingsAllHaveArea() {
         val keys = mapPaths.keys()
-        val unfillable = mutableListOf<String>()
+        val collapsed = mutableListOf<String>()
         while (keys.hasNext()) {
             val code = keys.next()
-            if (signedRingAreas(mapPaths.getString(code)).none { it != ZERO }) unfillable.add(code)
+            if (signedRingAreas(mapPaths.getString(code)).any { it == ZERO }) collapsed.add(code)
         }
 
-        assertEquals("Map entries without fillable rings: $unfillable", emptyList<String>(), unfillable)
+        assertEquals("Map entries with a collapsed ring: $collapsed", emptyList<String>(), collapsed)
     }
 
     @Test
     fun southAfricaKeepsItsLesothoHole() {
-        val rings = signedRingAreas(mapPaths.getString("ZA"))
+        val areas = signedRingAreas(mapPaths.getString("ZA"))
 
         // An exterior has one winding and an enclave hole the opposite one, so
         // non-zero filling subtracts the hole instead of painting over Lesotho.
-        assertTrue("Expected an exterior and a hole, got $rings", rings.any { it > ZERO } && rings.any { it < ZERO })
+        assertTrue("Expected an exterior and a hole, got $areas", areas.any { it > ZERO } && areas.any { it < ZERO })
+    }
+
+    @Test
+    fun southAfricaHoleMatchesLesothosOutline() {
+        val lesotho = rings(mapPaths.getString("LS")).maxBy { Math.abs(signedRingArea(it)) }
+        val holes = rings(mapPaths.getString("ZA")).filter { signedRingArea(it) < ZERO }
+
+        // A hole with different vertices would leave part of Lesotho covered.
+        assertTrue(
+            "No South Africa hole matches Lesotho's outline",
+            holes.any { hole -> hole.toSet() == lesotho.toSet() },
+        )
     }
 
     @Test
@@ -139,19 +161,22 @@ class CountryCatalogValidationTest {
     }
 
     /** Signed shoelace area per ring; opposite signs mean a hole in non-zero filling. */
-    private fun signedRingAreas(path: String): List<Double> = path.split("Z")
+    private fun signedRingAreas(path: String): List<Double> = rings(path).map(::signedRingArea)
+
+    private fun rings(path: String): List<List<Pair<Double, Double>>> = path.split("Z")
         .filter { it.isNotBlank() }
         .map { ring ->
-            val points = POINT_PATTERN.findAll(ring).map { match ->
+            POINT_PATTERN.findAll(ring).map { match ->
                 val (x, y) = match.value.drop(1).split(",")
                 x.toDouble() to y.toDouble()
             }.toList()
-            points.indices.sumOf { index ->
-                val (ax, ay) = points[index]
-                val (bx, by) = points[(index + 1) % points.size]
-                ax * by - bx * ay
-            } / TWICE_AREA
         }
+
+    private fun signedRingArea(points: List<Pair<Double, Double>>): Double = points.indices.sumOf { index ->
+        val (ax, ay) = points[index]
+        val (bx, by) = points[(index + 1) % points.size]
+        ax * by - bx * ay
+    } / TWICE_AREA
 
     private fun readAsset(name: String): String = context.assets.open(name).bufferedReader().use { it.readText() }
 

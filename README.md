@@ -29,7 +29,7 @@ A modern Android application for tracking countries you've visited around the wo
 - **Visit Tracking** - Mark countries as visited with date picker
 - **5-Star Rating System** - Rate your travel experiences
 - **Travel Notes** - Add personal notes up to 500 characters per country
-- **Export & Import** - Move visits, dates, notes and ratings between devices as a JSON file, with a preview, merge or replace, and cancellation at every step
+- **Export & Import** - Move visits, dates, notes and ratings between devices as a JSON file, with a preview and merge or replace. Export and import reads can be cancelled; applying an import is not cancellable because it may already be committing
 - **245 country and territory entries** across six regions.
   See [data protection and catalog coverage](docs/data-protection.md)
   for coverage limitations and backup behavior.
