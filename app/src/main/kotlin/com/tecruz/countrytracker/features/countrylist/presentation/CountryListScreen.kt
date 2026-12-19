@@ -794,13 +794,11 @@ private fun ListTab(
     LaunchedEffect(filterKey) {
         if (filterKey == lastFilterKey) return@LaunchedEffect
         lastFilterKey = filterKey
-        // Only one layout is composed at a time. Resetting the inactive state
-        // would suspend forever waiting for a layout that will never be measured.
-        if (gridColumns > 1) {
-            gridState.scrollToItem(0)
-        } else {
-            listState.scrollToItem(0)
-        }
+        // Reset both layouts, including the inactive one, so a later window-size
+        // change cannot reveal a stale position. requestScrollToItem updates the
+        // position without waiting for a layout that is not composed.
+        listState.requestScrollToItem(0)
+        gridState.requestScrollToItem(0)
     }
 
     // The header moves between the fixed layout and the lazy-list fallback when the
