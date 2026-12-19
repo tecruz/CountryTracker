@@ -626,22 +626,24 @@ private fun MapTab(
         ) {
             val stackControls = maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.5f
             val legend: @Composable () -> Unit = {
-                Column {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LegendItem(color = MapVisitedLight, label = stringResource(R.string.map_legend_visited))
-                        LegendItem(color = LandColor, label = stringResource(R.string.map_legend_not_visited))
-                    }
-                    if (trackedWithoutOutline > 0) {
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.map_visited_without_outline,
-                                trackedWithoutOutline,
-                                trackedWithoutOutline,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LegendItem(color = MapVisitedLight, label = stringResource(R.string.map_legend_visited))
+                    LegendItem(color = LandColor, label = stringResource(R.string.map_legend_not_visited))
+                }
+            }
+            // Kept out of the legend row: this notice is wider than both controls
+            // together and would leave the toggle with zero width beside it.
+            val missingOutlineNotice: @Composable () -> Unit = {
+                if (trackedWithoutOutline > 0) {
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.map_visited_without_outline,
+                            trackedWithoutOutline,
+                            trackedWithoutOutline,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             val toggle: @Composable () -> Unit = {
@@ -670,15 +672,19 @@ private fun MapTab(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     legend()
                     toggle()
+                    missingOutlineNotice()
                 }
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    legend()
-                    toggle()
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        legend()
+                        toggle()
+                    }
+                    missingOutlineNotice()
                 }
             }
         }

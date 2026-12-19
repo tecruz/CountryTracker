@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tecruz.countrytracker.core.data.datasource.WorldMapPathData
+import com.tecruz.countrytracker.test.clearSearchAndAwaitUnfilteredList
 import com.tecruz.countrytracker.test.searchListAndAwaitCountryItem
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -140,17 +141,21 @@ class CountryTrackerE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Step 11: Clear search to see all countries
-        composeTestRule.onNodeWithContentDescription("Clear search", useUnmergedTree = true)
-            .performClick()
-        composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithContentDescription("Clear search", useUnmergedTree = true)
-                .fetchSemanticsNodes().isEmpty()
-        }
+        // Step 11: Clear search to see all countries. The query is debounced, so
+        // wait for the unfiltered list, not just for the Clear button to vanish.
+        composeTestRule.clearSearchAndAwaitUnfilteredList()
 
-        // Step 12: Verify Brazil shows in the list. The list is lazy and Brazil
-        // is not near the top, so scroll to it instead of assuming it is composed.
-        composeTestRule.onNodeWithTag("country_list")
+        // Step 12: Verify Brazil shows in the list. The results are lazy and
+        // Brazil is far below the viewport, so scroll to it instead of assuming
+        // it is composed. Wide windows use the grid tag for the same list.
+        val resultsTag = if (composeTestRule.onAllNodesWithTag("country_grid")
+                .fetchSemanticsNodes().isNotEmpty()
+        ) {
+            "country_grid"
+        } else {
+            "country_list"
+        }
+        composeTestRule.onNodeWithTag(resultsTag)
             .performScrollToNode(hasTestTag("country_item_BR"))
         composeTestRule.onNodeWithTag("country_item_BR").assertIsDisplayed()
 

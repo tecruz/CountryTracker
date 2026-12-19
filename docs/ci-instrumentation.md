@@ -239,8 +239,9 @@ successful retry keeps `attempt-1/` for the unconditional artifact upload.
 The API 24 emulator retry wrapper is an outer invocation: before its one retry
 it copies the whole directory to
 `app/build/reports/instrumented-diagnostics-attempt-1/`, and it retries only a
-watchdog expiry classified as a pre-test installation stall. A timeout after a
-test started, or while verifying results, is returned unchanged.
+watchdog expiry classified as a pre-test installation stall with a healthy
+logcat capture and unambiguous result XML. A timeout after a test started,
+while verifying results, or with incomplete evidence is returned unchanged.
 `failure.txt` records the API level, task, attempt number, phase, original exit
 status and elapsed time, configured watchdog, installer timeout and remaining
 budget, capture health, XML availability and testcase presence, test-start and

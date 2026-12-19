@@ -8,7 +8,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.printToString
@@ -85,6 +87,28 @@ fun ComposeTestRule.searchListAndAwaitCountryItem(query: String, countryCode: St
         waitUntil(FINAL_WAIT_MS) { countryItemExists(itemTag) }
     } catch (failure: Throwable) {
         logSearchFailure(query, itemTag, failure)
+        throw failure
+    }
+}
+
+/**
+ * Clears the search field and waits until the unfiltered list is actually
+ * applied, not merely until the Clear button disappears.
+ *
+ * The query is debounced (300 ms), so the previous results stay visible for a
+ * moment after the field is empty. [firstCountryCode] is the first alphabetical
+ * row, which is composed only once the empty query has been applied (it cannot
+ * appear while a query that does not match it is active).
+ */
+fun ComposeTestRule.clearSearchAndAwaitUnfilteredList(firstCountryCode: String = "AF") {
+    val firstItemTag = "country_item_$firstCountryCode"
+    try {
+        onNodeWithContentDescription("Clear search", useUnmergedTree = true).performClick()
+        waitUntil(FINAL_WAIT_MS) {
+            searchFieldContains("") && countryItemExists(firstItemTag)
+        }
+    } catch (failure: Throwable) {
+        logSearchFailure("", firstItemTag, failure)
         throw failure
     }
 }

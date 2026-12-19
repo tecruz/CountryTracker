@@ -16,7 +16,9 @@ preserved_dir=${INSTRUMENTED_DIAGNOSTICS_ATTEMPT_ONE_DIR:-"$repo_root/app/build/
 
 # The wrapper records the attempt's phase and test evidence in failure.txt.
 # Only a watchdog expiry before any test evidence, classified as the known
-# installation stall, is retried.
+# installation stall, is retried. A capture that was not healthy or XML that
+# could not be inspected confidently also vetoes the retry, because the
+# absence of test evidence cannot be concluded from them.
 retry_is_justified() {
     local summary="$diagnostics_dir/failure.txt"
     if [[ ! -f $summary ]]; then
@@ -30,12 +32,23 @@ retry_is_justified() {
         "test_start_detected: false" \
         "testcase_xml_present: false" \
         "failed_xml_tests: none" \
+        "execution_evidence: false" \
+        "logcat_capture_healthy: true" \
         "classification: suspected pre-test installation stall"; do
         if ! grep -qxF "$required" "$summary"; then
             echo "Attempt evidence '$required' is missing; not retrying." >&2
             return 1
         fi
     done
+    local xml_state
+    xml_state=$(sed -n 's/^connected_xml: //p' "$summary")
+    case $xml_state in
+        none | empty) ;;
+        *)
+            echo "Result XML state '$xml_state' is not clearly empty; not retrying." >&2
+            return 1
+            ;;
+    esac
     return 0
 }
 

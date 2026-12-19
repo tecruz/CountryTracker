@@ -38,6 +38,8 @@ import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -340,6 +342,35 @@ class MapAccessibilityTest {
             .performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("3 countries total")
             .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h850dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `outline notice does not squeeze the country list toggle`() {
+        showMap(
+            visitedCodes = setOf("UM"),
+            countries = emptyList(),
+            allCountries = listOf(unitedStates, france, um),
+        )
+
+        // The notice is long; it must sit below the legend row instead of
+        // consuming the toggle's width in the side-by-side layout.
+        composeTestRule.onNodeWithText("Show country list").assertWidthIsAtLeast(48.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h850dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `outline notice does not squeeze the Portuguese country list toggle`() {
+        showMap(
+            visitedCodes = setOf("UM"),
+            countries = emptyList(),
+            allCountries = listOf(unitedStates, france, um),
+            locale = Locale.forLanguageTag("pt-PT"),
+        )
+
+        composeTestRule.onNodeWithText("Mostrar lista de países").assertWidthIsAtLeast(48.dp)
     }
 
     @Test
