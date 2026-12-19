@@ -319,6 +319,10 @@ class ScreenshotRegressionTest {
             "country_list_compact_dark",
             "country_detail_visited",
             "country_detail_unvisited",
+            "world_map_visited",
+            "notes_dialog_short_landscape",
+            "import_preview",
+            "confirm_replace",
         )
     }
 }

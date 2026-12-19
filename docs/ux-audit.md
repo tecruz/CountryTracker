@@ -58,7 +58,7 @@ Each original finding is re-checked against the current source and tests. No dev
 New observations since the original audit:
 
 - The detail top bar still fixes white content on `PrimaryGreen` (4.71:1 for normal text). It passes, but it bypasses the theme role pattern used elsewhere.
-- The approved screenshot goldens now cover list compact/expanded/dark and detail visited/unvisited; map, notes and import cases are pending approval.
+- The approved screenshot goldens now cover list compact/expanded/dark, detail visited/unvisited, the real world map, the notes dialog in short landscape, the import preview and the Replace confirmation.
 
 ## Implemented in this change set
 
