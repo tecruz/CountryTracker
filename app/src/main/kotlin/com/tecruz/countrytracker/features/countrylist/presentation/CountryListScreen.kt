@@ -35,16 +35,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -766,7 +762,9 @@ private fun ListTab(
     itemSpacing: Dp = 12.dp,
     gridColumns: Int = 1,
 ) {
-    val listState = rememberLazyListState()
+    // One scroll state for every layout: the standard and constrained areas and
+    // every column count share it, so changing the window size or opening the
+    // keyboard cannot reveal a different position.
     val gridState = rememberLazyGridState()
     val searchIndex = rememberCountrySearchIndex(state.allCountries)
     val visibleCountries = remember(
@@ -786,17 +784,15 @@ private fun ListTab(
 
     // Reset only when the query or filters actually change. A new composition
     // (returning from detail, rotation, process restoration) restores the saved
-    // scroll position instead of jumping to the first item; a window-size change
-    // keeps each layout's own position.
+    // scroll position instead of jumping to the first item; a window-size or
+    // available-height change keeps the shared position.
     val filterKey = "${state.debouncedSearchQuery}|${state.selectedRegion.id}|${state.showOnlyVisited}"
     var lastFilterKey by rememberSaveable { mutableStateOf(filterKey) }
     LaunchedEffect(filterKey) {
         if (filterKey == lastFilterKey) return@LaunchedEffect
         lastFilterKey = filterKey
-        // Reset both layouts, including the inactive one, so a later window-size
-        // change cannot reveal a stale position. requestScrollToItem updates the
-        // position without waiting for a layout that is not composed.
-        listState.requestScrollToItem(0)
+        // requestScrollToItem updates the position without waiting for a layout
+        // that may not be composed.
         gridState.requestScrollToItem(0)
     }
 
@@ -851,7 +847,6 @@ private fun ListTab(
                     contentPadding = contentPadding,
                     itemSpacing = itemSpacing,
                     gridColumns = gridColumns,
-                    listState = listState,
                     gridState = gridState,
                     visibleCountries = visibleCountries,
                 )
@@ -908,7 +903,6 @@ private fun CountryResults(
     contentPadding: Dp,
     itemSpacing: Dp,
     gridColumns: Int,
-    listState: LazyListState,
     gridState: LazyGridState,
     visibleCountries: List<CountryListItemModel>,
 ) {
@@ -928,51 +922,28 @@ private fun CountryResults(
                 bottom = 8.dp,
             )
 
-            if (gridColumns > 1) {
-                // T035: Multi-column grid layout for medium/expanded screens
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridColumns),
-                    state = gridState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("country_grid"),
-                    contentPadding = listContentPadding,
-                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                    horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-                ) {
-                    gridItemsIndexed(
-                        items = visibleCountries,
-                        key = { _, country -> country.code },
-                    ) { index, country ->
-                        AnimatedCountryEntry(
-                            index = index,
-                            country = country,
-                            onAction = onAction,
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                }
-            } else {
-                // Compact: single-column LazyColumn
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("country_list"),
-                    contentPadding = listContentPadding,
-                ) {
-                    itemsIndexed(
-                        items = visibleCountries,
-                        key = { _, country -> country.code },
-                    ) { index, country ->
-                        AnimatedCountryEntry(
-                            index = index,
-                            country = country,
-                            onAction = onAction,
-                            modifier = Modifier.animateItem(),
-                        )
-                        Spacer(modifier = Modifier.height(itemSpacing))
-                    }
+            // One lazy layout type for every column count, sharing the scroll state
+            // with the constrained layout below.
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(gridColumns),
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(if (gridColumns > 1) "country_grid" else "country_list"),
+                contentPadding = listContentPadding,
+                verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+            ) {
+                gridItemsIndexed(
+                    items = visibleCountries,
+                    key = { _, country -> country.code },
+                ) { index, country ->
+                    AnimatedCountryEntry(
+                        index = index,
+                        country = country,
+                        onAction = onAction,
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         }
@@ -984,8 +955,8 @@ private fun CountryResults(
  * scrolling container so the results remain reachable.
  *
  * A single lazy layout type is used for every column count on purpose: the
- * header is movable content, and swapping between LazyColumn and LazyVerticalGrid
- * while it is scrolled deactivates its nodes mid-measure (a Compose crash).
+ * header is movable content, and swapping the lazy layout under it while it is
+ * scrolled deactivates its nodes mid-measure (a Compose crash).
  * The parameter list mirrors the lazy grid inputs plus the shared movable header.
  */
 @Suppress("LongParameterList")
