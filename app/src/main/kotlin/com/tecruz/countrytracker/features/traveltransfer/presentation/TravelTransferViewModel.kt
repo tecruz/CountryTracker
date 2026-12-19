@@ -254,6 +254,15 @@ class TravelTransferViewModel(
     }
 
     /**
+     * Clears the recovery marker only when the outcome still belongs to the current
+     * operation. A late result from a cancelled attempt must not erase the marker of
+     * a newer transfer, which would weaken process-death recovery for that transfer.
+     */
+    private fun clearMarkerIfCurrent(generation: Long) {
+        if (operationGeneration.get() == generation) clearMarker()
+    }
+
+    /**
      * Publishes a terminal state after freeing the guard. An action sent immediately
      * after observing the state therefore cannot be dropped by the operation that
      * produced it.
@@ -307,11 +316,11 @@ class TravelTransferViewModel(
             try {
                 when (val result = repository.export(TravelDocument(location))) {
                     is Result.Success -> {
-                        clearMarker()
+                        clearMarkerIfCurrent(generation)
                         publishOutcome(generation, TravelTransferState.ExportSucceeded(result.data))
                     }
                     is Result.Failure -> {
-                        clearMarker()
+                        clearMarkerIfCurrent(generation)
                         publishOutcome(
                             generation,
                             TravelTransferState.Failed(
@@ -326,7 +335,7 @@ class TravelTransferViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (unexpected: Exception) {
-                clearMarker()
+                clearMarkerIfCurrent(generation)
                 publishOutcome(
                     generation,
                     TravelTransferState.Failed(
@@ -462,7 +471,7 @@ class TravelTransferViewModel(
             try {
                 when (val result = repository.apply(preview, mode)) {
                     is Result.Success -> {
-                        clearMarker()
+                        clearMarkerIfCurrent(generation)
                         // Counts come from the confirmed plan, not a recomputation.
                         publishOutcome(
                             generation,
@@ -474,7 +483,7 @@ class TravelTransferViewModel(
                         )
                     }
                     is Result.Failure -> {
-                        clearMarker()
+                        clearMarkerIfCurrent(generation)
                         publishOutcome(
                             generation,
                             TravelTransferState.Failed(
@@ -487,7 +496,7 @@ class TravelTransferViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (unexpected: Exception) {
-                clearMarker()
+                clearMarkerIfCurrent(generation)
                 // An uncertain apply may already have committed: never offer a replay.
                 publishOutcome(
                     generation,

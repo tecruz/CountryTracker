@@ -172,6 +172,54 @@ class TravelTransferViewModelTest {
     }
 
     @Test
+    fun `a late export failure does not clear a newer transfer marker`() = runTest(testDispatcher) {
+        val saved = SavedStateHandle()
+        val secondRun = CompletableDeferred<Unit>()
+        lateinit var vm: TravelTransferViewModel
+        var calls = 0
+        coEvery { repository.export(any()) } coAnswers {
+            if (calls++ == 0) {
+                // Cancel this export and start a second one before returning late.
+                vm.onAction(TravelTransferAction.OnDismiss)
+                vm.onAction(TravelTransferAction.OnDismiss)
+                vm.onAction(TravelTransferAction.OnExportRequested)
+                vm.onAction(TravelTransferAction.OnExportConfirmed)
+                val next = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+                vm.onAction(
+                    TravelTransferAction.OnPickerResult(
+                        PickerKind.EXPORT,
+                        next,
+                        TravelPickerResult.Selected("content://second"),
+                    ),
+                )
+                Result.Failure(TransferError.DocumentWriteFailed)
+            } else {
+                secondRun.await()
+                Result.Success(1)
+            }
+        }
+        vm = viewModel(saved)
+        vm.onAction(TravelTransferAction.OnExportRequested)
+        vm.onAction(TravelTransferAction.OnExportConfirmed)
+        val identity = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+        vm.onAction(
+            TravelTransferAction.OnPickerResult(
+                PickerKind.EXPORT,
+                identity,
+                TravelPickerResult.Selected("content://first"),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            TravelTransferViewModel.MARKER_EXPORTING,
+            saved.get<String>(TravelTransferViewModel.KEY_MARKER),
+        )
+        secondRun.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
     fun `export request shows the privacy warning before launching anything`() = runTest(testDispatcher) {
         val vm = viewModel()
         vm.onAction(TravelTransferAction.OnExportRequested)
