@@ -166,6 +166,42 @@ android {
     }
 }
 
+/** Copies the root NOTICE into the app's assets without duplicating its text. */
+abstract class PackageNoticeTask : DefaultTask() {
+    @get:InputFile
+    abstract val notice: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun packageNotice() {
+        val destination =
+            outputDirectory
+                .get()
+                .asFile
+                .apply { mkdirs() }
+                .resolve("NOTICE")
+        notice.get().asFile.copyTo(destination, overwrite = true)
+    }
+}
+
+// The Unicode CLDR names require their copyright and permission notice to
+// accompany distributed copies. Ship the repository NOTICE as an asset, copied
+// rather than duplicated so the two cannot drift, and check it in the release
+// bundle in CI.
+val packageNotice =
+    tasks.register<PackageNoticeTask>("packageNotice") {
+        notice.set(rootProject.layout.projectDirectory.file("NOTICE"))
+        outputDirectory.set(layout.buildDirectory.dir("generated/noticeAssets"))
+    }
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(packageNotice, PackageNoticeTask::outputDirectory)
+    }
+}
+
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }

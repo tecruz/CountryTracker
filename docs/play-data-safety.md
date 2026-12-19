@@ -68,7 +68,7 @@ Resolved runtime versions below are from the original #140 audit of the reviewed
 | AndroidX Lifecycle / SavedState | Lifecycle 2.11.0; SavedState 1.5.0 | Restorable UI/screen state | OS saved state | None | OS-managed | Source usage reviewed |
 | Jetpack Compose / Material / Adaptive | Compose BOM 2026.11.01 → Compose UI 1.13.0; Material 3 1.5.0 (catalog pin `1.5.0-rc01`); Adaptive 1.3.0 | Rendering and user interaction | None | None | Not applicable | Release graph resolved |
 | Navigation Compose | 2.10.2 | Navigation arguments and back stack | OS saved state | None | OS-managed | Source usage reviewed |
-| AndroidX DataStore Preferences | 1.3.0 | Declared dependency; no production use identified | No production DataStore file identified | None | Would be under `file` domain if used | Removed in #222; no longer in the release graph |
+| AndroidX DataStore Preferences | 1.3.0, removed in #222 | No production use was identified | None | None | Not applicable | Was declared but unused; removed from the release graph |
 | Koin | 4.2.2 | Dependency injection and local error logging | None | None | Not applicable | `CountryTrackerApplication.kt` |
 | Kotlin Coroutines / Flow | 1.11.0 | In-process asynchronous work | None | None | Not applicable | Source usage reviewed |
 | Kotlin Serialization | JSON 1.13.0 | Local serialization (including type-safe navigation routes) | None | None | Not applicable | Source and graph |

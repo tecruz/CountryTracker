@@ -151,7 +151,8 @@ map highlights.
 
 A fresh installation has a statistics denominator of 245. An upgraded database may retain
 historical rows that are no longer in the catalog, producing a higher denominator. Percentages
-are rounded to the nearest integer (`visited * 100 / total`, using `roundToInt`).
+are rounded to the nearest integer, but 0% and 100% are reserved for their actual boundaries:
+a partial count is clamped to 1–99%, so 1 of 245 reads 1% and 244 of 245 reads 99%.
 
 ## 7. Data provenance and licensing
 

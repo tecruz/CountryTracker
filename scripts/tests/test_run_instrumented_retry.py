@@ -2,7 +2,8 @@
 """Offline tests for scripts/ci/run-instrumented-retry.sh.
 
 The real wrapper is replaced through INSTRUMENTED_WRAPPER with a fake that
-returns a planned sequence of statuses and records every invocation.
+returns a planned sequence of statuses, records every invocation and writes the
+attempt evidence a real wrapper would leave in failure.txt.
 """
 
 from __future__ import annotations
@@ -22,6 +23,17 @@ echo "$*" >> "$FAKE_CALLS"
 plan="$FAKE_PLAN"
 status=$(sed -n "$(wc -l < "$FAKE_CALLS")p" "$plan")
 echo "fake wrapper attempt status=${status:-0}" >&2
+if [[ ${status:-0} -ne 0 && -n ${FAKE_DIAGNOSTICS:-} ]]; then
+  mkdir -p "$FAKE_DIAGNOSTICS"
+  {
+    echo "phase: ${FAKE_PHASE:-gradle}"
+    echo "last_started_test: ${FAKE_LAST_STARTED:-none}"
+    echo "test_start_detected: ${FAKE_TEST_STARTED:-false}"
+    echo "testcase_xml_present: ${FAKE_XML_PRESENT:-false}"
+    echo "failed_xml_tests: ${FAKE_FAILED_TESTS:-none}"
+    echo "classification: ${FAKE_CLASSIFICATION:-suspected pre-test installation stall}"
+  } > "$FAKE_DIAGNOSTICS/failure.txt"
+fi
 exit "${status:-0}"
 """
 
@@ -36,11 +48,18 @@ class RetryPolicyTest(unittest.TestCase):
         self.calls = self.root / "calls.log"
         self.calls.touch()
         self.plan = self.root / "plan.txt"
+        self.diagnostics = self.root / "diagnostics"
+        self.preserved = self.root / "diagnostics-attempt-1"
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def run_retry(self, plan: list[int]) -> subprocess.CompletedProcess[str]:
+    def run_retry(
+        self,
+        plan: list[int],
+        write_evidence: bool = True,
+        **evidence: str,
+    ) -> subprocess.CompletedProcess[str]:
         self.plan.write_text("\n".join(str(status) for status in plan) + "\n", encoding="utf-8")
         environment = dict(os.environ)
         environment.update(
@@ -48,8 +67,12 @@ class RetryPolicyTest(unittest.TestCase):
                 "INSTRUMENTED_WRAPPER": str(self.wrapper),
                 "FAKE_CALLS": str(self.calls),
                 "FAKE_PLAN": str(self.plan),
-            }
+                "FAKE_DIAGNOSTICS": str(self.diagnostics) if write_evidence else "",
+                "INSTRUMENTED_DIAGNOSTICS_DIR": str(self.diagnostics),
+                "INSTRUMENTED_DIAGNOSTICS_ATTEMPT_ONE_DIR": str(self.preserved),
+            },
         )
+        environment.update({"FAKE_" + key.upper(): value for key, value in evidence.items()})
         return subprocess.run(
             ["bash", str(RETRY), "connectedDebugAndroidTest"],
             capture_output=True,
@@ -67,20 +90,45 @@ class RetryPolicyTest(unittest.TestCase):
         self.assertEqual(1, len(self.invocations()))
 
     def test_test_failure_is_never_retried(self) -> None:
-        result = self.run_retry([1, 0])
+        result = self.run_retry([1, 0], last_started="com.example.Test#failing")
         self.assertEqual(1, result.returncode)
         self.assertEqual(1, len(self.invocations()))
 
-    def test_watchdog_expiry_is_retried_once(self) -> None:
+    def test_pre_test_stall_is_retried_once(self) -> None:
         result = self.run_retry([124, 0])
         self.assertEqual(0, result.returncode)
         self.assertEqual(2, len(self.invocations()))
-        self.assertIn("retrying", result.stderr)
+        self.assertIn("Pre-test installation stall", result.stderr)
+
+    def test_timeout_after_test_start_is_not_retried(self) -> None:
+        result = self.run_retry(
+            [124, 0],
+            last_started="com.example.Test#first",
+            test_started="true",
+        )
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
+
+    def test_verification_timeout_is_not_retried(self) -> None:
+        result = self.run_retry([124, 0], phase="verify", last_started="com.example.Test#last")
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
+
+    def test_missing_attempt_evidence_is_not_retried(self) -> None:
+        result = self.run_retry([124, 0], write_evidence=False)
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
 
     def test_second_watchdog_expiry_propagates(self) -> None:
         result = self.run_retry([124, 124])
         self.assertEqual(124, result.returncode)
         self.assertEqual(2, len(self.invocations()))
+
+    def test_first_attempt_diagnostics_are_preserved_before_retry(self) -> None:
+        result = self.run_retry([124, 0])
+        self.assertEqual(0, result.returncode)
+        preserved = (self.preserved / "failure.txt").read_text(encoding="utf-8")
+        self.assertIn("classification: suspected pre-test installation stall", preserved)
 
     def test_other_statuses_are_not_retried(self) -> None:
         for status in (2, 7, 130, 137):

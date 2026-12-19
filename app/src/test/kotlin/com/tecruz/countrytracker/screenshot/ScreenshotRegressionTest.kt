@@ -230,10 +230,13 @@ class ScreenshotRegressionTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     fun worldMapWithVisits() {
-        // Parsing the full map asset is expensive; skip it until the baseline exists.
+        // Parsing the full map asset is expensive; skip it until the baseline is
+        // approved. Once it is listed in APPROVED_GOLDENS this passes, so a
+        // deleted golden fails in approvedOutput instead of skipping silently.
         assumeTrue(
             "Baseline world_map_visited awaits owner approval",
             System.getProperty("roborazzi.test.record") == "true" ||
+                "world_map_visited" in APPROVED_GOLDENS ||
                 File("src/test/screenshots/world_map_visited.png").exists(),
         )
         val context = ApplicationProvider.getApplicationContext<Context>()

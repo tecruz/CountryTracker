@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -26,13 +27,13 @@ import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
-import com.tecruz.countrytracker.core.presentation.AppLinks
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferAction
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferEvent
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferState
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferViewModel
 import com.tecruz.countrytracker.test.KoinResetRule
+import com.tecruz.countrytracker.test.ProvideLocale
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -49,6 +50,8 @@ import org.koin.core.context.stopKoin
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 class CountryListRootEventTest {
@@ -214,36 +217,75 @@ class CountryListRootEventTest {
 
         val clipboard = ApplicationProvider.getApplicationContext<Context>()
             .getSystemService(ClipboardManager::class.java)
-        assertEquals(AppLinks.PRIVACY_POLICY, clipboard?.primaryClip?.getItemAt(0)?.text?.toString())
+        assertEquals(
+            "https://tecruz.github.io/CountryTracker/privacy-policy.html",
+            clipboard?.primaryClip?.getItemAt(0)?.text?.toString(),
+        )
     }
 
-    private fun showRoot(noBrowser: Boolean = false) {
+    @Test
+    fun `privacy policy opens exactly the approved URL`() {
+        var launched: Intent? = null
+        showRoot(onLaunch = { launched = it })
+
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+        composeTestRule.onNodeWithText("Privacy policy").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(Intent.ACTION_VIEW, launched?.action)
+        assertEquals(
+            "https://tecruz.github.io/CountryTracker/privacy-policy.html",
+            launched?.data.toString(),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rPT")
+    fun `privacy policy launch failure is reported in Portuguese`() {
+        showRoot(noBrowser = true, locale = Locale.forLanguageTag("pt-PT"))
+
+        composeTestRule.onNodeWithContentDescription("Mais opções").performClick()
+        composeTestRule.onNodeWithText("Política de privacidade").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Nenhuma aplicação pode abrir a política de privacidade").assertExists()
+        composeTestRule.onNodeWithText("Copiar ligação").assertExists()
+    }
+
+    private fun showRoot(noBrowser: Boolean = false, onLaunch: ((Intent) -> Unit)? = null, locale: Locale? = null) {
         composeTestRule.setContent {
-            val baseContext = LocalContext.current
-            val context = remember(baseContext, noBrowser) {
-                if (!noBrowser) {
-                    baseContext
-                } else {
-                    object : ContextWrapper(baseContext) {
-                        override fun startActivity(intent: Intent) {
-                            if (intent.action == Intent.ACTION_VIEW) throw ActivityNotFoundException()
-                            super.startActivity(intent)
+            val content: @Composable () -> Unit = {
+                val baseContext = LocalContext.current
+                val context = remember(baseContext, noBrowser, onLaunch) {
+                    when {
+                        noBrowser -> object : ContextWrapper(baseContext) {
+                            override fun startActivity(intent: Intent) {
+                                if (intent.action == Intent.ACTION_VIEW) throw ActivityNotFoundException()
+                                super.startActivity(intent)
+                            }
                         }
+                        onLaunch != null -> object : ContextWrapper(baseContext) {
+                            override fun startActivity(intent: Intent) {
+                                onLaunch(intent)
+                            }
+                        }
+                        else -> baseContext
+                    }
+                }
+                CountryTrackerTheme {
+                    CompositionLocalProvider(
+                        LocalContext provides context,
+                        LocalWindowSizeClass provides compactWindow,
+                        LocalViewModelStoreOwner provides viewModelOwner,
+                    ) {
+                        CountryListRoot(
+                            onCountryClick = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
             }
-            CountryTrackerTheme {
-                CompositionLocalProvider(
-                    LocalContext provides context,
-                    LocalWindowSizeClass provides compactWindow,
-                    LocalViewModelStoreOwner provides viewModelOwner,
-                ) {
-                    CountryListRoot(
-                        onCountryClick = {},
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+            if (locale == null) content() else ProvideLocale(locale, content)
         }
         composeTestRule.waitForIdle()
     }

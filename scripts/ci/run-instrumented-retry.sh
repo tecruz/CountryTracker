@@ -1,21 +1,56 @@
 #!/usr/bin/env bash
-# Runs the instrumented wrapper, retrying once only after a watchdog expiry.
+# Runs the instrumented wrapper, retrying once only after a documented pre-test stall.
 #
-# A watchdog expiry (exit 124) means the emulator stalled before the run could
-# finish; the emulator is already warm, so one more bounded invocation is
-# usually enough. A test failure (exit 1), an installer failure, an interrupted
-# run or any other status is returned unchanged and never retried.
+# Exit 124 alone is not enough: the wrapper also uses it for a watchdog that
+# expires after tests started, and for a timeout while verifying results. A
+# retry is allowed only when the first attempt left evidence of a pre-test,
+# install-phase stall, so a slow or hung test is never silently rerun. The first
+# attempt's diagnostics are preserved before the second attempt starts.
 set -u
 
-wrapper=${INSTRUMENTED_WRAPPER:-"$(dirname "$0")/run-instrumented.sh"}
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+repo_root="$(cd "$script_dir/../.." && pwd)"
+wrapper=${INSTRUMENTED_WRAPPER:-"$script_dir/run-instrumented.sh"}
+diagnostics_dir=${INSTRUMENTED_DIAGNOSTICS_DIR:-"$repo_root/app/build/reports/instrumented-diagnostics"}
+preserved_dir=${INSTRUMENTED_DIAGNOSTICS_ATTEMPT_ONE_DIR:-"$repo_root/app/build/reports/instrumented-diagnostics-attempt-1"}
+
+# The wrapper records the attempt's phase and test evidence in failure.txt.
+# Only a watchdog expiry before any test evidence, classified as the known
+# installation stall, is retried.
+retry_is_justified() {
+    local summary="$diagnostics_dir/failure.txt"
+    if [[ ! -f $summary ]]; then
+        echo "No attempt diagnostics at $summary; not retrying." >&2
+        return 1
+    fi
+    local required
+    for required in \
+        "phase: gradle" \
+        "last_started_test: none" \
+        "test_start_detected: false" \
+        "testcase_xml_present: false" \
+        "failed_xml_tests: none" \
+        "classification: suspected pre-test installation stall"; do
+        if ! grep -qxF "$required" "$summary"; then
+            echo "Attempt evidence '$required' is missing; not retrying." >&2
+            return 1
+        fi
+    done
+    return 0
+}
 
 status=0
 bash "$wrapper" "$@" || status=$?
 
-if ((status == 124)); then
-  echo "Watchdog expired; retrying the instrumented run once on the warm emulator." >&2
-  bash "$wrapper" "$@"
-  exit $?
+if ((status == 124)) && retry_is_justified; then
+    # The second attempt reuses the diagnostics directory, so keep the first one.
+    if ! rm -rf "$preserved_dir" || ! cp -a "$diagnostics_dir" "$preserved_dir"; then
+        echo "Could not preserve the first attempt's diagnostics; not retrying." >&2
+        exit "$status"
+    fi
+    echo "Pre-test installation stall; retrying the instrumented run once on the warm emulator." >&2
+    bash "$wrapper" "$@"
+    exit $?
 fi
 
 exit "$status"

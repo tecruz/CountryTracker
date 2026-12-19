@@ -36,6 +36,10 @@
         <item quantity="one">%1$d country highlighted</item>
         <item quantity="other">%1$d countries highlighted</item>
     </plurals>
+    <plurals name="map_visited_without_outline">
+        <item quantity="one">%1$d visited country has no outline and is shown only in the country list</item>
+        <item quantity="other">%1$d visited countries have no outline and are shown only in the country list</item>
+    </plurals>
     <string name="map_show_country_list">Show country list</string>
     <string name="map_hide_country_list">Hide country list</string>
     <string name="map_country_list_expanded">Country list expanded</string>

@@ -151,6 +151,9 @@ class MapAccessibilityTest {
 
         composeTestRule.onNodeWithTag("world_map")
             .assertContentDescriptionEquals("Mapa-múndi: 1 país visitado. 0 países destacados.")
+        composeTestRule.onNodeWithText(
+            "1 país visitado não tem contorno e aparece apenas na lista de países",
+        ).assertExists()
     }
 
     @Test
@@ -324,6 +327,9 @@ class MapAccessibilityTest {
             .assertContentDescriptionEquals(
                 "World map: 1 country visited. 0 countries highlighted.",
             )
+        composeTestRule.onNodeWithText(
+            "1 visited country has no outline and is shown only in the country list",
+        ).assertExists()
 
         composeTestRule.onNodeWithText("Show country list").performClick()
 
