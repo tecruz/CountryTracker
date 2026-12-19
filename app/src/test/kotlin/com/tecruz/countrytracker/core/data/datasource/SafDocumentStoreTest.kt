@@ -100,6 +100,31 @@ class SafDocumentStoreTest {
     }
 
     @Test
+    fun `a timed-out destination that ignores interruption receives no payload`() = runBlocking {
+        val written = ByteArrayOutputStream()
+        every { resolver.openOutputStream(uri, "wt") } answers {
+            val deadline = System.nanoTime() + 300_000_000
+            while (System.nanoTime() < deadline) {
+                try {
+                    Thread.sleep(20)
+                } catch (_: InterruptedException) {
+                    // A real provider may ignore the interrupt and return late.
+                }
+            }
+            written
+        }
+        val bounded = SafDocumentStore(resolver, Dispatchers.IO, timeoutMillis = 100)
+
+        try {
+            bounded.write(location, byteArrayOf(1, 2, 3))
+            org.junit.Assert.fail("Expected timeout")
+        } catch (failure: DocumentAccessException) {
+            assertTrue(failure is DocumentAccessException.Timeout)
+        }
+        assertEquals(0, written.size())
+    }
+
+    @Test
     fun `reads a bounded document`() = runTest {
         val payload = byteArrayOf(1, 2, 3, 4)
         every { resolver.openInputStream(uri) } returns ByteArrayInputStream(payload)

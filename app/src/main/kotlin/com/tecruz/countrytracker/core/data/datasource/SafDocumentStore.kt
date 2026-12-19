@@ -63,9 +63,11 @@ class SafDocumentStore(
     @Suppress("TooGenericExceptionCaught") // Provider boundary: resolver and stream failures map to a typed error.
     override suspend fun read(location: String, maxBytes: Int): ByteArray {
         val uri = contentUri(location) ?: throw DocumentAccessException.Read()
-        val context = currentCoroutineContext()
         try {
             return bounded {
+                // Captured inside the timeout: once it fires, ensureActive must see the
+                // cancelled timeout job, not the still-active parent.
+                val context = currentCoroutineContext()
                 // Interrupts the blocking provider call when this coroutine is cancelled.
                 runInterruptible(ioDispatcher) {
                     val stream = resolver.openInputStream(uri) ?: throw DocumentAccessException.Read()
@@ -109,9 +111,11 @@ class SafDocumentStore(
     @Suppress("TooGenericExceptionCaught") // Provider boundary: resolver and stream failures map to a typed error.
     override suspend fun write(location: String, payload: ByteArray) {
         val uri = contentUri(location) ?: throw DocumentAccessException.Write()
-        val context = currentCoroutineContext()
         try {
             bounded {
+                // Captured inside the timeout: once it fires, ensureActive must see the
+                // cancelled timeout job, not the still-active parent.
+                val context = currentCoroutineContext()
                 // Interrupts the blocking provider call when this coroutine is cancelled.
                 runInterruptible(ioDispatcher) {
                     val stream = resolver.openOutputStream(uri, "wt") ?: throw DocumentAccessException.Write()
