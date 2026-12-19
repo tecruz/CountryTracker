@@ -354,12 +354,12 @@ never replays the file automatically and the user must review the current record
 retrying. An interrupted export may leave an empty or incomplete external document; retry with
 a fresh destination. Provider documents are never deleted automatically.
 
-Document reads and writes carry a one-minute timeout. The bound is cooperative: a blocked
-provider call cannot be preempted, so a failure is reported only once the call returns, and a
-provider that never returns leaves that background call stuck. The workflow itself does not
-wait on it. Export and import-read progress can be cancelled from the dialog, which abandons
-the operation and reports the interruption; the apply transaction cannot be cancelled, because
-it may already be committing.
+Document reads and writes carry a one-minute timeout and run interruptibly: cancelling or
+timing out a stalled provider interrupts its worker thread instead of retaining it. A provider
+that ignores interruption can still outlive the bound, in which case the failure is reported
+once the call returns; the workflow itself can already be abandoned from the dialog. Export and
+import-read progress can be cancelled; the apply transaction cannot, because it may already be
+committing.
 
 ### 8.4 Privacy, retention and recovery
 

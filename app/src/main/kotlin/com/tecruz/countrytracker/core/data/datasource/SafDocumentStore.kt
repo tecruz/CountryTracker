@@ -8,10 +8,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import kotlin.coroutines.CoroutineContext
 
 /** Opaque document access used by travel-record transfer. */
 interface TravelDocumentStore {
@@ -47,10 +48,10 @@ sealed class DocumentAccessException(message: String) : Exception(message) {
  * payload before this adapter opens the destination stream. Coroutine cancellation always
  * propagates and is never translated into an ordinary document failure.
  *
- * Both operations run under a bounded timeout, so a provider that stops responding is reported
- * as [DocumentAccessException.Timeout] instead of blocking the workflow forever. A read or
- * write that never returns cannot be preempted; the timeout is reported as soon as the blocked
- * call returns, and the transfer UI can still abandon the workflow.
+ * Both operations run under a bounded timeout on an interruptible dispatcher, so cancelling
+ * (or timing out) a stalled provider interrupts its worker thread instead of retaining it. A
+ * provider that ignores interruption can still outlive the bound; the timeout is then reported
+ * once the call returns, and the transfer UI can already abandon the workflow.
  */
 class SafDocumentStore(
     private val resolver: ContentResolver,
@@ -62,11 +63,13 @@ class SafDocumentStore(
     @Suppress("TooGenericExceptionCaught") // Provider boundary: resolver and stream failures map to a typed error.
     override suspend fun read(location: String, maxBytes: Int): ByteArray {
         val uri = contentUri(location) ?: throw DocumentAccessException.Read()
+        val context = currentCoroutineContext()
         try {
             return bounded {
-                withContext(ioDispatcher) {
+                // Interrupts the blocking provider call when this coroutine is cancelled.
+                runInterruptible(ioDispatcher) {
                     val stream = resolver.openInputStream(uri) ?: throw DocumentAccessException.Read()
-                    stream.use { readBounded(it, maxBytes) }
+                    stream.use { readBounded(it, maxBytes, context) }
                 }
             }
         } catch (_: DocumentAccessException.TooLarge) {
@@ -85,13 +88,13 @@ class SafDocumentStore(
     }
 
     /** Reads at most [maxBytes] plus one byte, so an oversized document is never loaded. */
-    private suspend fun readBounded(input: InputStream, maxBytes: Int): ByteArray {
+    private fun readBounded(input: InputStream, maxBytes: Int, context: CoroutineContext): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var total = 0
         while (true) {
             // A stream may cancel this coroutine from inside read(); stop before looping again.
-            currentCoroutineContext().ensureActive()
+            context.ensureActive()
             val remaining = maxBytes + 1 - total
             if (remaining <= 0) throw DocumentAccessException.TooLarge()
             val read = input.read(buffer, 0, minOf(buffer.size, remaining))
@@ -106,13 +109,15 @@ class SafDocumentStore(
     @Suppress("TooGenericExceptionCaught") // Provider boundary: resolver and stream failures map to a typed error.
     override suspend fun write(location: String, payload: ByteArray) {
         val uri = contentUri(location) ?: throw DocumentAccessException.Write()
+        val context = currentCoroutineContext()
         try {
             bounded {
-                withContext(ioDispatcher) {
+                // Interrupts the blocking provider call when this coroutine is cancelled.
+                runInterruptible(ioDispatcher) {
                     val stream = resolver.openOutputStream(uri, "wt") ?: throw DocumentAccessException.Write()
                     stream.use { output ->
                         // Opening may have blocked past a cancellation; never write then.
-                        currentCoroutineContext().ensureActive()
+                        context.ensureActive()
                         output.write(payload)
                         output.flush()
                     }
