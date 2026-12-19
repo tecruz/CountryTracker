@@ -16,6 +16,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -85,6 +86,137 @@ class TravelTransferViewModelTest {
         assertEquals(TravelTransferState.Idle, vm.state.value)
         assertEquals(TravelTransferViewModel.MARKER_IDLE, saved.get<String>(TravelTransferViewModel.KEY_MARKER))
         assertNull(saved.get<String>(TravelTransferViewModel.KEY_IDENTITY))
+    }
+
+    @Test
+    fun `cancelling a slow export reports an interrupted export and ignores the late result`() =
+        runTest(testDispatcher) {
+            val gate = CompletableDeferred<Unit>()
+            coEvery { repository.export(any()) } coAnswers {
+                gate.await()
+                Result.Success(1)
+            }
+            val saved = SavedStateHandle()
+            val vm = viewModel(saved)
+            vm.onAction(TravelTransferAction.OnExportRequested)
+            vm.onAction(TravelTransferAction.OnExportConfirmed)
+            val identity = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+            vm.onAction(
+                TravelTransferAction.OnPickerResult(
+                    PickerKind.EXPORT,
+                    identity,
+                    TravelPickerResult.Selected("content://document"),
+                ),
+            )
+            assertEquals(TravelTransferState.Exporting, vm.state.value)
+            advanceUntilIdle()
+
+            vm.onAction(TravelTransferAction.OnDismiss)
+
+            val failed = vm.state.value as TravelTransferState.Failed
+            assertEquals(TravelFailure.Interrupted(TransferOperation.EXPORT), failed.failure)
+            assertEquals(TransferRestart.EXPORT, failed.restart)
+            assertTrue(failed.documentMayBeIncomplete)
+            assertEquals(
+                TravelTransferViewModel.MARKER_IDLE,
+                saved.get<String>(TravelTransferViewModel.KEY_MARKER),
+            )
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(failed, vm.state.value)
+        }
+
+    @Test
+    fun `a new export starts after the previous one was cancelled`() = runTest(testDispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { repository.export(any()) } coAnswers {
+            gate.await()
+            Result.Success(1)
+        }
+        val vm = viewModel()
+        vm.onAction(TravelTransferAction.OnExportRequested)
+        vm.onAction(TravelTransferAction.OnExportConfirmed)
+        val identity = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+        vm.onAction(
+            TravelTransferAction.OnPickerResult(
+                PickerKind.EXPORT,
+                identity,
+                TravelPickerResult.Selected("content://document"),
+            ),
+        )
+        assertEquals(TravelTransferState.Exporting, vm.state.value)
+        advanceUntilIdle()
+
+        vm.onAction(TravelTransferAction.OnDismiss)
+        assertTrue(vm.state.value is TravelTransferState.Failed)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        vm.onAction(TravelTransferAction.OnDismiss)
+        assertEquals(TravelTransferState.Idle, vm.state.value)
+
+        vm.onAction(TravelTransferAction.OnExportRequested)
+        vm.onAction(TravelTransferAction.OnExportConfirmed)
+        val secondIdentity = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+        vm.onAction(
+            TravelTransferAction.OnPickerResult(
+                PickerKind.EXPORT,
+                secondIdentity,
+                TravelPickerResult.Selected("content://document"),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(TravelTransferState.ExportSucceeded(1), vm.state.value)
+    }
+
+    @Test
+    fun `a late export failure does not clear a newer transfer marker`() = runTest(testDispatcher) {
+        val saved = SavedStateHandle()
+        val secondRun = CompletableDeferred<Unit>()
+        lateinit var vm: TravelTransferViewModel
+        var calls = 0
+        coEvery { repository.export(any()) } coAnswers {
+            if (calls++ == 0) {
+                // Cancel this export and start a second one before returning late.
+                vm.onAction(TravelTransferAction.OnDismiss)
+                vm.onAction(TravelTransferAction.OnDismiss)
+                vm.onAction(TravelTransferAction.OnExportRequested)
+                vm.onAction(TravelTransferAction.OnExportConfirmed)
+                val next = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+                vm.onAction(
+                    TravelTransferAction.OnPickerResult(
+                        PickerKind.EXPORT,
+                        next,
+                        TravelPickerResult.Selected("content://second"),
+                    ),
+                )
+                Result.Failure(TransferError.DocumentWriteFailed)
+            } else {
+                secondRun.await()
+                Result.Success(1)
+            }
+        }
+        vm = viewModel(saved)
+        vm.onAction(TravelTransferAction.OnExportRequested)
+        vm.onAction(TravelTransferAction.OnExportConfirmed)
+        val identity = (vm.state.value as TravelTransferState.AwaitingExportDocument).identity
+        vm.onAction(
+            TravelTransferAction.OnPickerResult(
+                PickerKind.EXPORT,
+                identity,
+                TravelPickerResult.Selected("content://first"),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            TravelTransferViewModel.MARKER_EXPORTING,
+            saved.get<String>(TravelTransferViewModel.KEY_MARKER),
+        )
+        secondRun.complete(Unit)
+        advanceUntilIdle()
     }
 
     @Test

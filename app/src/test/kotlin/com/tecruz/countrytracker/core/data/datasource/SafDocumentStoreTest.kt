@@ -7,8 +7,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -32,7 +34,9 @@ class SafDocumentStoreTest {
     val koinResetRule = KoinResetRule()
 
     private val resolver = mockk<ContentResolver>()
-    private val store = SafDocumentStore(resolver)
+
+    // Virtual-time tests disable the wall-clock bound; timeout behavior has dedicated tests.
+    private val store = SafDocumentStore(resolver, timeoutMillis = 0)
     private val uri = Uri.parse("content://provider/document")
     private val location = uri.toString()
 
@@ -52,6 +56,72 @@ class SafDocumentStoreTest {
         } catch (_: CancellationException) {
             // Expected: cancellation must never become a DocumentAccessException.
         }
+    }
+
+    @Test
+    fun `read times out when the provider stops responding`() = runBlocking {
+        every { resolver.openInputStream(uri) } returns object : InputStream() {
+            override fun read(): Int {
+                Thread.sleep(300)
+                return -1
+            }
+        }
+        val bounded = SafDocumentStore(resolver, Dispatchers.IO, timeoutMillis = 100)
+
+        val started = System.nanoTime()
+        try {
+            bounded.read(location, 10)
+            org.junit.Assert.fail("Expected timeout")
+        } catch (failure: DocumentAccessException) {
+            assertTrue(failure is DocumentAccessException.Timeout)
+        }
+        val elapsedMillis = (System.nanoTime() - started) / 1_000_000
+        assertTrue("Timed out only after ${elapsedMillis}ms", elapsedMillis < 5_000)
+    }
+
+    @Test
+    fun `write times out when the provider stops responding`() = runBlocking {
+        every { resolver.openOutputStream(uri, "wt") } returns object : OutputStream() {
+            override fun write(b: Int) {
+                Thread.sleep(300)
+            }
+        }
+        val bounded = SafDocumentStore(resolver, Dispatchers.IO, timeoutMillis = 100)
+
+        val started = System.nanoTime()
+        try {
+            bounded.write(location, byteArrayOf(1))
+            org.junit.Assert.fail("Expected timeout")
+        } catch (failure: DocumentAccessException) {
+            assertTrue(failure is DocumentAccessException.Timeout)
+        }
+        val elapsedMillis = (System.nanoTime() - started) / 1_000_000
+        assertTrue("Timed out only after ${elapsedMillis}ms", elapsedMillis < 5_000)
+    }
+
+    @Test
+    fun `a timed-out destination that ignores interruption receives no payload`() = runBlocking {
+        val written = ByteArrayOutputStream()
+        every { resolver.openOutputStream(uri, "wt") } answers {
+            val deadline = System.nanoTime() + 300_000_000
+            while (System.nanoTime() < deadline) {
+                try {
+                    Thread.sleep(20)
+                } catch (_: InterruptedException) {
+                    // A real provider may ignore the interrupt and return late.
+                }
+            }
+            written
+        }
+        val bounded = SafDocumentStore(resolver, Dispatchers.IO, timeoutMillis = 100)
+
+        try {
+            bounded.write(location, byteArrayOf(1, 2, 3))
+            org.junit.Assert.fail("Expected timeout")
+        } catch (failure: DocumentAccessException) {
+            assertTrue(failure is DocumentAccessException.Timeout)
+        }
+        assertEquals(0, written.size())
     }
 
     @Test
@@ -218,6 +288,21 @@ class SafDocumentStoreTest {
     fun `cancellation while opening the destination propagates`() = runTest {
         every { resolver.openOutputStream(uri, "wt") } throws CancellationException("cancelled")
         assertCancellation { store.write(location, byteArrayOf(1)) }
+    }
+
+    @Test
+    fun `cancellation while opening the destination prevents the write`() = runTest {
+        lateinit var job: Job
+        val output = ByteArrayOutputStream()
+        every { resolver.openOutputStream(uri, "wt") } answers {
+            // The provider returns only after the user cancelled the transfer.
+            job.cancel()
+            output
+        }
+        job = launch { store.write(location, byteArrayOf(1, 2, 3)) }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(0, output.size())
     }
 
     @Test

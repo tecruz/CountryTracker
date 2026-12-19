@@ -2,6 +2,9 @@
 
 package com.tecruz.countrytracker.features.countrylist.presentation
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -32,17 +35,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -73,6 +71,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
@@ -161,7 +160,10 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
     val transferAbandonedPickers by transferViewModel.abandonedPickers.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val errorDismissText = stringResource(R.string.error_dismiss)
+    val privacyUnavailableText = stringResource(R.string.privacy_policy_unavailable)
+    val copyLinkText = stringResource(R.string.copy_link)
     val stateErrorText = state.error?.resolve()
     val mapErrorText = mapState.error?.resolve()
     val canonicalDataReady = state.catalogStatus == DataReadStatus.Ready &&
@@ -221,7 +223,28 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
         onExportClick = { transferViewModel.onAction(TravelTransferAction.OnExportRequested) },
         onImportClick = { transferViewModel.onAction(TravelTransferAction.OnImportRequested) },
         onPrivacyPolicyClick = {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.PRIVACY_POLICY)))
+            // A missing or blocked browser must not crash the app; offer the URL instead.
+            val reportUnavailable = {
+                scope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = privacyUnavailableText,
+                        actionLabel = copyLinkText,
+                        withDismissAction = true,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText(copyLinkText, AppLinks.PRIVACY_POLICY))
+                    }
+                }
+                Unit
+            }
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.PRIVACY_POLICY)))
+            } catch (_: ActivityNotFoundException) {
+                reportUnavailable()
+            } catch (_: SecurityException) {
+                reportUnavailable()
+            }
         },
     )
 
@@ -739,7 +762,9 @@ private fun ListTab(
     itemSpacing: Dp = 12.dp,
     gridColumns: Int = 1,
 ) {
-    val listState = rememberLazyListState()
+    // One scroll state for every layout: the standard and constrained areas and
+    // every column count share it, so changing the window size or opening the
+    // keyboard cannot reveal a different position.
     val gridState = rememberLazyGridState()
     val searchIndex = rememberCountrySearchIndex(state.allCountries)
     val visibleCountries = remember(
@@ -757,14 +782,18 @@ private fun ListTab(
         )
     }
 
-    // Only one layout is composed at a time. Resetting the inactive state
-    // would suspend forever waiting for a layout that will never be measured.
-    LaunchedEffect(state.debouncedSearchQuery, state.selectedRegion, state.showOnlyVisited, gridColumns) {
-        if (gridColumns > 1) {
-            gridState.scrollToItem(0)
-        } else {
-            listState.scrollToItem(0)
-        }
+    // Reset only when the query or filters actually change. A new composition
+    // (returning from detail, rotation, process restoration) restores the saved
+    // scroll position instead of jumping to the first item; a window-size or
+    // available-height change keeps the shared position.
+    val filterKey = "${state.debouncedSearchQuery}|${state.selectedRegion.id}|${state.showOnlyVisited}"
+    var lastFilterKey by rememberSaveable { mutableStateOf(filterKey) }
+    LaunchedEffect(filterKey) {
+        if (filterKey == lastFilterKey) return@LaunchedEffect
+        lastFilterKey = filterKey
+        // requestScrollToItem updates the position without waiting for a layout
+        // that may not be composed.
+        gridState.requestScrollToItem(0)
     }
 
     // The header moves between the fixed layout and the lazy-list fallback when the
@@ -800,7 +829,6 @@ private fun ListTab(
                 contentPadding = contentPadding,
                 itemSpacing = itemSpacing,
                 gridColumns = gridColumns,
-                listState = listState,
                 gridState = gridState,
                 visibleCountries = visibleCountries,
                 header = listHeader,
@@ -819,7 +847,6 @@ private fun ListTab(
                     contentPadding = contentPadding,
                     itemSpacing = itemSpacing,
                     gridColumns = gridColumns,
-                    listState = listState,
                     gridState = gridState,
                     visibleCountries = visibleCountries,
                 )
@@ -876,7 +903,6 @@ private fun CountryResults(
     contentPadding: Dp,
     itemSpacing: Dp,
     gridColumns: Int,
-    listState: LazyListState,
     gridState: LazyGridState,
     visibleCountries: List<CountryListItemModel>,
 ) {
@@ -896,51 +922,28 @@ private fun CountryResults(
                 bottom = 8.dp,
             )
 
-            if (gridColumns > 1) {
-                // T035: Multi-column grid layout for medium/expanded screens
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridColumns),
-                    state = gridState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("country_grid"),
-                    contentPadding = listContentPadding,
-                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                    horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-                ) {
-                    gridItemsIndexed(
-                        items = visibleCountries,
-                        key = { _, country -> country.code },
-                    ) { index, country ->
-                        AnimatedCountryEntry(
-                            index = index,
-                            country = country,
-                            onAction = onAction,
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                }
-            } else {
-                // Compact: single-column LazyColumn
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("country_list"),
-                    contentPadding = listContentPadding,
-                ) {
-                    itemsIndexed(
-                        items = visibleCountries,
-                        key = { _, country -> country.code },
-                    ) { index, country ->
-                        AnimatedCountryEntry(
-                            index = index,
-                            country = country,
-                            onAction = onAction,
-                            modifier = Modifier.animateItem(),
-                        )
-                        Spacer(modifier = Modifier.height(itemSpacing))
-                    }
+            // One lazy layout type for every column count, sharing the scroll state
+            // with the constrained layout below.
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(gridColumns),
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(if (gridColumns > 1) "country_grid" else "country_list"),
+                contentPadding = listContentPadding,
+                verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+            ) {
+                gridItemsIndexed(
+                    items = visibleCountries,
+                    key = { _, country -> country.code },
+                ) { index, country ->
+                    AnimatedCountryEntry(
+                        index = index,
+                        country = country,
+                        onAction = onAction,
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         }
@@ -951,7 +954,10 @@ private fun CountryResults(
  * Short-height (or large-text) layout: controls and results share one lazy
  * scrolling container so the results remain reachable.
  *
- * The parameter list mirrors the lazy list/grid inputs plus the shared movable header.
+ * A single lazy layout type is used for every column count on purpose: the
+ * header is movable content, and swapping the lazy layout under it while it is
+ * scrolled deactivates its nodes mid-measure (a Compose crash).
+ * The parameter list mirrors the lazy grid inputs plus the shared movable header.
  */
 @Suppress("LongParameterList")
 @Composable
@@ -961,7 +967,6 @@ private fun ConstrainedCountryList(
     contentPadding: Dp,
     itemSpacing: Dp,
     gridColumns: Int,
-    listState: LazyListState,
     gridState: LazyGridState,
     visibleCountries: List<CountryListItemModel>,
     header: @Composable (Modifier) -> Unit,
@@ -973,70 +978,20 @@ private fun ConstrainedCountryList(
         bottom = 8.dp,
     )
 
-    if (gridColumns > 1) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(gridColumns),
-            state = gridState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("country_grid"),
-            contentPadding = constrainedPadding,
-            verticalArrangement = Arrangement.spacedBy(itemSpacing),
-            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                header(Modifier)
-            }
-            constrainedGridItems(state = state, onAction = onAction, visibleCountries = visibleCountries)
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(gridColumns),
+        state = gridState,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(if (gridColumns > 1) "country_grid" else "country_list"),
+        contentPadding = constrainedPadding,
+        verticalArrangement = Arrangement.spacedBy(itemSpacing),
+        horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            header(Modifier)
         }
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("country_list"),
-            contentPadding = constrainedPadding,
-        ) {
-            item {
-                header(Modifier)
-                Spacer(modifier = Modifier.height(itemSpacing))
-            }
-            constrainedListItems(
-                state = state,
-                onAction = onAction,
-                itemSpacing = itemSpacing,
-                visibleCountries = visibleCountries,
-            )
-        }
-    }
-}
-
-private fun LazyListScope.constrainedListItems(
-    state: CountryListState,
-    onAction: (CountryListAction) -> Unit,
-    itemSpacing: Dp,
-    visibleCountries: List<CountryListItemModel>,
-) {
-    when {
-        state.isLoading -> item { LoadingResults(modifier = Modifier.fillMaxWidth().height(120.dp)) }
-
-        state.countriesStatus == DataReadStatus.Unavailable ->
-            item { CountriesReadFailure(onAction = onAction, modifier = Modifier.fillMaxWidth()) }
-
-        visibleCountries.isEmpty() -> item { EmptyResults(modifier = Modifier.fillMaxWidth().height(120.dp)) }
-
-        else -> itemsIndexed(
-            items = visibleCountries,
-            key = { _, country -> country.code },
-        ) { index, country ->
-            AnimatedCountryEntry(
-                index = index,
-                country = country,
-                onAction = onAction,
-                modifier = Modifier.animateItem(),
-            )
-            Spacer(modifier = Modifier.height(itemSpacing))
-        }
+        constrainedGridItems(state = state, onAction = onAction, visibleCountries = visibleCountries)
     }
 }
 

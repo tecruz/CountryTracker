@@ -233,6 +233,23 @@ fun CountryDetailScreen(
             yearRange = VisitDate.PICKER_MIN_YEAR..VisitDate.PICKER_MAX_YEAR,
             selectableDates = selectableDates,
         )
+        // A stored date outside the picker window is only shown through a seed.
+        // Remember the last day the user deliberately picked, not just a flag: it
+        // is only trusted when it matches the current selection, so a restored
+        // picker that fell back to the seed is never mistaken for a choice.
+        var pickerSelection by rememberSaveable(storedDate) { mutableStateOf(NO_PICKER_SELECTION) }
+        // The first emission after (re)creation reflects the restored picker, not a
+        // user change, so it must not turn a seed fallback into a deliberate choice.
+        var pickerHydrated by remember(storedDate) { mutableStateOf(false) }
+        LaunchedEffect(datePickerState.selectedDateMillis) {
+            val selected = datePickerState.selectedDateMillis
+            pickerSelection = if (pickerHydrated) {
+                nextPickerSelection(tracked = pickerSelection, selected = selected, seed = pickerSeed)
+            } else {
+                pickerHydrated = true
+                restoredPickerSelection(tracked = pickerSelection, selected = selected, seed = pickerSeed)
+            }
+        }
 
         val pickerColors = datePickerColors()
         DatePickerDialog(
@@ -241,14 +258,16 @@ fun CountryDetailScreen(
                 TextButton(
                     onClick = {
                         // Confirming without changing the day keeps the stored instant
-                        // exactly, including an imported non-midnight time.
+                        // exactly, including an imported non-midnight time or a date the
+                        // picker cannot represent.
                         val selected = datePickerState.selectedDateMillis
-                        val stored = country.visitedDate
-                        val date = if (selected != null && stored != null && VisitDate.isSameUtcDay(selected, stored)) {
-                            stored
-                        } else {
-                            selected
-                        }
+                        val date = resolvePickedVisitDate(
+                            selected = selected,
+                            stored = country.visitedDate,
+                            selectionChanged = isDeliberatePickerSelection(pickerSelection, selected),
+                        )
+                        // A confirmation without a new selection still reports the
+                        // stored instant, as before; it is never the clamped seed.
                         date?.let {
                             if (datePickerEditsVisit) {
                                 onAction(CountryDetailAction.OnUpdateVisitDate(it))
@@ -562,6 +581,53 @@ private fun datePickerColors(): DatePickerColors {
         todayDateBorderColor = colors.actionOnSurface,
         dividerColor = colors.outlineVariant,
     )
+}
+
+/** Sentinel for "the user has not deliberately picked a day". */
+internal const val NO_PICKER_SELECTION = Long.MIN_VALUE
+
+/**
+ * Tracks the last day the user deliberately picked. A selection equal to the
+ * seed only counts once the day has been changed at least once, so an untouched
+ * out-of-window seed is never mistaken for a choice.
+ */
+internal fun nextPickerSelection(tracked: Long, selected: Long?, seed: Long): Long = when {
+    selected == null -> tracked
+    tracked != NO_PICKER_SELECTION || selected != seed -> selected
+    else -> tracked
+}
+
+/**
+ * The tracked selection on the first emission after (re)creation. A restored
+ * non-seed day is trusted; a seed is trusted only when the user's last tracked
+ * day was already the seed, because otherwise the picker lost its selection.
+ */
+internal fun restoredPickerSelection(tracked: Long, selected: Long?, seed: Long): Long = when {
+    selected == null -> tracked
+    selected != seed -> selected
+    tracked == seed -> tracked
+    else -> NO_PICKER_SELECTION
+}
+
+/** True only when the tracked day still matches the current selection. */
+internal fun isDeliberatePickerSelection(tracked: Long, selected: Long?): Boolean =
+    tracked != NO_PICKER_SELECTION && tracked == selected
+
+/**
+ * The date to persist when the date picker is confirmed.
+ *
+ * [stored] is kept exactly when the selected day did not change (including an
+ * imported non-midnight instant) and when the picker was merely seeded for a
+ * stored date outside its representable window. An explicit selection wins.
+ */
+internal fun resolvePickedVisitDate(selected: Long?, stored: Long?, selectionChanged: Boolean): Long? = when {
+    selected == null -> null
+    stored == null -> selected
+    VisitDate.isSameUtcDay(selected, stored) -> stored
+    // Only a stored date the picker cannot represent can be "unchanged" while the
+    // selection differs from it; confirming the seed must keep the original.
+    VisitDate.isOutsidePicker(stored) && !selectionChanged -> stored
+    else -> selected
 }
 
 // region Previews

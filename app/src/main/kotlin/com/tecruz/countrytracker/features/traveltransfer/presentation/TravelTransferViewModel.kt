@@ -13,6 +13,7 @@ import com.tecruz.countrytracker.features.traveltransfer.domain.TravelDocument
 import com.tecruz.countrytracker.features.traveltransfer.domain.TravelImportPreview
 import com.tecruz.countrytracker.features.traveltransfer.domain.TravelRecordRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,6 +81,9 @@ class TravelTransferViewModel(
 
     private var pendingPicker: PendingPicker? = null
     private var pendingApply: TravelTransferState.Preview? = null
+
+    /** The in-flight document operation, or the apply that must not be cancelled. */
+    private var operationJob: Job? = null
 
     init {
         restore()
@@ -250,13 +254,55 @@ class TravelTransferViewModel(
     }
 
     /**
+     * Clears the recovery marker only when the outcome still belongs to the current
+     * operation. A late result from a cancelled attempt must not erase the marker of
+     * a newer transfer, which would weaken process-death recovery for that transfer.
+     */
+    private fun clearMarkerIfCurrent(generation: Long) {
+        if (operationGeneration.get() == generation) clearMarker()
+    }
+
+    /**
      * Publishes a terminal state after freeing the guard. An action sent immediately
      * after observing the state therefore cannot be dropped by the operation that
      * produced it.
      */
     private fun publishOutcome(generation: Long, state: TravelTransferState) {
+        val stillCurrent = operationGeneration.get() == generation
         endOperation(generation)
-        _state.value = state
+        // A cancelled operation must not publish its late result over the outcome
+        // that cancellation already reported.
+        if (stillCurrent) _state.value = state
+    }
+
+    /**
+     * Stops a document operation that has not committed anything yet. Apply is never
+     * cancellable from the UI: it may already be inside the Room transaction.
+     */
+    private fun cancelOperation(operation: TransferOperation) {
+        val cancellable = when (operation) {
+            TransferOperation.EXPORT -> _state.value is TravelTransferState.Exporting
+            TransferOperation.IMPORT -> _state.value is TravelTransferState.ReadingImport
+        }
+        if (!cancellable) return
+        // Bump first: a late completion from the cancelled attempt sees a newer
+        // generation and cannot clear the guard or publish a result.
+        operationGeneration.incrementAndGet()
+        // The cancelled attempt's own release can no longer match the generation,
+        // so the guard is freed here; otherwise no later transfer could ever start.
+        operationRunning.set(false)
+        operationJob?.cancel()
+        operationJob = null
+        clearMarker()
+        _state.value = TravelTransferState.Failed(
+            TravelFailure.Interrupted(operation),
+            restart = when (operation) {
+                TransferOperation.EXPORT -> TransferRestart.EXPORT
+                TransferOperation.IMPORT -> TransferRestart.IMPORT
+            },
+            // An export destination may already have been created or truncated.
+            documentMayBeIncomplete = operation == TransferOperation.EXPORT,
+        )
     }
 
     // Unexpected failures at the operation boundary become an uncertain outcome. The
@@ -266,15 +312,15 @@ class TravelTransferViewModel(
         val generation = beginOperation() ?: return
         markExporting()
         _state.value = TravelTransferState.Exporting
-        viewModelScope.launch {
+        operationJob = viewModelScope.launch {
             try {
                 when (val result = repository.export(TravelDocument(location))) {
                     is Result.Success -> {
-                        clearMarker()
+                        clearMarkerIfCurrent(generation)
                         publishOutcome(generation, TravelTransferState.ExportSucceeded(result.data))
                     }
                     is Result.Failure -> {
-                        clearMarker()
+                        clearMarkerIfCurrent(generation)
                         publishOutcome(
                             generation,
                             TravelTransferState.Failed(
@@ -289,7 +335,7 @@ class TravelTransferViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (unexpected: Exception) {
-                clearMarker()
+                clearMarkerIfCurrent(generation)
                 publishOutcome(
                     generation,
                     TravelTransferState.Failed(
@@ -300,6 +346,7 @@ class TravelTransferViewModel(
                 )
             } finally {
                 endOperation(generation)
+                if (operationJob === coroutineContext[Job]) operationJob = null
             }
         }
     }
@@ -311,7 +358,7 @@ class TravelTransferViewModel(
         // death here loses the preview and requires reselection.
         clearMarker()
         _state.value = TravelTransferState.ReadingImport
-        viewModelScope.launch {
+        operationJob = viewModelScope.launch {
             try {
                 when (val result = repository.preview(TravelDocument(location))) {
                     is Result.Success -> publishPreview(result.data, generation)
@@ -329,6 +376,7 @@ class TravelTransferViewModel(
                 )
             } finally {
                 endOperation(generation)
+                if (operationJob === coroutineContext[Job]) operationJob = null
             }
         }
     }
@@ -419,11 +467,11 @@ class TravelTransferViewModel(
         // marker is never replayed; it only tells the user to review.
         markApplying()
         _state.value = TravelTransferState.Applying
-        viewModelScope.launch {
+        operationJob = viewModelScope.launch {
             try {
                 when (val result = repository.apply(preview, mode)) {
                     is Result.Success -> {
-                        clearMarker()
+                        clearMarkerIfCurrent(generation)
                         // Counts come from the confirmed plan, not a recomputation.
                         publishOutcome(
                             generation,
@@ -435,7 +483,7 @@ class TravelTransferViewModel(
                         )
                     }
                     is Result.Failure -> {
-                        clearMarker()
+                        clearMarkerIfCurrent(generation)
                         publishOutcome(
                             generation,
                             TravelTransferState.Failed(
@@ -448,7 +496,7 @@ class TravelTransferViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (unexpected: Exception) {
-                clearMarker()
+                clearMarkerIfCurrent(generation)
                 // An uncertain apply may already have committed: never offer a replay.
                 publishOutcome(
                     generation,
@@ -460,6 +508,7 @@ class TravelTransferViewModel(
                 // Drops the retained validated records and executable confirmation.
                 pendingApply = null
                 endOperation(generation)
+                if (operationJob === coroutineContext[Job]) operationJob = null
             }
         }
     }
@@ -482,12 +531,13 @@ class TravelTransferViewModel(
             is TravelTransferState.ImportSucceeded,
             is TravelTransferState.Failed,
             -> _state.value = TravelTransferState.Idle
-            // Progress states cannot be dismissed; apply must never be repeated.
+            // Progress for a read or export can be cancelled; apply cannot, because it
+            // may already be committing the Room transaction.
             TravelTransferState.Idle,
-            TravelTransferState.Exporting,
-            TravelTransferState.ReadingImport,
             TravelTransferState.Applying,
             -> Unit
+            TravelTransferState.Exporting -> cancelOperation(TransferOperation.EXPORT)
+            TravelTransferState.ReadingImport -> cancelOperation(TransferOperation.IMPORT)
         }
     }
 

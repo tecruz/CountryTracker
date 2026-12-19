@@ -283,6 +283,15 @@ class TravelTransferDialogsTest {
     }
 
     @Test
+    fun `exporting progress can be cancelled`() {
+        setContent(TravelTransferState.Exporting)
+
+        composeTestRule.onNodeWithText("Cancel").performClick()
+
+        assertEquals(listOf(TravelTransferAction.OnDismiss), actions)
+    }
+
+    @Test
     fun `applying progress has no dismiss action`() {
         setContent(TravelTransferState.Applying)
 

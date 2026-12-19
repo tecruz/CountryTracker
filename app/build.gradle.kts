@@ -112,6 +112,10 @@ android {
         }
         release {
             isMinifyEnabled = true
+            // Resource shrinking stays off until the signed candidate can be smoke-tested on a
+            // device. R8 already removes unused code, and lint-identified unused resources are
+            // deleted directly instead. Revisit after the first Play release.
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -387,9 +391,6 @@ dependencies {
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
-
-    // DataStore
-    implementation(libs.androidx.datastore.preferences)
 
     // Unit Testing
     testImplementation(libs.bundles.testing)

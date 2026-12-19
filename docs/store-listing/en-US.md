@@ -36,7 +36,7 @@ the countries you've visited.
 **Private by design**
 
 - No account, no ads and no analytics.
-- The app has no internet permission and cannot send your data anywhere.
-- Your travel records stay on your device.
+- The app has no internet permission and makes no network requests.
+- Your journal is stored on your device. If you export it, the unencrypted JSON file is saved with the storage provider you choose, which may upload it to the cloud.
 
 Revisit your travel memories and keep track of the places you've been.

@@ -37,7 +37,7 @@ os países que já visitou.
 **Privada por design**
 
 - Sem conta, sem anúncios e sem análise de utilização.
-- A aplicação não tem permissão de internet e não pode enviar os seus dados.
-- Os registos das suas viagens ficam no seu dispositivo.
+- A aplicação não tem permissão de internet e não faz pedidos de rede.
+- O seu diário fica guardado no dispositivo. Se o exportar, o ficheiro JSON sem encriptação é guardado através do serviço que escolher. Esse serviço poderá enviá-lo para a nuvem.
 
 Recorde as suas viagens e acompanhe os lugares por onde já passou.
