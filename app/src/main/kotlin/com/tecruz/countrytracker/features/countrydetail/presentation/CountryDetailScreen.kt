@@ -234,11 +234,13 @@ fun CountryDetailScreen(
             selectableDates = selectableDates,
         )
         // A stored date outside the picker window is only shown through a seed.
-        // Track a deliberate day selection so confirming the unchanged seed does
-        // not replace the original instant.
-        var pickerSelectionChanged by remember(storedDate) { mutableStateOf(false) }
+        // Remember the last day the user deliberately picked, not just a flag: it
+        // is only trusted when it matches the current selection, so a restored
+        // picker that fell back to the seed is never mistaken for a choice.
+        var pickerSelection by rememberSaveable(storedDate) { mutableStateOf(NO_PICKER_SELECTION) }
         LaunchedEffect(datePickerState.selectedDateMillis) {
-            if (datePickerState.selectedDateMillis != pickerSeed) pickerSelectionChanged = true
+            val selected = datePickerState.selectedDateMillis
+            if (selected != null && selected != pickerSeed) pickerSelection = selected
         }
 
         val pickerColors = datePickerColors()
@@ -250,10 +252,11 @@ fun CountryDetailScreen(
                         // Confirming without changing the day keeps the stored instant
                         // exactly, including an imported non-midnight time or a date the
                         // picker cannot represent.
+                        val selected = datePickerState.selectedDateMillis
                         val date = resolvePickedVisitDate(
-                            selected = datePickerState.selectedDateMillis,
+                            selected = selected,
                             stored = country.visitedDate,
-                            selectionChanged = pickerSelectionChanged,
+                            selectionChanged = pickerSelection != NO_PICKER_SELECTION && pickerSelection == selected,
                         )
                         // A confirmation without a new selection still reports the
                         // stored instant, as before; it is never the clamped seed.
@@ -571,6 +574,9 @@ private fun datePickerColors(): DatePickerColors {
         dividerColor = colors.outlineVariant,
     )
 }
+
+/** Sentinel for "the user has not deliberately picked a day". */
+private const val NO_PICKER_SELECTION = Long.MIN_VALUE
 
 /**
  * The date to persist when the date picker is confirmed.
