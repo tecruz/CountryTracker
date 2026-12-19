@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -834,7 +833,6 @@ private fun ListTab(
                 contentPadding = contentPadding,
                 itemSpacing = itemSpacing,
                 gridColumns = gridColumns,
-                listState = listState,
                 gridState = gridState,
                 visibleCountries = visibleCountries,
                 header = listHeader,
@@ -985,7 +983,10 @@ private fun CountryResults(
  * Short-height (or large-text) layout: controls and results share one lazy
  * scrolling container so the results remain reachable.
  *
- * The parameter list mirrors the lazy list/grid inputs plus the shared movable header.
+ * A single lazy layout type is used for every column count on purpose: the
+ * header is movable content, and swapping between LazyColumn and LazyVerticalGrid
+ * while it is scrolled deactivates its nodes mid-measure (a Compose crash).
+ * The parameter list mirrors the lazy grid inputs plus the shared movable header.
  */
 @Suppress("LongParameterList")
 @Composable
@@ -995,7 +996,6 @@ private fun ConstrainedCountryList(
     contentPadding: Dp,
     itemSpacing: Dp,
     gridColumns: Int,
-    listState: LazyListState,
     gridState: LazyGridState,
     visibleCountries: List<CountryListItemModel>,
     header: @Composable (Modifier) -> Unit,
@@ -1007,70 +1007,20 @@ private fun ConstrainedCountryList(
         bottom = 8.dp,
     )
 
-    if (gridColumns > 1) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(gridColumns),
-            state = gridState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("country_grid"),
-            contentPadding = constrainedPadding,
-            verticalArrangement = Arrangement.spacedBy(itemSpacing),
-            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                header(Modifier)
-            }
-            constrainedGridItems(state = state, onAction = onAction, visibleCountries = visibleCountries)
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(gridColumns),
+        state = gridState,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(if (gridColumns > 1) "country_grid" else "country_list"),
+        contentPadding = constrainedPadding,
+        verticalArrangement = Arrangement.spacedBy(itemSpacing),
+        horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            header(Modifier)
         }
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("country_list"),
-            contentPadding = constrainedPadding,
-        ) {
-            item {
-                header(Modifier)
-                Spacer(modifier = Modifier.height(itemSpacing))
-            }
-            constrainedListItems(
-                state = state,
-                onAction = onAction,
-                itemSpacing = itemSpacing,
-                visibleCountries = visibleCountries,
-            )
-        }
-    }
-}
-
-private fun LazyListScope.constrainedListItems(
-    state: CountryListState,
-    onAction: (CountryListAction) -> Unit,
-    itemSpacing: Dp,
-    visibleCountries: List<CountryListItemModel>,
-) {
-    when {
-        state.isLoading -> item { LoadingResults(modifier = Modifier.fillMaxWidth().height(120.dp)) }
-
-        state.countriesStatus == DataReadStatus.Unavailable ->
-            item { CountriesReadFailure(onAction = onAction, modifier = Modifier.fillMaxWidth()) }
-
-        visibleCountries.isEmpty() -> item { EmptyResults(modifier = Modifier.fillMaxWidth().height(120.dp)) }
-
-        else -> itemsIndexed(
-            items = visibleCountries,
-            key = { _, country -> country.code },
-        ) { index, country ->
-            AnimatedCountryEntry(
-                index = index,
-                country = country,
-                onAction = onAction,
-                modifier = Modifier.animateItem(),
-            )
-            Spacer(modifier = Modifier.height(itemSpacing))
-        }
+        constrainedGridItems(state = state, onAction = onAction, visibleCountries = visibleCountries)
     }
 }
 

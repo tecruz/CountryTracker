@@ -554,6 +554,34 @@ class CountryListScreenComposableTest {
     }
 
     @Test
+    fun `changing the window size keeps the list scroll position`() {
+        val entries = (1..55).map {
+            CountryListItemModel("Q$it", "Country ${100 + it}", "Europe", false, "XX")
+        }
+        var window by mutableStateOf(compactWindow())
+
+        composeTestRule.setContent {
+            CountryTrackerTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides window) {
+                    CountryListScreen(state = populatedState(countries = entries), onAction = {})
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("country_list").performScrollToIndex(35)
+        composeTestRule.waitForIdle()
+        val before = scrollPosition()
+        assertTrue(before > 0f)
+
+        window = mediumWindow()
+        composeTestRule.waitForIdle()
+        window = compactWindow()
+        composeTestRule.waitForIdle()
+
+        assertEquals(before, scrollPosition(), 1f)
+    }
+
+    @Test
     fun `changing the search query scrolls the list back to the top`() {
         val entries = (1..55).map {
             CountryListItemModel("Q$it", "Country ${100 + it}", "Europe", false, "XX")
