@@ -31,6 +31,9 @@ if [[ ${status:-0} -ne 0 && -n ${FAKE_DIAGNOSTICS:-} ]]; then
     echo "test_start_detected: ${FAKE_TEST_STARTED:-false}"
     echo "testcase_xml_present: ${FAKE_XML_PRESENT:-false}"
     echo "failed_xml_tests: ${FAKE_FAILED_TESTS:-none}"
+    echo "execution_evidence: ${FAKE_EXECUTION_EVIDENCE:-false}"
+    echo "logcat_capture_healthy: ${FAKE_LOGCAT_CAPTURE_HEALTHY:-true}"
+    echo "connected_xml: ${FAKE_CONNECTED_XML:-none}"
     echo "classification: ${FAKE_CLASSIFICATION:-suspected pre-test installation stall}"
   } > "$FAKE_DIAGNOSTICS/failure.txt"
 fi
@@ -116,6 +119,21 @@ class RetryPolicyTest(unittest.TestCase):
 
     def test_missing_attempt_evidence_is_not_retried(self) -> None:
         result = self.run_retry([124, 0], write_evidence=False)
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
+
+    def test_unhealthy_logcat_capture_is_not_retried(self) -> None:
+        result = self.run_retry([124, 0], logcat_capture_healthy="false")
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
+
+    def test_ambiguous_result_xml_is_not_retried(self) -> None:
+        result = self.run_retry([124, 0], connected_xml="ambiguous")
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
+
+    def test_execution_evidence_is_not_retried(self) -> None:
+        result = self.run_retry([124, 0], execution_evidence="true")
         self.assertEqual(124, result.returncode)
         self.assertEqual(1, len(self.invocations()))
 
