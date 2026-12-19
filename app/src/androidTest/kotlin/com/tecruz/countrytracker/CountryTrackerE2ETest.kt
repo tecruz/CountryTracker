@@ -143,13 +143,15 @@ class CountryTrackerE2ETest {
         // Step 11: Clear search to see all countries
         composeTestRule.onNodeWithContentDescription("Clear search", useUnmergedTree = true)
             .performClick()
-
-        // Step 12: Verify Brazil shows in the list
         composeTestRule.waitUntil(timeoutMillis = 10000) {
-            composeTestRule.onAllNodesWithTag("country_item_BR")
-                .fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithContentDescription("Clear search", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
         }
 
+        // Step 12: Verify Brazil shows in the list. The list is lazy and Brazil
+        // is not near the top, so scroll to it instead of assuming it is composed.
+        composeTestRule.onNodeWithTag("country_list")
+            .performScrollToNode(hasTestTag("country_item_BR"))
         composeTestRule.onNodeWithTag("country_item_BR").assertIsDisplayed()
 
         // Step 13: Switch to Map tab and verify statistics updated
