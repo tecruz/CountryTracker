@@ -239,8 +239,11 @@ fun CountryDetailScreen(
         // picker that fell back to the seed is never mistaken for a choice.
         var pickerSelection by rememberSaveable(storedDate) { mutableStateOf(NO_PICKER_SELECTION) }
         LaunchedEffect(datePickerState.selectedDateMillis) {
-            val selected = datePickerState.selectedDateMillis
-            if (selected != null && selected != pickerSeed) pickerSelection = selected
+            pickerSelection = nextPickerSelection(
+                tracked = pickerSelection,
+                selected = datePickerState.selectedDateMillis,
+                seed = pickerSeed,
+            )
         }
 
         val pickerColors = datePickerColors()
@@ -256,7 +259,7 @@ fun CountryDetailScreen(
                         val date = resolvePickedVisitDate(
                             selected = selected,
                             stored = country.visitedDate,
-                            selectionChanged = pickerSelection != NO_PICKER_SELECTION && pickerSelection == selected,
+                            selectionChanged = isDeliberatePickerSelection(pickerSelection, selected),
                         )
                         // A confirmation without a new selection still reports the
                         // stored instant, as before; it is never the clamped seed.
@@ -576,7 +579,22 @@ private fun datePickerColors(): DatePickerColors {
 }
 
 /** Sentinel for "the user has not deliberately picked a day". */
-private const val NO_PICKER_SELECTION = Long.MIN_VALUE
+internal const val NO_PICKER_SELECTION = Long.MIN_VALUE
+
+/**
+ * Tracks the last day the user deliberately picked. A selection equal to the
+ * seed only counts once the day has been changed at least once, so an untouched
+ * out-of-window seed is never mistaken for a choice.
+ */
+internal fun nextPickerSelection(tracked: Long, selected: Long?, seed: Long): Long = when {
+    selected == null -> tracked
+    tracked != NO_PICKER_SELECTION || selected != seed -> selected
+    else -> tracked
+}
+
+/** True only when the tracked day still matches the current selection. */
+internal fun isDeliberatePickerSelection(tracked: Long, selected: Long?): Boolean =
+    tracked != NO_PICKER_SELECTION && tracked == selected
 
 /**
  * The date to persist when the date picker is confirmed.

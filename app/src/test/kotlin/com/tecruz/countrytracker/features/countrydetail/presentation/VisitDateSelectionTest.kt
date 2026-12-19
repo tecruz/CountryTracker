@@ -2,7 +2,9 @@ package com.tecruz.countrytracker.features.countrydetail.presentation
 
 import com.tecruz.countrytracker.core.domain.model.VisitDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
 
@@ -63,6 +65,37 @@ class VisitDateSelectionTest {
         assertEquals(
             pickerMax,
             resolvePickedVisitDate(selected = pickerMax, stored = outOfWindow, selectionChanged = true),
+        )
+    }
+
+    @Test
+    fun `an untouched seed is not a deliberate selection`() {
+        val tracked = nextPickerSelection(tracked = NO_PICKER_SELECTION, selected = pickerMax, seed = pickerMax)
+        assertEquals(NO_PICKER_SELECTION, tracked)
+        assertFalse(isDeliberatePickerSelection(tracked, pickerMax))
+    }
+
+    @Test
+    fun `returning to the seed is deliberate after another day was picked`() {
+        val chosen = VisitDate.utcMidnight(2025, Calendar.MAY, 4)
+        val afterChosen = nextPickerSelection(tracked = NO_PICKER_SELECTION, selected = chosen, seed = pickerMax)
+        val afterReturn = nextPickerSelection(tracked = afterChosen, selected = pickerMax, seed = pickerMax)
+        assertEquals(pickerMax, afterReturn)
+        assertTrue(isDeliberatePickerSelection(afterReturn, pickerMax))
+    }
+
+    @Test
+    fun `a restored picker that fell back to the seed is not trusted`() {
+        val chosen = VisitDate.utcMidnight(2025, Calendar.MAY, 4)
+        val tracked = nextPickerSelection(tracked = NO_PICKER_SELECTION, selected = chosen, seed = pickerMax)
+        assertFalse(isDeliberatePickerSelection(tracked, pickerMax))
+        assertEquals(
+            outOfWindow,
+            resolvePickedVisitDate(
+                selected = pickerMax,
+                stored = outOfWindow,
+                selectionChanged = isDeliberatePickerSelection(tracked, pickerMax),
+            ),
         )
     }
 }
