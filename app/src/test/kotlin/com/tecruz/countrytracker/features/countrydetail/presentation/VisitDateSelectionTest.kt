@@ -88,14 +88,35 @@ class VisitDateSelectionTest {
     fun `a restored picker that fell back to the seed is not trusted`() {
         val chosen = VisitDate.utcMidnight(2025, Calendar.MAY, 4)
         val tracked = nextPickerSelection(tracked = NO_PICKER_SELECTION, selected = chosen, seed = pickerMax)
-        assertFalse(isDeliberatePickerSelection(tracked, pickerMax))
+        val restored = restoredPickerSelection(tracked = tracked, selected = pickerMax, seed = pickerMax)
+        assertEquals(NO_PICKER_SELECTION, restored)
+        assertFalse(isDeliberatePickerSelection(restored, pickerMax))
         assertEquals(
             outOfWindow,
             resolvePickedVisitDate(
                 selected = pickerMax,
                 stored = outOfWindow,
-                selectionChanged = isDeliberatePickerSelection(tracked, pickerMax),
+                selectionChanged = isDeliberatePickerSelection(restored, pickerMax),
             ),
         )
+    }
+
+    @Test
+    fun `a restored picker keeps a non-seed selection`() {
+        val chosen = VisitDate.utcMidnight(2025, Calendar.MAY, 4)
+        val tracked = nextPickerSelection(tracked = NO_PICKER_SELECTION, selected = chosen, seed = pickerMax)
+        val restored = restoredPickerSelection(tracked = tracked, selected = chosen, seed = pickerMax)
+        assertEquals(chosen, restored)
+        assertTrue(isDeliberatePickerSelection(restored, chosen))
+    }
+
+    @Test
+    fun `returning to the seed before restoration stays deliberate`() {
+        val chosen = VisitDate.utcMidnight(2025, Calendar.MAY, 4)
+        val tracked = nextPickerSelection(tracked = NO_PICKER_SELECTION, selected = chosen, seed = pickerMax)
+        val returned = nextPickerSelection(tracked = tracked, selected = pickerMax, seed = pickerMax)
+        val restored = restoredPickerSelection(tracked = returned, selected = pickerMax, seed = pickerMax)
+        assertEquals(pickerMax, restored)
+        assertTrue(isDeliberatePickerSelection(restored, pickerMax))
     }
 }

@@ -238,12 +238,17 @@ fun CountryDetailScreen(
         // is only trusted when it matches the current selection, so a restored
         // picker that fell back to the seed is never mistaken for a choice.
         var pickerSelection by rememberSaveable(storedDate) { mutableStateOf(NO_PICKER_SELECTION) }
+        // The first emission after (re)creation reflects the restored picker, not a
+        // user change, so it must not turn a seed fallback into a deliberate choice.
+        var pickerHydrated by remember(storedDate) { mutableStateOf(false) }
         LaunchedEffect(datePickerState.selectedDateMillis) {
-            pickerSelection = nextPickerSelection(
-                tracked = pickerSelection,
-                selected = datePickerState.selectedDateMillis,
-                seed = pickerSeed,
-            )
+            val selected = datePickerState.selectedDateMillis
+            pickerSelection = if (pickerHydrated) {
+                nextPickerSelection(tracked = pickerSelection, selected = selected, seed = pickerSeed)
+            } else {
+                pickerHydrated = true
+                restoredPickerSelection(tracked = pickerSelection, selected = selected, seed = pickerSeed)
+            }
         }
 
         val pickerColors = datePickerColors()
@@ -590,6 +595,18 @@ internal fun nextPickerSelection(tracked: Long, selected: Long?, seed: Long): Lo
     selected == null -> tracked
     tracked != NO_PICKER_SELECTION || selected != seed -> selected
     else -> tracked
+}
+
+/**
+ * The tracked selection on the first emission after (re)creation. A restored
+ * non-seed day is trusted; a seed is trusted only when the user's last tracked
+ * day was already the seed, because otherwise the picker lost its selection.
+ */
+internal fun restoredPickerSelection(tracked: Long, selected: Long?, seed: Long): Long = when {
+    selected == null -> tracked
+    selected != seed -> selected
+    tracked == seed -> tracked
+    else -> NO_PICKER_SELECTION
 }
 
 /** True only when the tracked day still matches the current selection. */
