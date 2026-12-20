@@ -56,8 +56,8 @@ class RetryPolicyTest(unittest.TestCase):
         self.disable_log = self.root / "disable-retry.log"
         self.disable_log.touch()
         self.plan = self.root / "plan.txt"
-        self.diagnostics = self.root / "diagnostics"
-        self.preserved = self.root / "diagnostics-attempt-1"
+        self.diagnostics = self.root / "instrumented-diagnostics"
+        self.preserved = self.root / "instrumented-diagnostics-attempt-1"
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -152,6 +152,40 @@ class RetryPolicyTest(unittest.TestCase):
         result = self.run_retry([124, 0], attempt="2")
         self.assertEqual(124, result.returncode)
         self.assertEqual(1, len(self.invocations()))
+
+    def test_overlapping_diagnostics_paths_are_rejected(self) -> None:
+        self.preserved = self.diagnostics
+
+        result = self.run_retry([124, 0])
+
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(0, len(self.invocations()))
+
+    def test_diagnostics_outside_build_and_temp_are_rejected(self) -> None:
+        self.diagnostics = Path.home() / "instrumented-diagnostics"
+
+        result = self.run_retry([124, 0])
+
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(0, len(self.invocations()))
+
+    def test_undedicated_diagnostics_directory_is_rejected(self) -> None:
+        self.diagnostics = self.root / "user-data"
+
+        result = self.run_retry([124, 0])
+
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(0, len(self.invocations()))
+
+    def test_previous_attempt_archive_is_cleared_before_a_clean_run(self) -> None:
+        self.run_retry([124, 0])
+        self.assertTrue((self.preserved / "failure.txt").exists())
+        self.calls.write_text("", encoding="utf-8")
+
+        result = self.run_retry([0])
+
+        self.assertEqual(0, result.returncode)
+        self.assertFalse(self.preserved.exists())
 
     def test_stale_failure_summary_is_not_retried(self) -> None:
         # A previous invocation leaves a retryable summary behind; a new
