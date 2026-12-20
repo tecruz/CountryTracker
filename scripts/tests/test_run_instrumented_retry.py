@@ -27,6 +27,7 @@ if [[ ${status:-0} -ne 0 && -n ${FAKE_DIAGNOSTICS:-} ]]; then
   mkdir -p "$FAKE_DIAGNOSTICS"
   {
     echo "phase: ${FAKE_PHASE:-gradle}"
+    echo "attempt: ${FAKE_ATTEMPT:-1}"
     echo "last_started_test: ${FAKE_LAST_STARTED:-none}"
     echo "test_start_detected: ${FAKE_TEST_STARTED:-false}"
     echo "testcase_xml_present: ${FAKE_XML_PRESENT:-false}"
@@ -36,6 +37,7 @@ if [[ ${status:-0} -ne 0 && -n ${FAKE_DIAGNOSTICS:-} ]]; then
     echo "connected_xml: ${FAKE_CONNECTED_XML:-none}"
     echo "classification: ${FAKE_CLASSIFICATION:-suspected pre-test installation stall}"
   } > "$FAKE_DIAGNOSTICS/failure.txt"
+  echo "${FAKE_ESSENTIAL_EVIDENCE:-ok}" > "$FAKE_DIAGNOSTICS/essential-evidence.txt"
 fi
 exit "${status:-0}"
 """
@@ -134,6 +136,27 @@ class RetryPolicyTest(unittest.TestCase):
 
     def test_execution_evidence_is_not_retried(self) -> None:
         result = self.run_retry([124, 0], execution_evidence="true")
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
+
+    def test_failed_essential_evidence_is_not_retried(self) -> None:
+        result = self.run_retry([124, 0], essential_evidence="failed")
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
+
+    def test_inner_retry_already_consumed_is_not_retried_again(self) -> None:
+        result = self.run_retry([124, 0], attempt="2")
+        self.assertEqual(124, result.returncode)
+        self.assertEqual(1, len(self.invocations()))
+
+    def test_stale_failure_summary_is_not_retried(self) -> None:
+        # A previous invocation leaves a retryable summary behind; a new
+        # invocation that fails without writing diagnostics must not reuse it.
+        self.run_retry([124, 124])
+        self.calls.write_text("", encoding="utf-8")
+
+        result = self.run_retry([124, 0], write_evidence=False)
+
         self.assertEqual(124, result.returncode)
         self.assertEqual(1, len(self.invocations()))
 

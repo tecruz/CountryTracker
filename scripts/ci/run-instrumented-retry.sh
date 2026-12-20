@@ -14,6 +14,14 @@ wrapper=${INSTRUMENTED_WRAPPER:-"$script_dir/run-instrumented.sh"}
 diagnostics_dir=${INSTRUMENTED_DIAGNOSTICS_DIR:-"$repo_root/app/build/reports/instrumented-diagnostics"}
 preserved_dir=${INSTRUMENTED_DIAGNOSTICS_ATTEMPT_ONE_DIR:-"$repo_root/app/build/reports/instrumented-diagnostics-attempt-1"}
 
+# The diagnostics are reused by later attempts, so a summary from an earlier
+# invocation could otherwise authorize a retry for a failure that wrote none.
+# They are build outputs and are cleared before every invocation.
+rm -rf "$preserved_dir" "$diagnostics_dir" || {
+    echo "Could not clear previous diagnostics; not retrying." >&2
+    exit 1
+}
+
 # The wrapper records the attempt's phase and test evidence in failure.txt.
 # Only a watchdog expiry before any test evidence, classified as the known
 # installation stall, is retried. A capture that was not healthy or XML that
@@ -28,6 +36,7 @@ retry_is_justified() {
     local required
     for required in \
         "phase: gradle" \
+        "attempt: 1" \
         "last_started_test: none" \
         "test_start_detected: false" \
         "testcase_xml_present: false" \
@@ -49,6 +58,12 @@ retry_is_justified() {
             return 1
             ;;
     esac
+    # The inner runner already retries once; a second outer retry would exceed
+    # the intended limit. Failed preservation means the evidence is incomplete.
+    if [[ $(cat "$diagnostics_dir/essential-evidence.txt" 2> /dev/null) != ok ]]; then
+        echo "Essential diagnostics were not preserved; not retrying." >&2
+        return 1
+    fi
     return 0
 }
 
