@@ -20,6 +20,7 @@ RETRY = REPO_ROOT / "scripts" / "ci" / "run-instrumented-retry.sh"
 
 FAKE_WRAPPER = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_CALLS"
+echo "${INSTRUMENTED_DISABLE_RETRY:-0}" >> "$FAKE_DISABLE_LOG"
 plan="$FAKE_PLAN"
 status=$(sed -n "$(wc -l < "$FAKE_CALLS")p" "$plan")
 echo "fake wrapper attempt status=${status:-0}" >&2
@@ -52,6 +53,8 @@ class RetryPolicyTest(unittest.TestCase):
         self.wrapper.write_text(FAKE_WRAPPER, encoding="utf-8")
         self.calls = self.root / "calls.log"
         self.calls.touch()
+        self.disable_log = self.root / "disable-retry.log"
+        self.disable_log.touch()
         self.plan = self.root / "plan.txt"
         self.diagnostics = self.root / "diagnostics"
         self.preserved = self.root / "diagnostics-attempt-1"
@@ -72,6 +75,7 @@ class RetryPolicyTest(unittest.TestCase):
                 "INSTRUMENTED_WRAPPER": str(self.wrapper),
                 "FAKE_CALLS": str(self.calls),
                 "FAKE_PLAN": str(self.plan),
+                "FAKE_DISABLE_LOG": str(self.disable_log),
                 "FAKE_DIAGNOSTICS": str(self.diagnostics) if write_evidence else "",
                 "INSTRUMENTED_DIAGNOSTICS_DIR": str(self.diagnostics),
                 "INSTRUMENTED_DIAGNOSTICS_ATTEMPT_ONE_DIR": str(self.preserved),
@@ -170,6 +174,13 @@ class RetryPolicyTest(unittest.TestCase):
         self.assertEqual(0, result.returncode)
         preserved = (self.preserved / "failure.txt").read_text(encoding="utf-8")
         self.assertIn("classification: suspected pre-test installation stall", preserved)
+        # Moved, not copied: a recovered run must not look like a failure.
+        self.assertFalse((self.diagnostics / "failure.txt").exists())
+
+    def test_outer_retry_disables_the_inner_retry(self) -> None:
+        result = self.run_retry([124, 0])
+        self.assertEqual(0, result.returncode)
+        self.assertEqual(["0", "1"], self.disable_log.read_text(encoding="utf-8").split())
 
     def test_other_statuses_are_not_retried(self) -> None:
         for status in (2, 7, 130, 137):

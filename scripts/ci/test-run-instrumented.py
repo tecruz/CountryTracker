@@ -874,6 +874,21 @@ def explicit_installer_failure_followed_by_success() -> None:
 
 
 @scenario
+def caller_can_disable_the_inner_retry() -> None:
+    with sandbox(
+        plan=("installer-failure", "success"),
+        retry_min=1,
+        timeout="60s",
+        env_extra={"INSTRUMENTED_DISABLE_RETRY": "1"},
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected the installer failure, got {result.returncode}")
+        require(box.invocations() == 1, f"retry must be disabled, got {box.invocations()}")
+        require_field(box.failure_text(), "retry", "no")
+        require_field(box.failure_text(), "retry_reason", "retry disabled by caller")
+
+
+@scenario
 def explicit_installer_failure_with_valid_empty_suite_xml() -> None:
     with sandbox(plan=("installer-failure-empty-xml", "success"), retry_min=1, timeout="60s") as box:
         result = box.run()
