@@ -236,12 +236,15 @@ instrumented-diagnostics/
 
 Root-level failure files exist only when the final execution fails; a
 successful retry keeps `attempt-1/` for the unconditional artifact upload.
-The API 24 emulator retry wrapper is an outer invocation: it clears diagnostics
-left by a previous invocation, and before its one retry it copies the whole
-directory to `app/build/reports/instrumented-diagnostics-attempt-1/`. It retries
-only a watchdog expiry of the inner runner's first attempt classified as a
-pre-test installation stall with a healthy logcat capture, unambiguous result
-XML and complete essential evidence. A timeout after a test started, while
+The API 24 emulator retry wrapper is an outer invocation: it removes the
+previous summary and `attempt-1/` diagnostics (never the directory tree as a
+whole), and before its one retry it moves the directory to
+`app/build/reports/instrumented-diagnostics-attempt-1/`, so a recovered run
+leaves no failure summary behind. It retries only a watchdog expiry of the inner
+runner's first attempt classified as a pre-test installation stall with a
+healthy logcat capture, unambiguous result XML and complete essential evidence;
+the inner runner's own retry is disabled for that second invocation so at most
+two Gradle executions happen in total. A timeout after a test started, while
 verifying results, after an inner retry, or with incomplete evidence is returned
 unchanged.
 `failure.txt` records the API level, task, attempt number, phase, original exit

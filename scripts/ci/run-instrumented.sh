@@ -44,6 +44,7 @@ DIAGNOSTICS_TIMEOUT="${INSTRUMENTED_DIAGNOSTICS_TIMEOUT:-75s}"
 API_LEVEL="${INSTRUMENTED_API_LEVEL:-24}"
 INSTALL_APK_TIMEOUT="${INSTRUMENTED_INSTALL_APK_TIMEOUT:-120}"
 RETRY_MIN_REMAINING="${INSTRUMENTED_RETRY_MIN_REMAINING:-360}"
+RETRY_DISABLED="${INSTRUMENTED_DISABLE_RETRY:-0}"
 XML_INSPECT_TIMEOUT="${INSTRUMENTED_XML_INSPECT_TIMEOUT:-30}"
 VERIFY_TIMEOUT="${INSTRUMENTED_VERIFY_TIMEOUT:-60s}"
 
@@ -856,6 +857,8 @@ decide_retry() {
 
   if ((attempt != 1)); then
     retry_reason="retry already consumed"
+  elif [[ $RETRY_DISABLED == 1 ]]; then
+    retry_reason="retry disabled by caller"
   elif ((gradle_status == 124 || gradle_status == 137)); then
     retry_reason="watchdog expired"
   elif ((gradle_status == 130 || gradle_status == 143)); then
