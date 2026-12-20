@@ -5,11 +5,19 @@
 # The emulator runner executes a single-line script through `sh -c`, so the
 # multi-step setup lives here instead of in the workflow YAML.
 #
-# One bounded Gradle deadline covers every attempt. A single retry is allowed
-# only for an explicit connected-test APK installer failure observed before any
-# test execution marker (see classify_attempt/decide_retry below). Watchdog
-# expiry, started/finished/failed markers, testcase XML, transport failures and
-# missing capture or preservation evidence are never retried.
+# One bounded Gradle deadline covers every attempt of this invocation. A single
+# inner retry is allowed only for an explicit connected-test APK installer
+# failure observed before any test execution marker (see
+# classify_attempt/decide_retry below). Watchdog expiry, started/finished/failed
+# markers, testcase XML, transport failures and missing capture or preservation
+# evidence are never retried here. A watchdog expiry does publish an explicit
+# outer_retry_authorized decision (only for an unambiguous pre-test connected
+# installation stall) that run-instrumented-retry.sh may consume.
+#
+# The diagnostics directory is shared with the outer wrapper: both resolve
+# INSTRUMENTED_DIAGNOSTICS_DIR through scripts/ci/instrumented-diagnostics.sh,
+# clean generated entries from previous invocations before starting, and never
+# classify from a stale logcat snapshot.
 #
 # Gradle writes directly to its attempt log instead of piping through `tee`:
 # a descendant that keeps the write end of a pipe open can otherwise outlive
@@ -18,6 +26,7 @@
 # Environment overrides used by offline tests:
 #   INSTRUMENTED_GRADLE_TIMEOUT  shared GNU timeout duration for all attempts (default: 20m)
 #   INSTRUMENTED_GRADLE_KILL_AFTER  forced-termination grace period (default: 30s)
+#   INSTRUMENTED_DIAGNOSTICS_DIR  diagnostics output directory (default: app/build/reports/instrumented-diagnostics)
 #   INSTRUMENTED_DIAGNOSTICS_TIMEOUT  outer diagnostics timeout (default: 75s)
 #   INSTRUMENTED_API_LEVEL  API level passed to the result verifier (default: 24)
 #   INSTRUMENTED_INSTALL_APK_TIMEOUT  per-APK installer timeout in seconds (default: 120)
@@ -65,8 +74,102 @@ STALL_ADB_TIMEOUT=10
 
 RUNNER_TEMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 mkdir -p "$RUNNER_TEMP"
+# shellcheck source=scripts/ci/instrumented-diagnostics.sh
+source "$REPO_ROOT/scripts/ci/instrumented-diagnostics.sh"
+export INSTRUMENTED_DIAGNOSTICS_MARKER INSTRUMENTED_DIAGNOSTICS_MARKER_TEXT
+export INSTRUMENTED_GENERATED_MARKER INSTRUMENTED_GENERATED_MARKER_TEXT
+
+# Serialize invocations that share this build workspace. The outer wrapper
+# already holds the lock while it runs this script, so the exported marker keeps
+# the inner invocation from deadlocking on the same file.
+diag_acquire_lock "$REPO_ROOT" || {
+  echo "Could not acquire the instrumented diagnostics lock." >&2
+  exit 1
+}
+
 diagnostics_dir="$REPO_ROOT/app/build/reports/instrumented-diagnostics"
-connected_results_dir="$REPO_ROOT/app/build/outputs/androidTest-results/connected"
+if [[ -n ${INSTRUMENTED_DIAGNOSTICS_DIR:-} ]]; then
+  diagnostics_dir=$INSTRUMENTED_DIAGNOSTICS_DIR
+fi
+raw_connected_results_dir="$REPO_ROOT/app/build/outputs/androidTest-results/connected"
+connected_results_dir=""
+
+# Resolve every path first. Nothing is cleaned or prepared until the overlaps
+# between diagnostics, the sibling archive and connected results are known, so
+# an unsafe override can never have entries removed before it is rejected.
+diagnostics_usable=false
+resolved_diagnostics=""
+if resolved_diagnostics=$(diag_resolve_directory "$diagnostics_dir" "Diagnostics" \
+  "$REPO_ROOT/app/build" "${TMPDIR:-/tmp}"); then
+  diagnostics_dir=$resolved_diagnostics
+else
+  echo "warning: diagnostics directory is unusable; diagnostics will be skipped" >&2
+fi
+
+connected_results_usable=false
+resolved_connected=""
+if resolved_connected=$(diag_resolve_confined_path "$raw_connected_results_dir" \
+  "Connected results" "$REPO_ROOT/app/build"); then
+  connected_results_usable=true
+else
+  echo "warning: connected results path is unusable; XML inspection and retry are disabled" >&2
+fi
+
+# A direct inner invocation on a reused workspace must not leave a previous
+# outer invocation's sibling archive behind for the workflow to upload. During
+# an outer retry the archive belongs to the parent and is deliberately kept.
+# The default matches the outer wrapper's archive even when the live directory
+# is overridden.
+sibling_archive=""
+sibling_archive_usable=false
+if [[ ${INSTRUMENTED_DIAGNOSTICS_OUTER_ACTIVE:-0} != 1 && -n $resolved_diagnostics ]]; then
+  raw_sibling_archive=${INSTRUMENTED_DIAGNOSTICS_ATTEMPT_ONE_DIR:-"$REPO_ROOT/app/build/reports/instrumented-diagnostics-attempt-1"}
+  if sibling_archive=$(diag_resolve_directory "$raw_sibling_archive" "Previous diagnostics archive" \
+    "$REPO_ROOT/app/build" "${TMPDIR:-/tmp}" 2> /dev/null); then
+    sibling_archive_usable=true
+  fi
+fi
+
+# Reject every overlap before any cleanup. Diagnostics overlapping connected
+# results disable diagnostics and retry; an overlapping archive is simply left
+# untouched (it may belong to the other path).
+if [[ -n $resolved_diagnostics ]]; then
+  if [[ $connected_results_usable == true ]] \
+    && diag_paths_overlap "$resolved_diagnostics" "$resolved_connected"; then
+    echo "warning: diagnostics overlap connected results; diagnostics and retry are disabled" >&2
+    resolved_diagnostics=""
+  elif [[ $connected_results_usable != true ]]; then
+    # Without a safely confined connected-results path, XML inspection and
+    # retry are disabled and diagnostics are not collected from an
+    # unvalidated workspace.
+    resolved_diagnostics=""
+  fi
+fi
+if [[ $sibling_archive_usable == true ]]; then
+  if [[ -n $resolved_diagnostics ]] && diag_paths_overlap "$sibling_archive" "$resolved_diagnostics"; then
+    echo "warning: previous diagnostics archive overlaps the live diagnostics; leaving it untouched" >&2
+    sibling_archive_usable=false
+  elif [[ $connected_results_usable == true ]] && diag_paths_overlap "$sibling_archive" "$resolved_connected"; then
+    echo "warning: previous diagnostics archive overlaps connected results; leaving it untouched" >&2
+    sibling_archive_usable=false
+  fi
+fi
+
+if [[ -n $resolved_diagnostics ]]; then
+  if diag_clean_generated_entries "$diagnostics_dir" && diag_prepare_directory "$diagnostics_dir"; then
+    diagnostics_usable=true
+  else
+    echo "warning: could not prepare diagnostics directory '$diagnostics_dir'" >&2
+  fi
+fi
+if [[ $connected_results_usable == true ]]; then
+  connected_results_dir=$resolved_connected
+fi
+
+if [[ $sibling_archive_usable == true && ( -e $sibling_archive || -L $sibling_archive ) ]]; then
+  diag_clear_archive "$sibling_archive" \
+    || echo "warning: could not clear the previous diagnostics archive '$sibling_archive'" >&2
+fi
 
 duration_to_seconds() {
   local value=$1
@@ -123,6 +226,10 @@ conflicting_failure=false
 foreign_anr_observed=false
 failed_xml_tests=""
 build_failure_evidence=false
+terminal_build_failed=false
+installation_evidence=false
+outer_retry_authorized=false
+outer_retry_reason=""
 retry_allowed=0
 retry_label=no
 retry_reason=""
@@ -225,13 +332,11 @@ stop_logcat_capture() {
 # Record the status fields in the stall status file. Values are single-line.
 write_stall_status() {
   local status_file=$1 dump_state=$2 stalled_test=$3 attempt_number=$4 note=$5
-  {
-    echo "stall_dump: $dump_state"
-    echo "stalled_test: $stalled_test"
-    echo "attempt: $attempt_number"
-    echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "note: ${note:-none}"
-  } > "$status_file" 2> /dev/null || true
+  local content
+  content=$(printf 'stall_dump: %s\nstalled_test: %s\nattempt: %s\ntimestamp_utc: %s\nnote: %s\n' \
+    "$dump_state" "$stalled_test" "$attempt_number" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${note:-none}") || return 0
+  diag_publish_control_file "$status_file" "$content" 2> /dev/null || true
 }
 
 # Read one status field; missing files or fields report "none".
@@ -289,9 +394,15 @@ copy_anr_trace() {
 take_stall_dump() {
   local attempt_number=$1
   local stalled_test=$2
+  # Diagnostics may be unavailable (invalid override or a path that is not a
+  # directory); the dump is best effort and must never write outside one.
+  [[ -n $diagnostics_dir ]] || return 0
   local dump_dir="$diagnostics_dir/stall-dump"
   local status_file="$dump_dir/status.txt"
-  mkdir -p "$dump_dir" 2> /dev/null || return 0
+  # A generated directory carries its own marker so startup cleanup can remove
+  # it without ever deleting an unrelated subtree that happens to share the name.
+  # An existing unmarked directory is unrelated and is never claimed.
+  diag_prepare_generated_directory "$dump_dir" 2> /dev/null || return 0
 
   write_stall_status "$status_file" attempted "$stalled_test" "$attempt_number" "collecting"
   {
@@ -516,17 +627,26 @@ start_stall_monitor() {
   # Run the monitor and every adb/timeout child in a dedicated process group
   # (setsid), so stopping it terminates an in-progress dump as well as the
   # monitor shell. The child receives the helper functions and their inputs.
-  diagnostics_dir="$diagnostics_dir" \
+  # Without a usable diagnostics directory no dump target is passed.
+  local dump_dir=""
+  if [[ $diagnostics_usable == true ]]; then
+    dump_dir=$diagnostics_dir
+  fi
+  diagnostics_dir="$dump_dir" \
     STALL_SECONDS="$STALL_SECONDS" \
     STALL_POLL_SECONDS="$STALL_POLL_SECONDS" \
     STALL_ADB_TIMEOUT="$STALL_ADB_TIMEOUT" \
-    setsid bash -c "$(declare -f analyze_marker_stream newest_anr_basename copy_anr_trace stall_monitor_loop take_stall_dump write_stall_status); stall_monitor_loop \"\$1\" \"\$2\" \"\$3\"" \
+    INSTRUMENTED_GENERATED_MARKER="$INSTRUMENTED_GENERATED_MARKER" \
+    INSTRUMENTED_GENERATED_MARKER_TEXT="$INSTRUMENTED_GENERATED_MARKER_TEXT" \
+    setsid bash -c "$(declare -f analyze_marker_stream newest_anr_basename copy_anr_trace stall_monitor_loop take_stall_dump write_stall_status diag_marker_is_valid diag_write_marker diag_mark_generated diag_has_generated_marker diag_prepare_generated_directory diag_publish_control_file); stall_monitor_loop \"\$1\" \"\$2\" \"\$3\"" \
     _ "$logcat_stream" "$attempt_number" "$gradle_log" > "$monitor_log" 2>&1 &
   stall_monitor_pid=$!
   # Kept outside the temp cleanup so a completed run can be audited for
-  # leftover monitor processes.
-  echo "$stall_monitor_pid" > "$RUNNER_TEMP/instrumented-stall-monitor.${attempt_number}.pid" \
-    2> /dev/null || true
+  # leftover monitor processes. Published atomically so a preexisting symlink
+  # in the shared temporary directory is replaced, never followed.
+  diag_publish_control_file \
+    "$RUNNER_TEMP/instrumented-stall-monitor.${attempt_number}.pid" \
+    "$stall_monitor_pid" 2> /dev/null || true
 }
 
 # Bounded stop: TERM the monitor's process group, a short grace period, then
@@ -732,7 +852,7 @@ scan_marker_file() {
   if file_match 'TestRunner.*(started|finished|failed):' "$file"; then
     test_marker_detected=true
   fi
-  if file_match 'INSTRUMENTATION_STATUS|INSTRUMENTATION_RESULT|tests completed|There were failing tests|AssertionError|junit\.framework\.AssertionFailedError|[^[:space:]]+ > [^[:space:]]+\[[^]]+\] (PASSED|FAILED)[[:space:]]*$' "$file"; then
+  if file_match 'INSTRUMENTATION_STATUS|INSTRUMENTATION_RESULT|tests completed|There were failing tests|AssertionError|junit\.framework\.AssertionFailedError|Starting [0-9]+ tests on|[^[:space:]]+ > [^[:space:]]+\[[^]]+\] (PASSED|FAILED)[[:space:]]*$' "$file"; then
     execution_evidence=true
   fi
   analyze_marker_stream "$file"
@@ -759,14 +879,27 @@ scan_evidence() {
   done
 }
 
+# Positive connected-installation evidence: an explicit install/dexopt action
+# bound on the same line to an exact target identity (the CountryTracker
+# application or test package with a real boundary, or one of its APK files).
+# A connected task banner elsewhere in the file is not provenance for an
+# unrelated APK, and package-manager/dexopt bookkeeping additionally needs an
+# APK path: a bare `PackageManager: install <package>` line is not evidence.
 has_installation_evidence() {
   local snapshot=${1:-}
+  local identity='com\.tecruz\.countrytracker(\.test)?([^A-Za-z0-9_.]|$)|app-debug(-androidTest)?[^/[:space:]]*\.apk'
+  # `install` must be a whole word: "installed", "uninstall" and "installer"
+  # are bookkeeping, not an installation action.
+  local generic_action='Installing APK|Installing APKs|Performing streamed install'
+  local package_action='PackageManager.*( |:)(install|dexopt)( |:)|dexopt.*(BEGIN|apk|APK)'
+  local apk_path='[^/[:space:]]*\.apk'
   local file
-  if file_match 'Installing APK|PackageManager|dexopt|INSTALL_' "$gradle_log"; then
-    return 0
-  fi
-  for file in "$logcat_stream" "$snapshot"; do
-    if [[ -n $file ]] && file_match 'PackageManager|dexopt|Installing APK|INSTALL_' "$file"; then
+  for file in "$gradle_log" "$logcat_stream" "$snapshot"; do
+    [[ -n $file && -f $file ]] || continue
+    if file_match "($generic_action).*($identity)|($identity).*($generic_action)" "$file"; then
+      return 0
+    fi
+    if file_match "($package_action).*($identity).*($apk_path)|($package_action).*($apk_path).*($identity)" "$file"; then
       return 0
     fi
   done
@@ -784,6 +917,9 @@ classify_attempt() {
   conflicting_failure=false
   foreign_anr_observed=false
   build_failure_evidence=false
+  installation_evidence=false
+  outer_retry_authorized=false
+  outer_retry_reason=""
   classification=unknown
 
   # Explicit connected-test installer exception with the verified engine
@@ -801,14 +937,17 @@ classify_attempt() {
     if file_match 'device offline|device[^:]* not found|device[^:]*disconnected|no devices/emulators found|device unauthorized|unauthorized adb|TransportException|transport error|failed to connect to device|cannot connect to daemon|adb: error:.*(closed|reset)' "$file"; then
       adb_transport_failure=true
     fi
-    if file_match 'FATAL EXCEPTION' "$file"; then
+    # Runtime-conflict vetoes apply equally to Gradle output, the streamed
+    # logcat capture and the diagnostic snapshot.
+    if file_match 'FATAL EXCEPTION|Fatal signal [0-9]+|INSTRUMENTATION_FAILED|Process crashed|AssertionError|junit\.framework\.AssertionFailedError' "$file"; then
       conflicting_failure=true
     fi
-    # An ANR is only runtime evidence for this application. Other processes
-    # (for example Google Play services) can log ANRs while a JUnit assertion
-    # is the actual failure, so foreign ANRs are recorded but not classified.
+    # An ANR is runtime evidence for this application or its test process.
+    # Other processes (for example Google Play services) can log ANRs while a
+    # JUnit assertion is the actual failure, so foreign ANRs are recorded but
+    # do not decide.
     if file_match 'ANR in ' "$file"; then
-      if file_match 'ANR in com\.tecruz\.countrytracker([ :(]|$)' "$file"; then
+      if file_match 'ANR in com\.tecruz\.countrytracker(\.test)?([ :(]|$)' "$file"; then
         conflicting_failure=true
       else
         foreign_anr_observed=true
@@ -819,12 +958,20 @@ classify_attempt() {
     fi
   done
 
-  if file_match 'INSTRUMENTATION_FAILED|Process crashed|AssertionError|junit\.framework\.AssertionFailedError' "$gradle_log"; then
-    conflicting_failure=true
-  fi
-
+  # Genuine independent build/dependency errors veto both retry layers.
   if file_match 'Could not resolve|Could not compile|Compilation error|A problem occurred configuring|Could not determine the dependencies|Could not download|No cached version of' "$gradle_log"; then
     build_failure_evidence=true
+  fi
+  # A terminal Gradle footer describes the overall outcome; it contradicts a
+  # watchdog-based outer retry but does not by itself disprove an explicit
+  # installer exception for the inner retry.
+  terminal_build_failed=false
+  if file_match 'BUILD FAILED' "$gradle_log"; then
+    terminal_build_failed=true
+  fi
+
+  if has_installation_evidence "$snapshot"; then
+    installation_evidence=true
   fi
 
   if [[ $phase == readiness ]]; then
@@ -833,7 +980,13 @@ classify_attempt() {
     if [[ $test_start_detected == true || $test_marker_detected == true \
       || $testcase_xml_present == true || $execution_evidence == true ]]; then
       classification="runtime/test hang"
-    elif has_installation_evidence "$snapshot"; then
+    elif [[ $adb_transport_failure == true || $deterministic_rejection == true \
+      || $conflicting_failure == true || $build_failure_evidence == true \
+      || $terminal_build_failed == true ]]; then
+      classification="conflicting failure evidence"
+    elif [[ $xml_state != none && $xml_state != empty ]]; then
+      classification="ambiguous result evidence"
+    elif [[ $installation_evidence == true ]]; then
       classification="suspected pre-test installation stall"
     fi
   elif [[ $installer_failure_detected == true ]]; then
@@ -844,6 +997,38 @@ classify_attempt() {
     classification="build/configuration failure"
   elif [[ -n $failed_xml_tests ]]; then
     classification="test failure"
+  fi
+
+  # The outer wrapper may retry a watchdog expiry only when this decision is
+  # explicit: the pre-test installation stall is unambiguous, the capture is
+  # healthy, the XML is conclusively empty, the connected-results path is
+  # usable, and the essential evidence was preserved. The outer wrapper checks
+  # the same fields again in failure.txt.
+  if ((gradle_status == 124 || gradle_status == 137)); then
+    if ((gradle_status != 124)); then
+      outer_retry_reason="watchdog status $gradle_status is not an authorized expiry"
+    elif [[ $classification != "suspected pre-test installation stall" ]]; then
+      outer_retry_reason="watchdog expired without an unambiguous pre-test installation stall"
+    elif [[ $adb_transport_failure == true || $deterministic_rejection == true \
+      || $conflicting_failure == true || $build_failure_evidence == true \
+      || $terminal_build_failed == true ]]; then
+      outer_retry_reason="conflicting failure evidence"
+    elif [[ $test_start_detected == true || $test_marker_detected == true \
+      || $execution_evidence == true || $testcase_xml_present == true ]]; then
+      outer_retry_reason="test execution evidence"
+    elif [[ $xml_state != none && $xml_state != empty ]]; then
+      outer_retry_reason="result XML is not conclusively empty"
+    elif [[ -z ${connected_results_dir:-} ]]; then
+      outer_retry_reason="connected results path is unavailable"
+    elif [[ $logcat_capture_healthy != true ]]; then
+      outer_retry_reason="capture unavailable"
+    elif [[ $diagnostics_usable != true \
+      || $(read_marker "$diagnostics_dir/essential-evidence.txt") != ok ]]; then
+      outer_retry_reason="essential diagnostics unavailable"
+    else
+      outer_retry_authorized=true
+      outer_retry_reason="watchdog expired during connected installation"
+    fi
   fi
 }
 
@@ -887,6 +1072,10 @@ decide_retry() {
     retry_reason="build/dependency failure evidence"
   elif [[ $logcat_capture_healthy != true ]]; then
     retry_reason="capture unavailable"
+  elif [[ $diagnostics_usable != true ]]; then
+    retry_reason="diagnostics unavailable"
+  elif [[ -z ${connected_results_dir:-} ]]; then
+    retry_reason="connected results unavailable"
   elif [[ $(read_marker "$diagnostics_dir/essential-evidence.txt") != ok ]]; then
     retry_reason="diagnostics preservation failed"
   elif [[ $installer_failure_detected != true ]]; then
@@ -916,6 +1105,10 @@ reset_attempt_state() {
   foreign_anr_observed=false
   failed_xml_tests=""
   build_failure_evidence=false
+  terminal_build_failed=false
+  installation_evidence=false
+  outer_retry_authorized=false
+  outer_retry_reason=""
   retry_allowed=0
   retry_label=no
   retry_reason=""
@@ -926,7 +1119,10 @@ write_failure_summary() {
   local out_dir=$1
   local status=$2
   local elapsed=$3
-  mkdir -p "$out_dir"
+  [[ $diagnostics_usable == true && -n $out_dir ]] || return 0
+  mkdir -p "$out_dir" || return 0
+  local summary_file
+  summary_file=$(mktemp "$out_dir/.control.XXXXXX") || return 0
   {
     echo "phase: $phase"
     echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -955,9 +1151,24 @@ write_failure_summary() {
     echo "stall_dump_note: $(stall_field note "$out_dir/stall-dump/status.txt")"
     echo "classification: $classification"
     echo "installer_failure_detected: $installer_failure_detected"
+    echo "installation_evidence: $installation_evidence"
+    echo "transport_failure_evidence: $adb_transport_failure"
+    echo "deterministic_rejection_evidence: $deterministic_rejection"
+    echo "runtime_conflict_evidence: $conflicting_failure"
+    echo "build_failure_evidence: $build_failure_evidence"
+    echo "terminal_build_failed: $terminal_build_failed"
+    echo "outer_retry_authorized: $outer_retry_authorized"
+    echo "outer_retry_reason: ${outer_retry_reason:-none}"
     echo "retry: $retry_label"
     echo "retry_reason: ${retry_reason:-none}"
-  } > "$out_dir/failure.txt"
+  } > "$summary_file" || {
+    rm -f -- "$summary_file"
+    return 0
+  }
+  if ! mv -fT -- "$summary_file" "$out_dir/failure.txt"; then
+    rm -f -- "$summary_file"
+  fi
+  return 0
 }
 
 # --- diagnostics ----------------------------------------------------------
@@ -989,18 +1200,30 @@ collect_diagnostics() {
     essential=1
   fi
 
-  mkdir -p "$out_dir/partial-results" || essential=1
-  if [[ -d $connected_results_dir ]]; then
-    if find "$connected_results_dir" -type f -name '*.xml' -print0 \
-      > "$out_dir/.xml-files" 2> /dev/null; then
+  local partial_dir="$out_dir/partial-results"
+  local partial_ready=1
+  diag_prepare_generated_directory "$partial_dir" 2> /dev/null || {
+    essential=1
+    partial_ready=0
+  }
+  if [[ -n $connected_results_dir && -d $connected_results_dir ]]; then
+    local xml_list
+    xml_list=$(mktemp "$out_dir/.xml-files.XXXXXX") || essential=1
+    if [[ -n ${xml_list:-} ]] && find "$connected_results_dir" -type f -name '*.xml' -print0 \
+      > "$xml_list" 2> /dev/null; then
       local file relative
       while IFS= read -r -d '' file; do
         relative=${file#"$connected_results_dir"/}
-        mkdir -p "$out_dir/partial-results/$(dirname "$relative")" || essential=1
-        cp "$file" "$out_dir/partial-results/$relative" 2> /dev/null || essential=1
-      done < "$out_dir/.xml-files"
-      rm -f "$out_dir/.xml-files"
+        if ((partial_ready)); then
+          mkdir -p "$partial_dir/$(dirname "$relative")" || essential=1
+          cp "$file" "$partial_dir/$relative" 2> /dev/null || essential=1
+        fi
+      done < "$xml_list"
+      rm -f "$xml_list"
     else
+      # A failed traversal must not leave the temporary listing behind; it is
+      # also a recognized generated entry for the next startup cleanup.
+      [[ -z ${xml_list:-} ]] || rm -f "$xml_list"
       essential=1
     fi
   fi
@@ -1025,9 +1248,9 @@ collect_diagnostics() {
   } > "$out_dir/last-tests.txt" 2> /dev/null || true
 
   if ((essential == 0)); then
-    echo ok > "$out_dir/essential-evidence.txt" || true
+    diag_publish_control_file "$out_dir/essential-evidence.txt" ok || true
   else
-    echo failed > "$out_dir/essential-evidence.txt" || true
+    diag_publish_control_file "$out_dir/essential-evidence.txt" failed || true
   fi
 
   # --- optional device and host probes ---
@@ -1036,6 +1259,9 @@ collect_diagnostics() {
     shift
     local remaining limit rc
     remaining=$((diag_deadline - $(date +%s)))
+    if [[ -L $output ]]; then
+      rm -f -- "$output" || return 0
+    fi
     : > "$output"
     if ((remaining <= 0)); then
       echo "skipped: diagnostics deadline exceeded" >> "$output"
@@ -1091,6 +1317,10 @@ collect_diagnostics_bounded() {
   local status=$1
   local elapsed=$2
   local out_dir=$3
+  if [[ $diagnostics_usable != true || -z $out_dir ]]; then
+    diagnostics_finalized=1
+    return 0
+  fi
   export phase timeout_details gradle_log gradle_task connected_results_dir
   export GRADLE_TIMEOUT GRADLE_KILL_AFTER API_LEVEL INSTALL_APK_TIMEOUT
   export attempt remaining_budget
@@ -1105,7 +1335,7 @@ collect_diagnostics_bounded() {
     export ANDROID_SDK_ROOT
   fi
   timeout --signal=TERM --kill-after=5s "$DIAGNOSTICS_TIMEOUT" \
-    bash -c "$(declare -f collect_diagnostics); collect_diagnostics \"\$1\" \"\$2\" \"\$3\"" \
+    bash -c "$(declare -f collect_diagnostics diag_marker_is_valid diag_write_marker diag_mark_generated diag_has_generated_marker diag_prepare_generated_directory diag_publish_control_file); collect_diagnostics \"\$1\" \"\$2\" \"\$3\"" \
     _ "$status" "$elapsed" "$out_dir" || true
   diagnostics_finalized=1
 }
@@ -1115,15 +1345,20 @@ collect_diagnostics_bounded() {
 # `if !` condition, where Bash suppresses errexit. The destination is verified
 # before retry preparation continues.
 preserve_attempt_one_diagnostics() {
+  [[ $diagnostics_usable == true ]] || return 1
   local target="$diagnostics_dir/attempt-1"
-  rm -rf "$target" || return 1
-  mkdir -p "$target" || return 1
-  local entry
-  for entry in "$diagnostics_dir"/*; do
-    [[ -e $entry ]] || continue
-    [[ $entry == "$target" ]] && continue
-    mv "$entry" "$target/" || return 1
-  done
+  if [[ -e $target || -L $target ]]; then
+    # Only a directory this wrapper generated may be replaced.
+    if [[ -L $target || ! -d $target ]] || ! diag_has_generated_marker "$target"; then
+      echo "Refusing to replace '$target': it was not generated by this wrapper." >&2
+      return 1
+    fi
+    rm -rf -- "$target" || return 1
+  fi
+  diag_prepare_generated_directory "$target" || return 1
+  # Only generated evidence is archived; unrelated files stay in the root
+  # directory and unmarked generated-name subtrees are never claimed.
+  diag_move_generated_entries "$diagnostics_dir" "$target" || return 1
   [[ -f $target/gradle.log ]] || return 1
   [[ -f $target/logcat-stream.txt ]] || return 1
   [[ -d $target/partial-results ]] || return 1
@@ -1258,16 +1493,24 @@ failure_status=$gradle_status
 timeout_details="Gradle/watchdog exited ${gradle_status} (watchdog ${GRADLE_TIMEOUT}, kill-after ${GRADLE_KILL_AFTER})"
 
 # Initial scan from the live evidence, then collect diagnostics (essential
-# evidence first), then rescan including the diagnostic logcat snapshot.
+# evidence first), then rescan including the diagnostic logcat snapshot. The
+# snapshot is passed only when the diagnostics directory is usable and was
+# cleaned at startup, so it always belongs to this invocation.
 classify_attempt
 # Diagnostic/summary write failures must never replace the Gradle status.
 write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
 collect_diagnostics_bounded "$failure_status" "$(($(date +%s) - script_start))" "$diagnostics_dir"
-classify_attempt "$diagnostics_dir/logcat.txt"
+diagnostic_snapshot=""
+if [[ $diagnostics_usable == true ]]; then
+  diagnostic_snapshot="$diagnostics_dir/logcat.txt"
+fi
+classify_attempt "$diagnostic_snapshot"
 remaining_budget=$((shared_deadline - $(date +%s)))
 decide_retry "$remaining_budget"
 write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
-cat "$diagnostics_dir/failure.txt" 2> /dev/null || true
+if [[ $diagnostics_usable == true ]]; then
+  cat "$diagnostics_dir/failure.txt" 2> /dev/null || true
+fi
 
 if ((retry_allowed == 0)); then
   exit "$failure_status"
@@ -1299,7 +1542,7 @@ if [[ $logcat_capture_healthy != true ]] || ((remaining_budget < RETRY_MIN_REMAI
   exit "$failure_status"
 fi
 
-if ! rm -rf "$connected_results_dir"; then
+if ! diag_remove_confined_tree "$connected_results_dir" "Connected results" "$REPO_ROOT/app/build"; then
   retry_label=no
   retry_reason="connected results could not be cleared"
   stop_logcat_capture
@@ -1339,6 +1582,8 @@ classify_attempt
 remaining_budget=$((shared_deadline - $(date +%s)))
 decide_retry "$remaining_budget"
 write_failure_summary "$diagnostics_dir" "$failure_status" "$(($(date +%s) - script_start))" || true
-cat "$diagnostics_dir/failure.txt" 2> /dev/null || true
+if [[ $diagnostics_usable == true ]]; then
+  cat "$diagnostics_dir/failure.txt" 2> /dev/null || true
+fi
 collect_diagnostics_bounded "$failure_status" "$(($(date +%s) - script_start))" "$diagnostics_dir"
 exit "$failure_status"

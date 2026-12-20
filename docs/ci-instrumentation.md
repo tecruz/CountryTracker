@@ -26,21 +26,22 @@ package manager (`pm path android`). Every probe is bounded by one shared
 ## Bounded Gradle execution
 
 `scripts/ci/run-instrumented.sh` establishes one absolute Gradle deadline
-immediately after readiness. Every attempt receives only the remaining time
-under GNU `timeout`, so Gradle execution, diagnostics, logcat cleanup and retry
-preparation all consume the same budget. Gradle writes straight to the attempt
-log instead of piping through `tee`: the whole command is supervised, and a
-descendant that survives the watchdog cannot keep a pipeline (and therefore the
-wrapper) alive.
+immediately after readiness **for that invocation**. Every attempt within it
+receives only the remaining time under GNU `timeout`, so Gradle execution,
+diagnostics, logcat cleanup and retry preparation all consume the same budget.
+An authorized outer retry starts a new inner invocation and therefore a new
+deadline. Gradle writes straight to the attempt log instead of piping through
+`tee`: the whole command is supervised, and a descendant that survives the
+watchdog cannot keep a pipeline (and therefore the wrapper) alive.
 
 | Layer | Bound |
 |---|---:|
 | Emulator runner boot | 300 seconds per invocation |
 | Initial readiness | 180-second shared probe deadline |
 | Connected APK installation | 120 seconds per installer invocation |
-| Gradle execution | One shared 20-minute deadline |
+| Gradle execution, inner invocation | One shared 20-minute deadline (12 minutes per invocation on API 24) |
 | Stall detection | 300 seconds without a new `TestRunner:` line, polled every 30 seconds |
-| Minimum remaining budget for retry | 360 seconds |
+| Minimum remaining budget for an inner retry | 360 seconds |
 | Gradle forced termination grace | 30 seconds |
 | One connected XML inspection | 30 seconds |
 | One result verification | 60 seconds |
@@ -76,7 +77,23 @@ No suite-wide `timeout_msec` runner argument is used: the AndroidX runner
 implements it with a separate JUnit timeout thread that does not cover the
 complete rule and fixture lifecycle.
 
-## Installer-only retry
+## Retry layers
+
+There are two independent retry layers. They never stack: the outer wrapper
+disables the inner retry on its second invocation, so at most two Gradle
+executions happen in total.
+
+| Layer | Wrapper | Retried outcome | Eligibility | Time budget | First-attempt archive | Max Gradle executions |
+|---|---|---|---|---|---|---:|
+| Inner | `run-instrumented.sh` | Ordinary Gradle failure (status `1`) | Explicit connected-test APK installer exception before any test evidence, with every veto below clear, healthy capture, unambiguous XML and preserved essential evidence | Remaining time under this invocation's deadline; at least 360 seconds must remain | `instrumented-diagnostics/attempt-1/` | 2 |
+| Outer | `run-instrumented-retry.sh` (API 24 in CI) | Watchdog expiry (status `124`) of the inner first attempt | Inner summary says `outer_retry_authorized: true`: exact connected-installation evidence, no transport, deterministic APK-rejection, runtime-crash/ANR, build failure or terminal `BUILD FAILED` conflict, healthy capture, clearly empty XML and preserved essential evidence | Each inner invocation gets a fresh deadline (12 minutes on API 24); the 35-minute job timeout bounds both | `instrumented-diagnostics-attempt-1/` (sibling, moved) | 2 total across both layers |
+
+A watchdog expiry is therefore terminal for the inner wrapper but not
+necessarily for the API 24 outer wrapper: the outer layer consumes only the
+inner classifier's explicit authorization. It never infers a retry from exit
+`124` or from installer-looking text alone.
+
+## Inner installer-only retry
 
 A second Gradle invocation is allowed only when all of the following hold:
 
@@ -84,8 +101,9 @@ A second Gradle invocation is allowed only when all of the following hold:
    ordinary Gradle failure).
 2. It was not a watchdog, forced termination, interruption, signal-derived
    status or command-execution failure. Any other status (for example `124`,
-   `137`, `130`, `143`, `127` or `139`) is never retried and is preserved as the
-   wrapper's exit status.
+   `137`, `130`, `143`, `127` or `139`) is never retried by the inner wrapper and
+   is preserved as its exit status (the outer layer may still act on an explicit
+   authorization for `124`).
 3. The complete Gradle output is available in the attempt log.
 4. The output contains an explicit connected-test installer exception with the
    verified engine message structure, for example
@@ -128,10 +146,13 @@ A second Gradle invocation is allowed only when all of the following hold:
    failure status without launching.
 
 Missing XML, missing test markers or a short elapsed time are never
-authorization. A watchdog expiry is terminal even when the log also contains
-installer text. Any second-attempt failure is final. The same task and
-installation options are used on the same emulator; the emulator is never
-rebooted and device-global settings are never changed.
+authorization. A watchdog expiry is never retried by the inner wrapper, even
+when the log also contains installer text; it only publishes
+`outer_retry_authorized` for an unambiguous pre-test installation stall, which
+the outer wrapper checks together with the conflict fields. Any second-attempt
+failure is final within its layer. The same task and installation options are
+used on the same emulator; the emulator is never rebooted and device-global
+settings are never changed.
 
 A rejected retry records the actual veto, for example:
 
@@ -208,7 +229,7 @@ the monitor for that attempt only and Gradle still runs.
 ## Diagnostics
 
 Diagnostics live under `app/build/reports/instrumented-diagnostics/`. Ordinary
-terminal failures use the root directory. When a retry happens, the first
+terminal failures use the root directory. When an inner retry happens, the first
 failure is preserved before the second invocation:
 
 ```text
@@ -234,30 +255,89 @@ instrumented-diagnostics/
 └── ...existing device and host diagnostics
 ```
 
+An outer retry archives the first attempt beside the live directory instead:
+
+```text
+instrumented-diagnostics-attempt-1/
+├── connected-results/       # first attempt's connected XML, copied before clearing
+├── failure.txt
+├── essential-evidence.txt
+├── gradle.log
+├── logcat-stream.txt
+├── logcat.txt
+├── partial-results/
+└── ...generated device and host diagnostics
+```
+
 Root-level failure files exist only when the final execution fails; a
-successful retry keeps `attempt-1/` for the unconditional artifact upload.
-The API 24 emulator retry wrapper is an outer invocation. Both diagnostics
-paths must be absolute, non-overlapping `instrumented-diagnostics*` directories
-inside the build or temporary directory; anything else is refused before it is
-touched. It removes the previous archive, summary and `attempt-1/` diagnostics,
-and before its one retry it moves the directory to
-`app/build/reports/instrumented-diagnostics-attempt-1/`, so a recovered run
-leaves no failure summary behind. It retries only a watchdog expiry of the inner
-runner's first attempt classified as a pre-test installation stall with a
-healthy logcat capture, unambiguous result XML and complete essential evidence;
-the inner runner's own retry is disabled for that second invocation so at most
-two Gradle executions happen in total. A timeout after a test started, while
-verifying results, after an inner retry, or with incomplete evidence is returned
-unchanged.
+successful inner retry keeps `attempt-1/` for the unconditional artifact
+upload. The API 24 emulator retry wrapper is an outer invocation: before its
+one retry it moves the first attempt out of the shared diagnostics directory
+into the sibling `app/build/reports/instrumented-diagnostics-attempt-1/`
+(including `connected-results/`), so the second inner invocation starts with a
+fresh root. That second invocation runs with `INSTRUMENTED_DISABLE_RETRY=1`, so
+it cannot retry internally and cannot create another `attempt-1/`. A successful
+outer retry therefore leaves the first attempt under the sibling archive, not
+under the live directory.
+Both wrappers resolve their diagnostics directory through
+`scripts/ci/instrumented-diagnostics.sh` (honoring
+`INSTRUMENTED_DIAGNOSTICS_DIR`), so they always inspect the same location.
+Both diagnostics paths must be absolute, non-overlapping
+`instrumented-diagnostics*` directories inside the build or temporary
+directory. Paths are canonicalized (existing parents are resolved physically)
+and compared as real filesystem paths; a symlink at any existing component, a
+relative segment or a textual alias (for example repeated separators) that
+resolves into the other path is refused before anything is touched. Repeated
+separators are normalized before comparison rather than rejected by
+themselves. Clearing a previous archive requires the wrapper-owned marker but
+never deletes the whole tree on that marker alone: only known generated entries
+are removed (and generated-name subdirectories only when they carry their own
+generated marker), and the directory itself is removed only when nothing but
+the ownership marker remains. A marker symlink or unrecognized marker content is
+never accepted. An existing diagnostics directory is reused only when it
+already carries that marker, so an unmarked directory with unrelated data is
+never claimed. At startup every generated entry from an earlier invocation
+(summary, Gradle log, logcat snapshot and stream, partial results, stall dump,
+`attempt-1/`, temporary XML listings and control temporaries) is removed, so
+classification can never read a stale `logcat.txt`. Unrelated files are left
+alone in both live directories and archives, including when a previously live
+directory is later selected as an archive. Invocations sharing the workspace are
+serialized by an exclusive `flock` around these operations. A missing `flock`
+is a hard failure rather than an unserialized run; the lock file is opened for
+append (never truncated); and an inherited "lock held" marker is honored only
+when its descriptor is open on the expected lock file and already carries the
+lock.
+
+Before its one retry the outer wrapper moves only generated evidence into
+`app/build/reports/instrumented-diagnostics-attempt-1/` (unrelated files stay in
+the live directory) and preserves the first attempt's connected results under
+`connected-results/` before clearing
+`app/build/outputs/androidTest-results/connected/`. It retries only a watchdog
+expiry of the inner runner's first attempt whose summary explicitly says
+`outer_retry_authorized: true`, with `installation_evidence: true`, all of
+`transport_failure_evidence`, `deterministic_rejection_evidence`,
+`runtime_conflict_evidence` and `build_failure_evidence` false, a healthy
+logcat capture, clearly empty result XML and complete essential evidence. The
+inner runner's own retry is disabled for that second invocation so at most two
+Gradle executions happen in total. A timeout after a test started, while
+verifying results, after an inner retry, or with conflicting or incomplete
+evidence is returned unchanged.
 `failure.txt` records the API level, task, attempt number, phase, original exit
 status and elapsed time, configured watchdog, installer timeout and remaining
 budget, capture health, XML availability and testcase presence, test-start and
 other execution evidence, the last started test, the failed testcase identities
 from the XML, whether a foreign ANR was observed, the evidence-based
-classification and the retry decision. `essential-evidence.txt` records `ok` only when the Gradle log,
+classification, installation and conflict evidence, the explicit outer-retry
+authorization and the inner retry decision. `essential-evidence.txt` records
+`ok` only when the Gradle log,
 logcat stream and every applicable XML report were preserved; a retry requires
 it. Essential evidence is copied before optional device probes, so a hanging
 probe cannot destroy it. `last-tests.txt` extracts recent `TestRunner` markers.
+`failure.txt`, `essential-evidence.txt` and the stall status are published
+atomically through a temporary file and rename, so a preexisting symlink is
+replaced rather than followed and a reader never sees partially written
+content. The predictable stall-monitor PID file under `RUNNER_TEMP` is
+published the same way instead of through ordinary redirection.
 
 ## Classification
 
@@ -265,7 +345,7 @@ probe cannot destroy it. `last-tests.txt` extracts recent `TestRunner` markers.
 |---|---|
 | Boot/readiness failure | Emulator startup failure or failed adb, boot-completion or package-manager probes |
 | Confirmed installer failure | Explicit connected-test installer exception |
-| Suspected pre-test installation stall | Connected phase reached, installation evidence, no XML, marker or other execution evidence and blocked installation |
+| Suspected pre-test installation stall | Connected phase reached, positive installation evidence bound on the same line to the exact CountryTracker/test-package or debug/test APK identity, no XML, marker or other execution evidence, no transport, deterministic-rejection, runtime-crash/ANR, build or terminal `BUILD FAILED` conflict, and blocked installation |
 | Runtime/test hang | Test execution observed (start marker, TestRunner marker, testcase XML or other instrumentation evidence) followed by loss of progress or watchdog termination |
 | Runtime crash | `FATAL EXCEPTION`, an ANR in this application, process termination or system-server evidence after execution begins |
 | Test failure | JUnit XML reports failed testcases and no app-scoped crash or ANR evidence is present; foreign-process ANRs are recorded but do not decide this |
@@ -273,12 +353,28 @@ probe cannot destroy it. `last-tests.txt` extracts recent `TestRunner` markers.
 | Result-verification failure | Gradle succeeds but the verifier rejects the results; the current attempt's XML and marker evidence is still recorded in the summary |
 | Unknown | Missing, incomplete or conflicting evidence |
 
-Only the confirmed installer-failure classification can authorize a retry,
-subject to every guard above. `Running tests on devices` alone is never
-installation evidence: a watchdog is classified as a suspected installation
-stall only when the Gradle log or logcat shows actual installation activity
-(for example `Installing APK`, `PackageManager` or `dexopt`). Raw evidence is
-preserved rather than reduced to an exhaustive shell classifier.
+Only the confirmed installer-failure classification can authorize an inner
+retry, subject to every guard above. The outer wrapper retries only the
+separately authorized pre-test installation stall described in the retry-layer
+table. `Running tests on devices` alone is never installation evidence: a
+watchdog is classified as a suspected installation stall only when the Gradle
+log, logcat stream or diagnostic snapshot shows an actual install/dexopt action
+(for example `Installing APK`, `Installing APKs`, `Performing streamed install`
+or a `PackageManager` install/dexopt line) bound on the same line to the exact
+CountryTracker application/test package (with a real name boundary) or one of
+its debug/test APK files. A connected task banner elsewhere in the file does not
+authorize an unrelated APK, and a bare `PackageManager` package line without an
+APK path is not enough. Unrelated package activity
+(`No package com.example.other installed`, `uninstall com.example.other`,
+`dexopt ... com.example.other.apk`) is not installation evidence. Recognized
+test progress (`Starting N tests on ...`), native fatal signals, runtime
+crashes/ANRs (including the test process), `INSTRUMENTATION_FAILED`,
+`Process crashed`, assertion errors and terminal Gradle `BUILD FAILED` output
+explicitly veto the watchdog authorization; these conflict checks apply to all
+three evidence sources. The terminal footer does not veto an explicit
+connected-test installer exception for the inner retry, while genuine
+independent build/dependency errors still do. Raw evidence is preserved rather than reduced to an
+exhaustive shell classifier.
 
 ## Result verification
 
@@ -316,10 +412,13 @@ without opening it, so a blocking result path cannot consume the job budget.
 
 The API 24 evidence includes both first-APK and second-APK installation stalls,
 no observed test starts, and PackageManager shell write failures when the
-watchdog terminated the host process. Those historical watchdog failures would
-still be ineligible for retry: the installation timeout is intended to convert
-a supported installation stall into an explicit, earlier installer failure
-before the shared watchdog expires.
+watchdog terminated the host process. Those historical runs predate the
+explicit outer-retry authorization and cannot be reclassified retroactively.
+The installation timeout is intended to convert a supported installation stall
+into an explicit, earlier installer failure before the inner watchdog expires;
+the outer layer retries a watchdog expiry only when current evidence positively
+establishes a connected installation stall without conflicting failure
+evidence.
 
 ## Remaining hypotheses
 
@@ -418,6 +517,12 @@ artificial capture-startup delays cannot produce a spurious "capture
 unavailable" veto; the explicit missing-capture fixture remains separate.
 `python3 scripts/ci/verify-instrumented-results.py --self-test` keeps the
 verifier semantics covered, including rejection of a non-regular XML input.
+`python3 scripts/tests/test_run_instrumented_retry.py` covers the outer policy:
+canonical path resolution (intermediate and leaf symlinks, repeated-separator
+aliases, nested aliases, relative segments and sentinel preservation), stale
+diagnostics cleanup, every published watchdog veto, and integration cases where
+the real outer wrapper invokes the real inner wrapper through the fake
+Gradle/adb sandbox with a custom diagnostics directory.
 
 Emulator reproduction requires KVM-capable GitHub Actions runners; the local
 execution environment has no KVM, so no emulator reproduction was possible

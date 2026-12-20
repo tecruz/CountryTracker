@@ -188,9 +188,14 @@ jobs:
           emulator-boot-timeout: 300
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          # One bounded retry only after a watchdog expiry (exit 124), on the already
-          # warm emulator. A test failure (exit 1) is never retried. The shorter
-          # per-run watchdog keeps two attempts inside the 35-minute job timeout.
+          # One outer retry only after a watchdog expiry (exit 124) that the
+          # inner classifier explicitly authorized for an unambiguous pre-test
+          # connected installation stall, on the already warm emulator. A test
+          # failure, a timeout after test start/verification, or conflicting
+          # transport/APK/runtime/build evidence is never retried. Each
+          # invocation gets a fresh 12-minute deadline; the inner retry is
+          # disabled for the second one, so at most two Gradle executions run
+          # inside the 35-minute job timeout.
           # The retry lives in a script because the runner executes the step line by line.
           script: bash scripts/ci/run-instrumented-retry.sh ${{ matrix.gradle_task }}
         env:

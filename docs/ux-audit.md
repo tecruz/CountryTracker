@@ -15,7 +15,7 @@ This is a **source review** of the current implementation, cross-checked against
 - **Confirmed implementation finding** — visible directly in source, reproducible without a device.
 - **Visual risk requiring device verification** — likely from the code, but only a screenshot or a running device can establish contrast, clipping or obscuring.
 
-No screenshots were captured in this environment (no emulator is available). Inferred visual problems are **not** presented as observed evidence. Screenshot slots below are placeholders, not fabricated images.
+No device screenshots were captured in this environment (no emulator is available); the owner-approved Roborazzi regression goldens listed below are host-rendered comparisons, not device screenshots. Inferred visual problems are **not** presented as observed evidence. Screenshot slots without an approved golden remain placeholders, not fabricated images.
 
 ## Prioritized findings (original review at `734e161`)
 
@@ -95,23 +95,25 @@ Reuse the existing infrastructure rather than introducing a new theme or compone
 
 ## Screenshot and comparison matrix
 
-Screenshots must use equivalent data, viewport, theme, font scale and navigation mode. Capture the baseline from the recorded pre-change revision. Entries are intentionally placeholders.
+Screenshots must use equivalent data, viewport, theme, font scale and navigation mode. Capture the baseline from the recorded pre-change revision. Entries still marked `Pending capture` are placeholders; approved entries name the exact golden they are backed by.
 
-Since the original audit, five owner-approved Roborazzi goldens were added (`app/src/test/screenshots/`): list compact light, list compact dark, list expanded, detail visited and detail unvisited. The map, notes, import, removal and remaining adaptive/error entries are still pending.
+Since the original audit, nine owner-approved Roborazzi goldens were added (`app/src/test/screenshots/`): list compact light, list compact dark, list expanded, detail visited, detail unvisited, the real world map, the notes dialog in short landscape, the import preview and the Replace confirmation. The remaining adaptive, error and removal entries are still pending.
 
 | Screenshot ID | Scenario | Before | After |
 |---|---|---|---|
-| UX-01 | Countries list, compact, light | Pending capture | Pending capture |
+| UX-01 | Countries list, compact, light | Pending capture | Approved: `country_list_compact.png` (expanded: `country_list_expanded.png`) |
 | UX-02 | Active search, filters and open IME | Pending capture | Pending capture |
 | UX-03 | No matching countries | Pending capture | Pending approval |
-| UX-04 | Map with visited countries and statistics | Pending capture | Pending approval |
-| UX-05 | Unvisited detail and date picker | Pending capture | Pending capture |
-| UX-06 | Visited detail with rating and notes | Pending capture | Pending capture |
-| UX-07 | Edit notes, landscape and open IME | Pending capture | Pending capture |
+| UX-04 | Map with visited countries and statistics | Pending capture | Approved: `world_map_visited.png` (statistics pending) |
+| UX-05 | Unvisited detail and date picker | Pending capture | Approved: `country_detail_unvisited.png` (date picker pending) |
+| UX-06 | Visited detail with rating and notes | Pending capture | Approved: `country_detail_visited.png` |
+| UX-07 | Edit notes, landscape and open IME | Pending capture | Approved: `notes_dialog_short_landscape.png` (open IME pending) |
 | UX-08 | Remove-visit confirmation | Pending capture | Pending capture |
 | UX-09 | Loading and error states | Pending capture | Pending approval |
 | UX-10 | Medium and expanded layouts | Pending capture | Pending capture |
-| UX-11 | Dark and dynamic themes | Pending capture | Pending capture |
+| UX-11 | Dark and dynamic themes | Pending capture | Partially approved: `country_list_compact_dark.png` |
+| UX-12 | Import preview | Pending capture | Approved: `import_preview.png` |
+| UX-13 | Replace confirmation | Pending capture | Approved: `confirm_replace.png` |
 
 ### Priority improvement records
 
