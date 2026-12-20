@@ -6,12 +6,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.tecruz.countrytracker.test.KoinResetRule
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.StringReader
+import java.math.BigDecimal
+import java.math.BigInteger
 
 /**
  * Validates the bundled country catalog and map assets.
@@ -98,13 +101,37 @@ class CountryCatalogValidationTest {
     @Test
     fun mapRingsAllHaveArea() {
         val keys = mapPaths.keys()
-        val collapsed = mutableListOf<String>()
+        val invalid = mutableListOf<String>()
         while (keys.hasNext()) {
             val code = keys.next()
-            if (signedRingAreas(mapPaths.getString(code)).any { it == ZERO }) collapsed.add(code)
+            if (!ringsAreValid(mapPaths.getString(code))) invalid.add(code)
         }
 
-        assertEquals("Map entries with a collapsed ring: $collapsed", emptyList<String>(), collapsed)
+        assertEquals(
+            "Map entries with no ring or a collapsed ring: $invalid",
+            emptyList<String>(),
+            invalid,
+        )
+    }
+
+    @Test
+    fun degenerateMapPathsAreRejected() {
+        // "Z" is nonblank but contains no ring at all; the two-point ring has no
+        // interior. Exact integer-scaled arithmetic rejects both without relying
+        // on floating-point equality.
+        for (path in listOf(
+            "Z",
+            "M1.00,1.00Z",
+            "M1.00,1.00L2.00,2.00Z",
+            "M0.00,0.00L1.00,1.00L2.00,2.00Z",
+            "M0.00,0.00L2.00,0.00L0.00,2.00Z M5.00,5.00L6.00,6.00L7.00,7.00Z",
+        )) {
+            assertFalse("expected '$path' to be rejected", ringsAreValid(path))
+        }
+        assertTrue(
+            "a real triangle must stay valid",
+            ringsAreValid("M0.00,0.00L2.00,0.50L0.25,2.00Z"),
+        )
     }
 
     @Test
@@ -113,19 +140,39 @@ class CountryCatalogValidationTest {
 
         // An exterior has one winding and an enclave hole the opposite one, so
         // non-zero filling subtracts the hole instead of painting over Lesotho.
-        assertTrue("Expected an exterior and a hole, got $areas", areas.any { it > ZERO } && areas.any { it < ZERO })
+        assertTrue(
+            "Expected an exterior and a hole, got $areas",
+            areas.any { it.signum() > 0 } && areas.any { it.signum() < 0 },
+        )
     }
 
     @Test
     fun southAfricaHoleMatchesLesothosOutline() {
-        val lesotho = rings(mapPaths.getString("LS")).maxBy { Math.abs(signedRingArea(it)) }
-        val holes = rings(mapPaths.getString("ZA")).filter { signedRingArea(it) < ZERO }
+        val lesotho = rings(mapPaths.getString("LS")).maxBy { signedRingArea(it).abs() }
+        val holes = rings(mapPaths.getString("ZA")).filter { signedRingArea(it).signum() < 0 }
 
-        // A hole with different vertices would leave part of Lesotho covered.
+        // Edge order and winding matter: a hole with the same vertex set but a
+        // different outline would leave part of Lesotho covered.
         assertTrue(
-            "No South Africa hole matches Lesotho's outline",
-            holes.any { hole -> hole.toSet() == lesotho.toSet() },
+            "No South Africa hole matches Lesotho's outline in reverse cyclic order",
+            holes.any { hole -> ringsMatchReversed(hole, lesotho) },
         )
+    }
+
+    @Test
+    fun cyclicRingComparisonRejectsReorderedVertices() {
+        val square = rings("M0.00,0.00L2.00,0.00L2.00,2.00L0.00,2.00Z").single()
+        val reversed = rings("M0.00,0.00L0.00,2.00L2.00,2.00L2.00,0.00Z").single()
+        val reordered = rings("M0.00,0.00L2.00,2.00L2.00,0.00L0.00,2.00Z").single()
+        val explicitClosing =
+            rings("M0.00,0.00L0.00,2.00L2.00,2.00L2.00,0.00L0.00,0.00Z").single()
+
+        assertTrue("reversed winding must match", ringsMatchReversed(reversed, square))
+        assertTrue(
+            "an explicit closing vertex must not change the ring",
+            ringsMatchReversed(explicitClosing, square),
+        )
+        assertFalse("reordered vertices must not match", ringsMatchReversed(reordered, square))
     }
 
     @Test
@@ -160,23 +207,80 @@ class CountryCatalogValidationTest {
         assertEquals("Unexpected region for $code", region, metadata.getJSONObject(code).getString("continent"))
     }
 
-    /** Signed shoelace area per ring; opposite signs mean a hole in non-zero filling. */
-    private fun signedRingAreas(path: String): List<Double> = rings(path).map(::signedRingArea)
+    /** True when the path has at least one ring and every ring has a nonzero exact area. */
+    private fun ringsAreValid(path: String): Boolean {
+        val parsed = rings(path)
+        return parsed.isNotEmpty() &&
+            parsed.all { ring ->
+                ring.size >= 3 && signedRingArea(ring).signum() != 0
+            }
+    }
 
-    private fun rings(path: String): List<List<Pair<Double, Double>>> = path.split("Z")
+    /** Signed doubled shoelace area per ring, exact in integer-scaled coordinates. */
+    private fun signedRingAreas(path: String): List<BigInteger> = rings(path).map(::signedRingArea)
+
+    private fun rings(path: String): List<List<Pair<BigDecimal, BigDecimal>>> = path.split("Z")
         .filter { it.isNotBlank() }
         .map { ring ->
             POINT_PATTERN.findAll(ring).map { match ->
                 val (x, y) = match.value.drop(1).split(",")
-                x.toDouble() to y.toDouble()
+                x.toBigDecimal() to y.toBigDecimal()
             }.toList()
         }
 
-    private fun signedRingArea(points: List<Pair<Double, Double>>): Double = points.indices.sumOf { index ->
-        val (ax, ay) = points[index]
-        val (bx, by) = points[(index + 1) % points.size]
-        ax * by - bx * ay
-    } / TWICE_AREA
+    /**
+     * Twice the signed shoelace area as an exact integer.
+     *
+     * Coordinates are decimal text with a variable number of fraction digits.
+     * They are scaled to a common power of ten for the whole ring and converted
+     * to [BigInteger], so cancellation can never make a real ring look empty (or
+     * a degenerate one look nonempty) through floating-point rounding.
+     */
+    private fun signedRingArea(points: List<Pair<BigDecimal, BigDecimal>>): BigInteger {
+        if (points.size < 3) return BigInteger.ZERO
+        val scale = points.maxOf { (x, y) -> maxOf(x.scale(), y.scale()) }
+        val scaled = points.map { (x, y) ->
+            x.movePointRight(scale).toBigIntegerExact() to y.movePointRight(scale).toBigIntegerExact()
+        }
+        var twiceArea = BigInteger.ZERO
+        for (index in scaled.indices) {
+            val (ax, ay) = scaled[index]
+            val (bx, by) = scaled[(index + 1) % scaled.size]
+            twiceArea += ax * by - bx * ay
+        }
+        return twiceArea
+    }
+
+    /**
+     * True when two rings describe the same cyclic outline with opposite
+     * winding. The closing vertex is normalized away and each ring is rotated
+     * to a stable start vertex before comparing the edge sequences.
+     */
+    private fun ringsMatchReversed(
+        first: List<Pair<BigDecimal, BigDecimal>>,
+        second: List<Pair<BigDecimal, BigDecimal>>,
+    ): Boolean {
+        // Normalize before comparing sizes: one ring may spell out its closing
+        // vertex while the other closes implicitly with Z.
+        val firstNormalized = normalizedRing(first)
+        val secondNormalized = normalizedRing(second.reversed())
+        if (firstNormalized.isEmpty() || firstNormalized.size != secondNormalized.size) return false
+        return firstNormalized == secondNormalized
+    }
+
+    private fun normalizedRing(points: List<Pair<BigDecimal, BigDecimal>>): List<String> {
+        val canonical = points.map { (x, y) ->
+            "${x.stripTrailingZeros().toPlainString()},${y.stripTrailingZeros().toPlainString()}"
+        }
+        val open = if (canonical.size > 1 && canonical.first() == canonical.last()) {
+            canonical.dropLast(1)
+        } else {
+            canonical
+        }
+        if (open.isEmpty()) return emptyList()
+        val start = open.indices.minBy { open[it] }
+        return open.drop(start) + open.take(start)
+    }
 
     private fun readAsset(name: String): String = context.assets.open(name).bufferedReader().use { it.readText() }
 
@@ -199,8 +303,6 @@ class CountryCatalogValidationTest {
 
     private companion object {
         val CODE_PATTERN = Regex("[A-Z]{2}")
-        val POINT_PATTERN = Regex("[ML][0-9.]+,[0-9.]+")
-        const val ZERO = 0.0
-        const val TWICE_AREA = 2.0
+        val POINT_PATTERN = Regex("[ML]-?[0-9.]+,-?[0-9.]+")
     }
 }

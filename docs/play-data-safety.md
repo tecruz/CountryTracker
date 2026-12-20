@@ -2,6 +2,7 @@
 
 Status: Owner reported the Play Console Data safety submission complete on 2026-12-19; the Console copy is not verifiable from the repository.
 Owner approval: Reported complete by the owner (2026-12-19)
+Store screenshots: Owner-reported complete for the Play listing on 2026-12-19; the uploaded images are not stored in this repository, so the claim is unverified here. Play listing screenshots are separate from the Roborazzi regression goldens (`app/src/test/screenshots/`) and from the device-validation checklist in section 9.
 Package: `com.tecruz.countrytracker`
 Original #140 audit: `versionCode 1`, `versionName 1.0`; repository commit `734e161` with the #140 manifest change
 Source, backup configuration and version catalog cross-check: `6827d1a` (#171). Current release dependency resolution and packaged-artifact verification remain pending.
@@ -26,7 +27,7 @@ rg -n 'DataStore|preferencesDataStore|SharedPreferences|SavedStateHandle|remembe
 Results (historical #140 audit; not repeated against the current revision):
 
 - `INTERNET` appeared only in `app/src/main/AndroidManifest.xml`. `DataError.Network.NO_INTERNET`, the `error_no_internet` string, and their tests are error-model remnants, not network operations.
-- No HTTP client, socket, WebView, URL opener, download manager, image loader, or other networking API was found in `app/src/main`. The only `http://` matches are XML namespace URIs.
+- No HTTP client, socket, WebView, URL opener, download manager, image loader, or other networking API was found in `app/src/main` at the time of the #140 audit. The privacy-policy action added later (PR #212) launches the system browser with `ACTION_VIEW`; the app itself performs no network request and has no WebView. The only `http://` matches are XML namespace URIs.
 - No Firebase, analytics, crash-reporting, advertising, billing, or attribution SDK was found in production source, the app build file, or the version catalog.
 - No production `DataStore` or `SharedPreferences` usage was found. `DataStore` was declared as a dependency but unused, and was removed in #222. `SavedStateHandle` and `rememberSaveable` are used for restorable UI state. `Log.*` calls exist for local diagnostics, and Koin uses `androidLogger(Level.ERROR)`.
 - Resolved graphs were inspected with `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` and `--configuration debugRuntimeClasspath`. Merged manifests were generated with `./gradlew :app:processDebugMainManifest :app:processReleaseMainManifest` and inspected in `app/build/intermediates/merged_manifest/{debug,release}/.../AndroidManifest.xml` plus `app/build/outputs/logs/manifest-merger-*-report.txt`.
@@ -156,8 +157,8 @@ These are tentative, evidence-based drafts. They are not submitted declarations.
 | Encryption in transit | Conditional on actual transmitted data | Do not claim encryption without verified transport behavior |
 | Data deletion | Individual visit removal and Android clear-storage options | Verify on supported devices |
 | Account creation | No account creation identified | Reassess if authentication is added |
-| Ads declaration | Provisional **No** for the reviewed implementation | Owner confirms final monetization and release SDKs |
-| In-app purchases | No billing integration identified | Owner confirms paid-download or purchase model |
+| Ads declaration | Provisional **No** for the reviewed implementation | Confirmed: free and ad-free (owner decision 2026-12-16, #138); reconfirm against final release SDKs |
+| In-app purchases | No billing integration identified | Confirmed: no in-app purchases in the free, ad-free model (owner decision 2026-12-16, #138); reopen if paid features are added |
 | Target audience | Travel-tracking utility; age groups undecided | Owner selects intended audience and evaluates Families requirements |
 | Content rating | Travel/reference utility with private user-entered notes; no identified public sharing or chat | Complete the current IARC questionnaire in Play Console |
 
@@ -173,7 +174,7 @@ Do not select a final age group, assign an official content rating, or treat the
 | Public user-generated content | Notes are stored locally and are not shared publicly; no public profiles, chat, or content feed |
 | User interaction | No user-to-user interaction or communication feature identified |
 | Purchases | No billing or in-app purchase integration identified |
-| Unrestricted web access | No WebView, browser launcher, or open URL action identified |
+| Unrestricted web access | No WebView or in-app web browsing identified. The privacy-policy action launches the system browser externally (`ACTION_VIEW`); the app cannot enter or navigate arbitrary URLs itself |
 | Ads | No advertising SDK identified in the reviewed production dependencies |
 
 ## 7. Future account deletion requirements

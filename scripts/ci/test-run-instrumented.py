@@ -24,10 +24,26 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = REPO_ROOT / "scripts" / "ci" / "run-instrumented.sh"
+DIAGNOSTICS_LIBRARY = REPO_ROOT / "scripts" / "ci" / "instrumented-diagnostics.sh"
 READINESS = REPO_ROOT / "scripts" / "ci" / "wait-for-emulator.sh"
 VERIFIER = REPO_ROOT / "scripts" / "ci" / "verify-instrumented-results.py"
 
 INSTALL_PROPERTY = "-Pandroid.experimental.testOptions.installApkTimeout=120"
+
+OWNER_MARKER = ".instrumented-diagnostics-owner"
+OWNER_MARKER_TEXT = "Wrapper-owned instrumented diagnostics; safe to delete."
+GENERATED_MARKER = ".instrumented-diagnostics-generated"
+GENERATED_MARKER_TEXT = "Wrapper-generated instrumented diagnostics entry."
+
+
+def own_directory(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    (path / OWNER_MARKER).write_text(OWNER_MARKER_TEXT + "\n", encoding="utf-8")
+
+
+def generated_directory(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    (path / GENERATED_MARKER).write_text(GENERATED_MARKER_TEXT + "\n", encoding="utf-8")
 
 FAKE_GRADLEW = r"""#!/usr/bin/env bash
 set -u
@@ -142,6 +158,9 @@ case "$action" in
     ;;
   installer-failure)
     installer_exception
+    # Real Gradle output ends with its terminal footer; it describes the
+    # overall outcome and must not veto the explicit installer retry.
+    echo "BUILD FAILED in 1m" >&2
     exit 1
     ;;
   installer-failure-second)
@@ -150,6 +169,16 @@ case "$action" in
     ;;
   installer-failure-empty-xml)
     write_result empty
+    installer_exception
+    echo "BUILD FAILED in 1m" >&2
+    exit 1
+    ;;
+  installer-failure-blocked-partial-results)
+    # A file where diagnostics wants its partial-results directory makes
+    # essential preservation fail during the run (not before it).
+    write_result empty
+    mkdir -p app/build/reports/instrumented-diagnostics
+    echo "not a directory" > app/build/reports/instrumented-diagnostics/partial-results
     installer_exception
     exit 1
     ;;
@@ -308,6 +337,87 @@ XML
     echo "Installing APK app-debug.apk"
     exec sleep 60
     ;;
+  hang-with-install-and-xml)
+    write_result empty
+    echo "Installing APK app-debug.apk"
+    exec sleep 60
+    ;;
+  hang-with-install-and-transport)
+    echo "Installing APK app-debug.apk"
+    echo "adb: device offline" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-rejection)
+    echo "Installing APK app-debug.apk"
+    echo "Failure [INSTALL_FAILED_INVALID_APK: Package couldn't be installed]" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-fatal)
+    echo "Installing APK app-debug.apk"
+    echo "FATAL EXCEPTION: main" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-anr)
+    echo "Installing APK app-debug.apk"
+    echo "ANR in com.tecruz.countrytracker (pid 42)" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-build-failure)
+    echo "Installing APK app-debug.apk"
+    echo "Could not resolve com.example:missing:1.0" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-build-footer)
+    echo "Installing APK app-debug.apk"
+    echo "BUILD FAILED in 1m" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-ambiguous-xml)
+    write_result contradictory
+    echo "Installing APK app-debug.apk"
+    exec sleep 60
+    ;;
+  hang-with-package-manager-only)
+    echo "PackageManager: unrelated package bookkeeping"
+    exec sleep 60
+    ;;
+  hang-with-other-package-not-installed)
+    echo "PackageManager: No package com.example.other installed"
+    exec sleep 60
+    ;;
+  hang-with-other-package-uninstall)
+    echo "PackageManager: uninstall com.example.other"
+    exec sleep 60
+    ;;
+  hang-with-other-package-dexopt)
+    echo "dexopt BEGIN com.example.other.apk"
+    exec sleep 60
+    ;;
+  hang-with-task-banner-and-other-apk)
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Installing APK com.example.other.apk"
+    exec sleep 60
+    ;;
+  hang-with-target-package-manager-install)
+    echo "PackageManager: install com.tecruz.countrytracker"
+    exec sleep 60
+    ;;
+  hang-with-install-and-test-progress)
+    echo "Installing APK app-debug.apk"
+    echo "Starting 72 tests on Pixel"
+    echo "BUILD FAILED in 1m" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-fatal-signal)
+    echo "Installing APK app-debug.apk"
+    echo "Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0 in tid 42 (main)" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-adb-closed)
+    echo "Installing APK app-debug.apk"
+    echo "adb: error: closed" >&2
+    exec sleep 60
+    ;;
   hang-with-resistant-descendant)
     # A descendant in its own session ignores TERM and keeps the log file
     # descriptor. With a tee pipeline this would keep the wrapper waiting.
@@ -357,6 +467,11 @@ case "${1:-}" in
     fi
     ;;
   devices)
+    if [[ -f $state_dir/diag-hang-early ]]; then
+      # Model a collector that times out during an earlier probe, before the
+      # logcat snapshot destination is ever truncated.
+      sleep 30
+    fi
     echo "List of devices attached"
     if [[ -f $state_dir/device-offline ]]; then
       echo "emulator-5554 offline"
@@ -594,6 +709,7 @@ class Sandbox:
         ci_dir = self.root / "scripts" / "ci"
         ci_dir.mkdir(parents=True)
         shutil.copy2(WRAPPER, ci_dir / "run-instrumented.sh")
+        shutil.copy2(DIAGNOSTICS_LIBRARY, ci_dir / "instrumented-diagnostics.sh")
         shutil.copy2(READINESS, ci_dir / "wait-for-emulator.sh")
         shutil.copy2(VERIFIER, ci_dir / "verify-instrumented-results.py")
 
@@ -622,6 +738,10 @@ class Sandbox:
 
     def environment(self) -> dict[str, str]:
         env = os.environ.copy()
+        # Inherited instrumentation overrides must never redirect this sandbox
+        # into another checkout or reuse a parent invocation's lock marker.
+        for key in [key for key in env if key.startswith("INSTRUMENTED_")]:
+            del env[key]
         env["PATH"] = str(self.root / "bin") + os.pathsep + env["PATH"]
         env["RUNNER_TEMP"] = str(self.root / "runner-temp")
         env["FAKE_STATE_DIR"] = str(self.state)
@@ -844,6 +964,10 @@ def explicit_installer_failure_followed_by_success() -> None:
         require(box.failure_text("attempt-1/failure.txt") != "", "attempt-1 diagnostics missing")
         require_field(box.failure_text("attempt-1/failure.txt"), "retry", "yes")
         require_field(box.failure_text("attempt-1/failure.txt"), "attempt", "1")
+        # The fixture ends with Gradle's ordinary terminal footer: it is
+        # recorded as a watchdog contradiction but must not veto this retry.
+        require_field(box.failure_text("attempt-1/failure.txt"), "terminal_build_failed", "true")
+        require_field(box.failure_text("attempt-1/failure.txt"), "build_failure_evidence", "false")
         require_field(
             box.failure_text("attempt-1/failure.txt"),
             "classification",
@@ -1321,10 +1445,7 @@ def hanging_diagnostic_command_remains_bounded_and_preserves_evidence() -> None:
 
 @scenario
 def failed_essential_preservation_vetoes_retry() -> None:
-    with sandbox(plan=("installer-failure-empty-xml", "success"), retry_min=1, timeout="60s") as box:
-        blocked = box.diagnostics() / "partial-results"
-        blocked.mkdir(parents=True)
-        box.chmod(blocked, 0o500)
+    with sandbox(plan=("installer-failure-blocked-partial-results", "success"), retry_min=1, timeout="60s") as box:
         result = box.run()
         require(result.returncode == 1, f"expected original failure, got {result.returncode}")
         require(box.invocations() == 1, f"preservation failure must not retry, got {box.invocations()}")
@@ -1377,6 +1498,503 @@ def watchdog_with_installation_evidence_is_an_installation_stall() -> None:
             "classification",
             "suspected pre-test installation stall",
         )
+        require_field(box.failure_text(), "installation_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "true")
+        require_field(
+            box.failure_text(),
+            "outer_retry_reason",
+            "watchdog expired during connected installation",
+        )
+
+
+@scenario
+def watchdog_with_transport_conflict_is_not_authorized() -> None:
+    with sandbox(plan=("hang-with-install-and-transport",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "transport_failure_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def watchdog_with_deterministic_rejection_is_not_authorized() -> None:
+    with sandbox(plan=("hang-with-install-and-rejection",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "deterministic_rejection_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def watchdog_with_runtime_crash_is_not_authorized() -> None:
+    for action in ("hang-with-install-and-fatal", "hang-with-install-and-anr"):
+        with sandbox(plan=(action,), timeout="2s") as box:
+            result = box.run()
+            require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+            require_field(box.failure_text(), "runtime_conflict_evidence", "true")
+            require_field(box.failure_text(), "outer_retry_authorized", "false")
+            require(
+                "classification: suspected pre-test installation stall" not in box.failure_text(),
+                box.failure_text(),
+            )
+
+
+@scenario
+def watchdog_with_build_failure_is_not_authorized() -> None:
+    with sandbox(plan=("hang-with-install-and-build-failure",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "build_failure_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def terminal_build_failed_vetoes_watchdog_authorization() -> None:
+    with sandbox(plan=("hang-with-install-and-build-footer",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "terminal_build_failed", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def watchdog_without_positive_installation_evidence_is_not_authorized() -> None:
+    with sandbox(plan=("hang-with-package-manager-only",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "installation_evidence", "false")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+
+
+@scenario
+def unrelated_package_activity_is_not_installation_evidence() -> None:
+    # Each line contains an "install"-looking substring, but none is a
+    # connected installation of CountryTracker or its test APK.
+    for action in (
+        "hang-with-package-manager-only",
+        "hang-with-other-package-not-installed",
+        "hang-with-other-package-uninstall",
+        "hang-with-other-package-dexopt",
+    ):
+        with sandbox(plan=(action,), timeout="2s") as box:
+            result = box.run()
+            require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+            require_field(box.failure_text(), "installation_evidence", "false")
+            require_field(box.failure_text(), "outer_retry_authorized", "false")
+            require(
+                "classification: suspected pre-test installation stall" not in box.failure_text(),
+                f"{action}: {box.failure_text()}",
+            )
+
+
+@scenario
+def installation_provenance_must_be_exact() -> None:
+    # A connected task banner cannot authorize an unrelated APK install, and a
+    # bare PackageManager package line is not an installation action.
+    for action in (
+        "hang-with-task-banner-and-other-apk",
+        "hang-with-target-package-manager-install",
+    ):
+        with sandbox(plan=(action,), timeout="2s") as box:
+            result = box.run()
+            require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+            require_field(box.failure_text(), "installation_evidence", "false")
+            require_field(box.failure_text(), "outer_retry_authorized", "false")
+            require(
+                "classification: suspected pre-test installation stall" not in box.failure_text(),
+                f"{action}: {box.failure_text()}",
+            )
+
+
+@scenario
+def runtime_conflicts_in_streamed_logcat_veto_installation_stall_authorization() -> None:
+    # The test process's ANR and a streamed process crash are runtime evidence
+    # even though the app package installed successfully.
+    for line in (
+        "12-15 00:00:02.000  500  600 E ActivityManager: ANR in com.tecruz.countrytracker.test (pid 42)",
+        "12-15 00:00:03.000  500  600 E AndroidRuntime: Process crashed",
+    ):
+        with sandbox(
+            plan=("hang-with-install-evidence",),
+            timeout="2s",
+            logcat_plan=(line,),
+        ) as box:
+            result = box.run()
+            require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+            require_field(box.failure_text(), "runtime_conflict_evidence", "true")
+            require_field(box.failure_text(), "outer_retry_authorized", "false")
+            require(
+                "classification: suspected pre-test installation stall" not in box.failure_text(),
+                f"{line}: {box.failure_text()}",
+            )
+
+
+@scenario
+def test_progress_and_build_failure_veto_installation_stall() -> None:
+    with sandbox(plan=("hang-with-install-and-test-progress",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "execution_evidence", "true")
+        require_field(box.failure_text(), "terminal_build_failed", "true")
+        require_field(box.failure_text(), "build_failure_evidence", "false")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def ambiguous_xml_vetoes_installation_stall_authorization() -> None:
+    with sandbox(plan=("hang-with-install-and-ambiguous-xml",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "connected_xml", "ambiguous")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def native_fatal_signal_vetoes_installation_stall() -> None:
+    with sandbox(plan=("hang-with-install-and-fatal-signal",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "runtime_conflict_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def closed_adb_connection_vetoes_installation_stall() -> None:
+    with sandbox(plan=("hang-with-install-and-adb-closed",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "transport_failure_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+
+
+@scenario
+def installation_evidence_in_streamed_logcat_authorizes() -> None:
+    with sandbox(
+        plan=("hang",),
+        timeout="2s",
+        logcat_plan=("Installing APK app-debug.apk",),
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "installation_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "true")
+
+
+@scenario
+def installation_evidence_in_diagnostic_snapshot_authorizes() -> None:
+    with sandbox(plan=("hang",), timeout="2s") as box:
+        (box.state / "logcat-snapshot").write_text(
+            "Installing APK app-debug.apk\n", encoding="utf-8"
+        )
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "installation_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "true")
+
+
+@scenario
+def conflicting_evidence_in_streamed_logcat_vetoes_installation_stall() -> None:
+    with sandbox(
+        plan=("hang-with-install-evidence",),
+        timeout="2s",
+        logcat_plan=("Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR)",),
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "runtime_conflict_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+
+
+@scenario
+def conflicting_evidence_in_diagnostic_snapshot_vetoes_installation_stall() -> None:
+    with sandbox(plan=("hang-with-install-evidence",), timeout="2s") as box:
+        (box.state / "logcat-snapshot").write_text(
+            "Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR)\n", encoding="utf-8"
+        )
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "runtime_conflict_evidence", "true")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+
+
+
+@scenario
+def stale_diagnostics_do_not_authorize_a_watchdog_retry() -> None:
+    # A previous invocation left an installation marker and a retryable
+    # summary. Startup must clear them, and this invocation has no installation
+    # evidence of its own.
+    with sandbox(plan=("hang",), timeout="2s") as box:
+        stale = box.diagnostics()
+        own_directory(stale)
+        (stale / "logcat.txt").write_text("Installing APK app-debug.apk\n", encoding="utf-8")
+        (stale / ".xml-files").write_text("stale\n", encoding="utf-8")
+        (stale / "failure.txt").write_text(
+            "classification: suspected pre-test installation stall\nretry: yes\n",
+            encoding="utf-8",
+        )
+        generated_directory(stale / "partial-results")
+        (stale / "partial-results" / "TEST-stale.xml").write_text("<testsuite/>", encoding="utf-8")
+        generated_directory(stale / "stall-dump")
+        (stale / "stall-dump" / "status.txt").write_text("stall_dump: taken\n", encoding="utf-8")
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+        require(
+            "Installing APK app-debug.apk" not in read(stale / "logcat.txt"),
+            "the stale logcat snapshot was not replaced by this invocation",
+        )
+        require(not (stale / ".xml-files").exists(), "a stale XML listing survived startup")
+        require(
+            not (stale / "partial-results" / "TEST-stale.xml").exists(),
+            "a stale partial result survived startup",
+        )
+        require(not (stale / "stall-dump").exists(), "a stale stall dump survived startup")
+
+
+@scenario
+def stale_test_marker_does_not_veto_a_current_installation_stall() -> None:
+    # The reverse direction: an old logcat snapshot with a TestRunner marker
+    # must not be read when this invocation timed out during installation.
+    with sandbox(plan=("hang-with-install-evidence",), timeout="2s") as box:
+        stale = box.diagnostics()
+        own_directory(stale)
+        (stale / "logcat.txt").write_text(
+            "12-15 00:00:05.000  100  200 I TestRunner: started: stale(example.StaleTest)\n",
+            encoding="utf-8",
+        )
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "test_start_detected", "false")
+        require_field(box.failure_text(), "outer_retry_authorized", "true")
+
+
+@scenario
+def timed_out_diagnostics_never_classify_from_stale_files() -> None:
+    started = time.monotonic()
+    with sandbox(
+        plan=("hang",),
+        timeout="2s",
+        diagnostics_timeout="1s",
+        flags=("diag-hang-early",),
+    ) as box:
+        stale = box.diagnostics()
+        own_directory(stale)
+        (stale / "logcat.txt").write_text("Installing APK app-debug.apk\n", encoding="utf-8")
+        (stale / ".xml-files").write_text("stale\n", encoding="utf-8")
+        generated_directory(stale / "partial-results")
+        (stale / "partial-results" / "TEST-stale.xml").write_text("<testsuite/>", encoding="utf-8")
+        result = box.run()
+        elapsed = time.monotonic() - started
+        require(elapsed < 20, f"the timed-out collector was not bounded: {elapsed:.1f}s")
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require(
+            "classification: suspected pre-test installation stall" not in box.failure_text(),
+            box.failure_text(),
+        )
+        # The hang happens before the snapshot probe, so a stale snapshot would
+        # survive untruncated if startup cleanup or the collector were wrong.
+        require(
+            "Installing APK app-debug.apk" not in read(stale / "logcat.txt"),
+            "a stale logcat snapshot survived into the timed-out attempt",
+        )
+        require(not (stale / ".xml-files").exists(), "a stale XML listing survived")
+        require(
+            not (stale / "partial-results" / "TEST-stale.xml").exists(),
+            "a stale partial result survived into the current attempt",
+        )
+
+
+@scenario
+def unmarked_existing_diagnostics_are_not_claimed() -> None:
+    with sandbox(plan=("success",)) as box:
+        stale = box.diagnostics()
+        stale.mkdir(parents=True)
+        sentinel = stale / "owner-notes.txt"
+        sentinel.write_text("keep", encoding="utf-8")
+
+        result = box.run()
+
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(sentinel.exists(), "an unrelated diagnostics directory was removed")
+        require(not (stale / OWNER_MARKER).exists(), "an unrelated directory was claimed")
+
+
+@scenario
+def marker_symlink_is_rejected_without_overwriting_its_target() -> None:
+    with sandbox(plan=("success",)) as box:
+        stale = box.diagnostics()
+        stale.mkdir(parents=True)
+        external = box.root / "external.txt"
+        external.write_text("do not overwrite", encoding="utf-8")
+        (stale / OWNER_MARKER).symlink_to(external)
+
+        result = box.run()
+
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(
+            external.read_text(encoding="utf-8") == "do not overwrite",
+            "the marker symlink target was overwritten",
+        )
+
+
+@scenario
+def unrelated_sentinel_survives_inner_retry_and_next_invocation() -> None:
+    with sandbox(
+        plan=("installer-failure", "success", "success"),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        # Establish the unrelated file in a valid owned directory *before* the
+        # retrying invocation, so the archival step actually sees it.
+        own_directory(box.diagnostics())
+        sentinel = box.diagnostics() / "owner-notes.txt"
+        sentinel.write_text("keep", encoding="utf-8")
+
+        first = box.run()
+        require(first.returncode == 0, f"expected recovery, got {first.returncode}\n{first.stdout}")
+        require(box.invocations() == 2, f"expected an inner retry, got {box.invocations()}")
+        require(
+            not (box.diagnostics() / "attempt-1" / "owner-notes.txt").exists(),
+            "an unrelated file was archived with the first attempt",
+        )
+
+        second = box.run()
+
+        require(second.returncode == 0, f"expected success, got {second.returncode}\n{second.stdout}")
+        require(sentinel.exists(), "a later invocation deleted an unrelated file")
+        require(not (box.diagnostics() / "attempt-1").exists(), "the old archive survived")
+
+
+@scenario
+def unmarked_generated_name_subtree_is_preserved() -> None:
+    with sandbox(plan=("success",)) as box:
+        own_directory(box.diagnostics())
+        unrelated = box.diagnostics() / "partial-results" / "owner-data.txt"
+        unrelated.parent.mkdir()
+        unrelated.write_text("keep", encoding="utf-8")
+
+        result = box.run()
+
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(unrelated.exists(), "an unmarked generated-name subtree was deleted")
+        require(
+            not (unrelated.parent / GENERATED_MARKER).exists(),
+            "an unrelated subtree was claimed as generated",
+        )
+
+
+@scenario
+def direct_inner_invocation_clears_a_previous_outer_archive() -> None:
+    with sandbox(plan=("success",)) as box:
+        sibling = box.root / "app" / "build" / "reports" / "instrumented-diagnostics-attempt-1"
+        own_directory(sibling)
+        (sibling / "failure.txt").write_text("stale outer archive\n", encoding="utf-8")
+
+        result = box.run()
+
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(not sibling.exists(), "a stale outer archive survived a direct inner invocation")
+
+
+@scenario
+def direct_inner_invocation_uses_outer_archive_defaults_for_custom_diagnostics() -> None:
+    with sandbox(plan=("success",)) as box:
+        custom = box.root / "app" / "build" / "reports" / "instrumented-diagnostics-custom"
+        box.env_extra["INSTRUMENTED_DIAGNOSTICS_DIR"] = str(custom)
+        default_archive = box.root / "app" / "build" / "reports" / "instrumented-diagnostics-attempt-1"
+        own_directory(default_archive)
+        (default_archive / "failure.txt").write_text("stale outer archive\n", encoding="utf-8")
+
+        result = box.run()
+
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(
+            not default_archive.exists(),
+            "a direct inner invocation with custom diagnostics left the default outer archive",
+        )
+
+
+@scenario
+def direct_inner_invocation_clears_a_custom_archive_override() -> None:
+    with sandbox(plan=("success",)) as box:
+        custom_archive = box.root / "app" / "build" / "reports" / "instrumented-diagnostics-archive-custom"
+        box.env_extra["INSTRUMENTED_DIAGNOSTICS_ATTEMPT_ONE_DIR"] = str(custom_archive)
+        own_directory(custom_archive)
+        (custom_archive / "failure.txt").write_text("stale outer archive\n", encoding="utf-8")
+
+        result = box.run()
+
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(not custom_archive.exists(), "a custom archive override was not cleared")
+
+
+@scenario
+def an_unowned_sibling_archive_is_not_removed() -> None:
+    with sandbox(plan=("success",)) as box:
+        sibling = box.root / "app" / "build" / "reports" / "instrumented-diagnostics-attempt-1"
+        sibling.mkdir(parents=True)
+        sentinel = sibling / "owner-data.txt"
+        sentinel.write_text("keep", encoding="utf-8")
+
+        result = box.run()
+
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(sentinel.exists(), "an unowned sibling archive was removed")
+
+
+@scenario
+def connected_results_intermediate_symlink_is_not_followed() -> None:
+    with sandbox(plan=("success",)) as box:
+        outside = box.root / "outside"
+        connected = outside / "connected"
+        connected.mkdir(parents=True)
+        keep = connected / "keep.txt"
+        keep.write_text("keep", encoding="utf-8")
+        outputs = box.root / "app" / "build" / "outputs"
+        outputs.mkdir(parents=True, exist_ok=True)
+        (outputs / "androidTest-results").symlink_to(outside, target_is_directory=True)
+
+        result = box.run()
+
+        require(result.returncode == 0, f"expected success, got {result.returncode}\n{result.stdout}")
+        require(keep.exists(), "a connected-results symlink was followed and its target changed")
 
 
 @scenario
@@ -1666,7 +2284,9 @@ def installer_exception_with_nonregular_xml_file_is_bounded_and_vetoed() -> None
 @scenario
 def retry_is_cancelled_when_preparation_exceeds_budget() -> None:
     with sandbox(
-        plan=("installer-failure", "success"),
+        # The empty-suite XML makes connected results exist, so the slow
+        # result-cleanup step under test actually runs.
+        plan=("installer-failure-empty-xml", "success"),
         timeout="12s",
         retry_min=6,
         env_extra={"FAKE_RM_SLEEP": "8"},
@@ -2050,7 +2670,8 @@ def successful_gradle_with_nonregular_xml_fails_verification_quickly() -> None:
 @scenario
 def retry_budget_exhausted_during_result_cleanup_returns_first_status() -> None:
     with sandbox(
-        plan=("installer-failure", "success"),
+        # Connected results must exist for the slow cleanup to consume budget.
+        plan=("installer-failure-empty-xml", "success"),
         timeout="8s",
         retry_min=1,
         env_extra={"FAKE_RM_SLEEP": "8"},

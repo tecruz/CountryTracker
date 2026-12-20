@@ -702,7 +702,7 @@ private fun MapTab(
                     visitedCountryCodes = visitedCountryCodes,
                     onCountryClick = { onAction(CountryListAction.OnCountryClick(it)) },
                     mappedCountryCodes = if (mapState.status == DataReadStatus.Ready) {
-                        mapState.paths.map { it.code }.toSet()
+                        mapOutlineCodes
                     } else {
                         null
                     },
@@ -820,7 +820,7 @@ private fun ListTab(
 
     // Reset only when the query or filters actually change. A new composition
     // (returning from detail, rotation, process restoration) restores the saved
-    // scroll position instead of jumping to the first item; a window-size or
+    // country anchor instead of jumping to the first item; a window-size or
     // available-height change keeps the shared position.
     val filterKey = "${state.debouncedSearchQuery}|${state.selectedRegion.id}|${state.showOnlyVisited}"
     // The initial state is a loading placeholder with default filters, not the
@@ -828,35 +828,6 @@ private fun ListTab(
     // before the real filters arrive, so only an authoritative state can signal
     // a change, and the first one establishes the baseline.
     val filtersAreAuthoritative = state.catalogStatus == DataReadStatus.Ready && !state.isLoading
-    // Kept separately from the lazy state: while a loading placeholder is the only
-    // item, the lazy state is clamped to the top and loses the restored position.
-    var savedIndex by rememberSaveable { mutableIntStateOf(0) }
-    var savedOffset by rememberSaveable { mutableIntStateOf(0) }
-    var lastFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(filterKey, filtersAreAuthoritative) {
-        if (!filtersAreAuthoritative) return@LaunchedEffect
-        val previous = lastFilterKey
-        lastFilterKey = filterKey
-        if (previous != null && previous != filterKey) {
-            savedIndex = 0
-            savedOffset = 0
-            // requestScrollToItem updates the position without waiting for a layout
-            // that may not be composed.
-            gridState.requestScrollToItem(0)
-        }
-    }
-    LaunchedEffect(gridState, filtersAreAuthoritative, visibleCountries) {
-        if (!filtersAreAuthoritative || visibleCountries.isEmpty()) return@LaunchedEffect
-        // Restore before tracking: the first tracked emission after loading is 0.
-        if (gridState.firstVisibleItemIndex == 0 && savedIndex > 0) {
-            gridState.requestScrollToItem(savedIndex, savedOffset)
-        }
-        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
-            .collect { (index, offset) ->
-                savedIndex = index
-                savedOffset = offset
-            }
-    }
 
     // The header moves between the fixed layout and the lazy-list fallback when the
     // IME changes the available height. Movable content keeps the same composition
@@ -884,7 +855,15 @@ private fun ListTab(
         // controls consume all available result space, so in those cases they
         // scroll as headers of the results list.
         val largeText = LocalDensity.current.fontScale >= 1.5f
-        if (maxHeight < 400.dp || largeText) {
+        val constrained = maxHeight < 400.dp || largeText
+        RestoreScrollPosition(
+            gridState = gridState,
+            visibleCountries = visibleCountries,
+            filterKey = filterKey,
+            filtersAreAuthoritative = filtersAreAuthoritative,
+            includesHeader = constrained,
+        )
+        if (constrained) {
             ConstrainedCountryList(
                 state = state,
                 onAction = onAction,
@@ -914,6 +893,146 @@ private fun ListTab(
                 )
             }
         }
+    }
+}
+
+/**
+ * Restores and tracks the results scroll position independently of the lazy
+ * state.
+ *
+ * The saved anchor is country-relative (stable country code plus pixel offset,
+ * or the header at the top), so it survives a recreation that switches between
+ * the standard and constrained layouts, where the constrained grid has a
+ * leading header item. While loading or non-authoritative content is shown the
+ * lazy state may be clamped to the top; the pending restore is kept separately
+ * and consumed exactly once when authoritative countries return. Only then does
+ * tracking begin, so the clamped placeholder position can never overwrite it.
+ */
+@Composable
+private fun RestoreScrollPosition(
+    gridState: LazyGridState,
+    visibleCountries: List<CountryListItemModel>,
+    filterKey: String,
+    filtersAreAuthoritative: Boolean,
+    includesHeader: Boolean,
+) {
+    var anchorCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var anchorOffset by rememberSaveable { mutableIntStateOf(0) }
+    var hasAnchor by rememberSaveable { mutableStateOf(false) }
+    // A constrained grid can anchor on its leading header item, whose offset is
+    // not country-relative. Keeping the kind explicit stops a header offset from
+    // being applied to a country row (and vice versa) when the layout changes.
+    var anchorIsHeader by rememberSaveable { mutableStateOf(false) }
+    // Whether the saved anchor was recorded in a layout with the leading header.
+    // This distinguishes the absolute top of the standard list (where showing
+    // the header again is intended) from a first-country row that is exactly at
+    // the viewport top in the constrained layout.
+    var anchorIncludesHeader by rememberSaveable { mutableStateOf(false) }
+    var lastFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // Plain remember: a new composition (including process recreation) must
+    // restore once, while a layout change in the same composition re-translates
+    // the anchor into the new item index.
+    var restoredForLayout by remember { mutableStateOf<Boolean?>(null) }
+    // Read at emission time: a loading placeholder may clamp the lazy state
+    // before this effect's collector is cancelled, and that clamped position
+    // must never replace the saved anchor.
+    val latestAuthoritative by rememberUpdatedState(filtersAreAuthoritative)
+
+    LaunchedEffect(filtersAreAuthoritative, filterKey, visibleCountries, includesHeader) {
+        if (!filtersAreAuthoritative) {
+            // Authoritative content disappeared (loading, unavailable data or a
+            // same-layout placeholder). The anchor is kept, but the next
+            // authoritative content must restore again even if the layout has
+            // not changed since the previous restore.
+            restoredForLayout = null
+            return@LaunchedEffect
+        }
+
+        val previousFilterKey = lastFilterKey
+        if (previousFilterKey == null) {
+            lastFilterKey = filterKey
+        } else if (previousFilterKey != filterKey) {
+            lastFilterKey = filterKey
+            // A genuine filter change discards the pending restore and starts
+            // from the top; the next authoritative content must not bring back
+            // a country that the new filter may not even contain.
+            hasAnchor = false
+            anchorCode = null
+            anchorOffset = 0
+            anchorIsHeader = false
+            anchorIncludesHeader = false
+            restoredForLayout = null
+        }
+
+        if (visibleCountries.isEmpty()) {
+            restoredForLayout = null
+            return@LaunchedEffect
+        }
+
+        if (restoredForLayout != includesHeader) {
+            val anchorIndex = if (anchorIsHeader) {
+                -1
+            } else {
+                anchorCode?.let { code ->
+                    visibleCountries.indexOfFirst { it.code == code }
+                } ?: -1
+            }
+            val targetIndex: Int
+            val targetOffset: Int
+            when {
+                !hasAnchor -> {
+                    targetIndex = 0
+                    targetOffset = 0
+                }
+                anchorIsHeader -> {
+                    // The header exists only in the constrained layout. In the
+                    // standard layout its scroll offset must never be applied to
+                    // the first country.
+                    targetIndex = 0
+                    targetOffset = if (includesHeader) anchorOffset else 0
+                }
+                anchorIndex >= 0 -> {
+                    if (includesHeader) {
+                        if (anchorIndex == 0 && anchorOffset == 0 && !anchorIncludesHeader) {
+                            // Absolute top recorded without a header: keep the
+                            // constrained header visible on return.
+                            targetIndex = 0
+                            targetOffset = 0
+                        } else {
+                            // A first-country anchor is still country-relative:
+                            // shift past the header without touching its offset.
+                            targetIndex = anchorIndex + 1
+                            targetOffset = anchorOffset
+                        }
+                    } else {
+                        targetIndex = anchorIndex
+                        targetOffset = anchorOffset
+                    }
+                }
+                else -> {
+                    targetIndex = 0
+                    targetOffset = 0
+                }
+            }
+            gridState.requestScrollToItem(targetIndex, targetOffset)
+            restoredForLayout = includesHeader
+        }
+
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                if (!latestAuthoritative) return@collect
+                if (includesHeader && index == 0) {
+                    anchorIsHeader = true
+                    anchorCode = null
+                } else {
+                    val countryIndex = if (includesHeader) index - 1 else index
+                    anchorIsHeader = false
+                    anchorCode = visibleCountries.getOrNull(countryIndex)?.code
+                }
+                anchorIncludesHeader = includesHeader
+                anchorOffset = offset
+                hasAnchor = true
+            }
     }
 }
 

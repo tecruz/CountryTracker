@@ -313,19 +313,24 @@ Drafts:
 - [`docs/store-listing/en-US.md`](store-listing/en-US.md)
 - [`docs/store-listing/pt-PT.md`](store-listing/pt-PT.md)
 
-Unchecked owner items:
+Owner items:
 
 - [ ] Final app name and branding.
 - [ ] Play Store icon.
 - [ ] Feature graphic.
-- [ ] Real phone screenshots.
-- [ ] Real tablet screenshots.
+- [x] Real phone screenshots (owner-reported complete 2026-12-19; not stored in this repository and not verified here).
+- [x] Real tablet screenshots (owner-reported complete 2026-12-19; not stored in this repository and not verified here).
 - [ ] Category (proposed: **Travel & Local**).
 - [ ] Support email and website.
-- [ ] Privacy policy and Data safety declarations.
+- [x] Privacy policy and Data safety declarations (Data safety submission owner-reported complete 2026-12-19; Console copy unverified here. See [`play-data-safety.md`](play-data-safety.md)).
 - [ ] Content rating, target audience, ads and app-access declarations.
 - [ ] Countries and regions.
 - [ ] Pricing and availability.
+
+Play listing screenshots are separate from the Roborazzi regression goldens in
+`app/src/test/screenshots/` and from the device-validation matrix in section 6.
+The owner reports the listing screenshots uploaded; this repository can only
+verify the regression goldens.
 
 Review every item against the final application and applicable disclosures. Do
 not invent contacts or legal declarations.
