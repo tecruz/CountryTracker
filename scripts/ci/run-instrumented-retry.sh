@@ -13,32 +13,65 @@ repo_root="$(cd "$script_dir/../.." && pwd)"
 wrapper=${INSTRUMENTED_WRAPPER:-"$script_dir/run-instrumented.sh"}
 diagnostics_dir=${INSTRUMENTED_DIAGNOSTICS_DIR:-"$repo_root/app/build/reports/instrumented-diagnostics"}
 preserved_dir=${INSTRUMENTED_DIAGNOSTICS_ATTEMPT_ONE_DIR:-"$repo_root/app/build/reports/instrumented-diagnostics-attempt-1"}
+diagnostics_dir=${diagnostics_dir%/}
+preserved_dir=${preserved_dir%/}
 
-# The paths below are written and deleted, so each must be an absolute path to
-# a dedicated directory rather than, say, the filesystem root.
+# The directories below are written and deleted, so each must look like a
+# dedicated diagnostics output: absolute, without relative segments, named
+# instrumented-diagnostics*, and inside the build or temporary directory.
+# Anything else is refused before it is touched.
 require_dedicated_dir() {
     local dir=$1
     case $dir in
         /*) ;;
         *)
-            echo "Diagnostics path '$dir' is not absolute; not retrying." >&2
+            echo "Diagnostics path '$dir' is not absolute." >&2
             return 1
             ;;
     esac
-    if [[ $dir == / ]]; then
-        echo "Refusing to use the filesystem root as a diagnostics path." >&2
-        return 1
-    fi
-    return 0
+    case $dir in
+        */. | */.. | */./* | */../*)
+            echo "Diagnostics path '$dir' contains a relative segment." >&2
+            return 1
+            ;;
+    esac
+    case ${dir##*/} in
+        instrumented-diagnostics*) ;;
+        *)
+            echo "Diagnostics path '$dir' is not an instrumented-diagnostics directory." >&2
+            return 1
+            ;;
+    esac
+    local allowed
+    for allowed in "$repo_root/app/build" "${TMPDIR:-/tmp}"; do
+        allowed=${allowed%/}
+        case $dir in
+            "$allowed"/*) return 0 ;;
+        esac
+    done
+    echo "Diagnostics path '$dir' is outside the build and temporary directories." >&2
+    return 1
 }
 
 require_dedicated_dir "$diagnostics_dir" || exit 1
 require_dedicated_dir "$preserved_dir" || exit 1
+if [[ $diagnostics_dir == "$preserved_dir" || $diagnostics_dir == "$preserved_dir"/* \
+    || $preserved_dir == "$diagnostics_dir"/* ]]; then
+    echo "Diagnostics paths must not overlap: '$diagnostics_dir' and '$preserved_dir'." >&2
+    exit 1
+fi
+
+# A previous invocation's archive would otherwise be uploaded as if it belonged
+# to this run. The path is validated above, so this only removes a dedicated
+# diagnostics directory.
+rm -rf "$preserved_dir" || {
+    echo "Could not clear the previous attempt archive; not retrying." >&2
+    exit 1
+}
 
 # The diagnostics are reused by later attempts, so a summary from an earlier
 # invocation could otherwise authorize a retry for a failure that wrote none.
-# Only known generated entries are removed from the shared directory; it is
-# never deleted recursively as a whole.
+# Only known generated entries are removed from the shared directory.
 rm -f "$diagnostics_dir/failure.txt" "$diagnostics_dir/essential-evidence.txt" || {
     echo "Could not clear previous diagnostics; not retrying." >&2
     exit 1
@@ -98,8 +131,9 @@ bash "$wrapper" "$@" || status=$?
 
 if ((status == 124)) && retry_is_justified; then
     # Move the first attempt aside instead of copying it, so a recovered run
-    # does not leave a failure summary that looks like the retry's own.
-    if ! rm -rf "$preserved_dir" || ! mv "$diagnostics_dir" "$preserved_dir"; then
+    # does not leave a failure summary that looks like the retry's own. The
+    # archive was cleared at startup, so nothing is deleted here.
+    if ! mv "$diagnostics_dir" "$preserved_dir"; then
         echo "Could not preserve the first attempt's diagnostics; not retrying." >&2
         exit "$status"
     fi
