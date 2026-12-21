@@ -21,7 +21,7 @@ lifecycleRuntime = "2.11.0"
 activityCompose = "1.13.0"
 
 # Compose
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 # Pinned when BOM 2026.09.00 selected stable material3 1.4.0. BOM 2026.11.01 now selects stable 1.5.0, so this pin resolves to 1.5.0.
 # Required for MaterialExpressiveTheme and the expressive loading indicators.
 # The material3 atomic group also moves material3-window-size-class to this version.
