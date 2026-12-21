@@ -8,14 +8,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
@@ -198,63 +195,6 @@ class CountryListRestorationTest {
     private fun scrollPosition(tag: String): Float = composeTestRule.onNodeWithTag(tag)
         .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
-    private fun scrollBy(tag: String, pixels: Float) {
-        composeTestRule.onNodeWithTag(tag)
-            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, pixels) }
-        composeTestRule.waitForIdle()
-    }
-
-    private data class VisibleAnchor(val code: String, val offset: Float)
-
-    /**
-     * The first country intersecting the viewport and its lazy offset: positive
-     * when the row starts above the viewport, negative when a header occupies
-     * the top. This distinguishes "the country is merely visible" from "the
-     * country is the anchor at the expected position".
-     */
-    private fun firstVisibleCountry(tag: String): VisibleAnchor? {
-        val viewport = composeTestRule.onNodeWithTag(tag).fetchSemanticsNode()
-        val viewportCoordinates = viewport.layoutInfo.coordinates
-        val nodes = composeTestRule.onAllNodes(
-            SemanticsMatcher("is a country row") { node ->
-                runCatching { node.config[SemanticsProperties.TestTag] }.getOrNull()
-                    ?.startsWith("country_item_") == true
-            },
-            useUnmergedTree = true,
-        ).fetchSemanticsNodes()
-        val candidates = nodes.mapNotNull { node ->
-            val code = runCatching { node.config[SemanticsProperties.TestTag] }.getOrNull()
-                ?.removePrefix("country_item_") ?: return@mapNotNull null
-            // Unclipped bounds relative to the list viewport: a partially
-            // scrolled row keeps its real (negative) top instead of being
-            // clamped to the viewport edge.
-            val bounds = viewportCoordinates.localBoundingBoxOf(
-                node.layoutInfo.coordinates,
-                clipBounds = false,
-            )
-            Triple(code, bounds.top, bounds.left)
-        }
-        if (candidates.isEmpty()) return null
-        val above = candidates.filter { it.second <= 0.5f }
-        val chosen = if (above.isNotEmpty()) {
-            val lowestLine = above.maxOf { it.second }
-            above.filter { it.second == lowestLine }.minBy { it.third }
-        } else {
-            val firstLine = candidates.minOf { it.second }
-            candidates.filter { it.second == firstLine }.minBy { it.third }
-        }
-        return VisibleAnchor(chosen.first, -chosen.second)
-    }
-
-    private fun assertAnchorRestored(tag: String, before: VisibleAnchor) {
-        val after = firstVisibleCountry(tag)
-        assertTrue("no visible country after restoration", after != null)
-        assertEquals(before.code, after!!.code)
-        // A country anchor is country-relative: switching layouts moves its
-        // item index but must preserve the pixel offset within that row.
-        assertEquals(before.offset, after.offset, 1f)
-    }
-
     @Test
     fun `restoring a filtered list keeps the scroll position through cold loading`() {
         val tag = "country_list"
@@ -262,13 +202,13 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = false, initial = filtered)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(20)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 17f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 17f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
 
         recreate(scenario, constrained = false, restored = filtered)
 
-        assertAnchorRestored(tag, before!!)
+        composeTestRule.assertAnchorRestored(tag, before!!)
     }
 
     @Test
@@ -278,13 +218,13 @@ class CountryListRestorationTest {
         val scenario = setScenario(mediumWindow(), startConstrained = false, initial = filtered)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(20)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 17f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 17f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
 
         recreate(scenario, constrained = false, restored = filtered)
 
-        assertAnchorRestored(tag, before!!)
+        composeTestRule.assertAnchorRestored(tag, before!!)
     }
 
     @Test
@@ -293,14 +233,14 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = true)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(35)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 19f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 19f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
         assertTrue("expected a partial-row offset, got ${before!!.offset}", before.offset > 1f)
 
         recreate(scenario, constrained = true, restored = populatedState())
 
-        assertAnchorRestored(tag, before)
+        composeTestRule.assertAnchorRestored(tag, before)
     }
 
     @Test
@@ -309,14 +249,14 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = false)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(35)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 19f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 19f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
         assertTrue("expected a partial-row offset, got ${before!!.offset}", before.offset > 1f)
 
         recreate(scenario, constrained = true, restored = populatedState())
 
-        assertAnchorRestored(tag, before)
+        composeTestRule.assertAnchorRestored(tag, before)
     }
 
     @Test
@@ -325,14 +265,14 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = true)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(35)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 19f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 19f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
         assertTrue("expected a partial-row offset, got ${before!!.offset}", before.offset > 1f)
 
         recreate(scenario, constrained = false, restored = populatedState())
 
-        assertAnchorRestored(tag, before)
+        composeTestRule.assertAnchorRestored(tag, before)
     }
 
     @Test
@@ -341,8 +281,8 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = false)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(40)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 23f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 23f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
         assertTrue(
             "expected a partial-row offset, got ${before!!.offset} for ${before.code} " +
@@ -352,7 +292,7 @@ class CountryListRestorationTest {
 
         recreate(scenario, constrained = false, restored = populatedState())
 
-        assertAnchorRestored(tag, before)
+        composeTestRule.assertAnchorRestored(tag, before)
     }
 
     @Test
@@ -361,8 +301,8 @@ class CountryListRestorationTest {
         val scenario = setScenario(mediumWindow(), startConstrained = false)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(40)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 23f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 23f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
         assertTrue(
             "expected a partial-row offset, got ${before!!.offset} for ${before.code} " +
@@ -372,14 +312,14 @@ class CountryListRestorationTest {
 
         recreate(scenario, constrained = false, restored = populatedState())
 
-        assertAnchorRestored(tag, before)
+        composeTestRule.assertAnchorRestored(tag, before)
     }
 
     @Test
     fun `nonzero offset at index zero is restored`() {
         val tag = "country_list"
         val scenario = setScenario(compactWindow(), startConstrained = false)
-        scrollBy(tag, 1f)
+        composeTestRule.scrollBy(tag, 1f)
         val before = scrollPosition(tag)
         assertTrue("expected a nonzero offset at the top, got $before", before > 0f)
 
@@ -394,37 +334,37 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = true)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(1)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 23f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 23f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
         assertEquals("Q1", before!!.code)
         assertTrue("expected a partial first-country offset, got ${before.offset}", before.offset > 1f)
 
         recreate(scenario, constrained = true, restored = populatedState())
 
-        assertAnchorRestored(tag, before)
+        composeTestRule.assertAnchorRestored(tag, before)
     }
 
     @Test
     fun `first country partial offset survives standard to constrained recreation`() {
         val tag = "country_list"
         val scenario = setScenario(compactWindow(), startConstrained = false)
-        scrollBy(tag, 23f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 23f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
         assertEquals("Q1", before!!.code)
         assertTrue("expected a partial first-country offset, got ${before.offset}", before.offset > 1f)
 
         recreate(scenario, constrained = true, restored = populatedState())
 
-        assertAnchorRestored(tag, before)
+        composeTestRule.assertAnchorRestored(tag, before)
     }
 
     @Test
     fun `partial header offset is restored in the constrained layout`() {
         val tag = "country_list"
         val scenario = setScenario(compactWindow(), startConstrained = true)
-        scrollBy(tag, 12f)
+        composeTestRule.scrollBy(tag, 12f)
         val before = scrollPosition(tag)
         assertTrue("expected a partially scrolled header", before > 0f)
 
@@ -438,14 +378,14 @@ class CountryListRestorationTest {
         val tag = "country_list"
         val scenario = setScenario(compactWindow(), startConstrained = true)
         // A small scroll leaves the constrained header as the anchor.
-        scrollBy(tag, 12f)
+        composeTestRule.scrollBy(tag, 12f)
         val headerOffset = scrollPosition(tag)
         assertTrue("expected a partially scrolled header", headerOffset > 0f)
 
         recreate(scenario, constrained = false, restored = populatedState())
 
         assertEquals("a header offset must not move the country list", 0f, scrollPosition(tag), 1f)
-        val anchor = firstVisibleCountry(tag)
+        val anchor = composeTestRule.firstVisibleCountry(tag)
         assertEquals("Q1", anchor?.code)
     }
 
@@ -466,8 +406,8 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = false)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(35)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 13f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 13f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
 
         scenario.state.setState(loadingState())
@@ -475,7 +415,7 @@ class CountryListRestorationTest {
         scenario.state.setState(populatedState())
         composeTestRule.waitForIdle()
 
-        assertAnchorRestored(tag, before!!)
+        composeTestRule.assertAnchorRestored(tag, before!!)
     }
 
     @Test
@@ -484,8 +424,8 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = true)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(35)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 13f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 13f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
 
         // The constrained grid retains its leading header item while the
@@ -496,7 +436,7 @@ class CountryListRestorationTest {
         scenario.state.setState(populatedState())
         composeTestRule.waitForIdle()
 
-        assertAnchorRestored(tag, before!!)
+        composeTestRule.assertAnchorRestored(tag, before!!)
     }
 
     @Test
@@ -505,8 +445,8 @@ class CountryListRestorationTest {
         val scenario = setScenario(compactWindow(), startConstrained = false)
         composeTestRule.onNodeWithTag(tag).performScrollToIndex(35)
         composeTestRule.waitForIdle()
-        scrollBy(tag, 13f)
-        val before = firstVisibleCountry(tag)
+        composeTestRule.scrollBy(tag, 13f)
+        val before = composeTestRule.firstVisibleCountry(tag)
         assertTrue("expected a visible country", before != null)
 
         scenario.state.setState(
@@ -520,7 +460,7 @@ class CountryListRestorationTest {
         scenario.state.setState(populatedState())
         composeTestRule.waitForIdle()
 
-        assertAnchorRestored(tag, before!!)
+        composeTestRule.assertAnchorRestored(tag, before!!)
     }
 
     @Test

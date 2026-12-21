@@ -4,12 +4,15 @@
 Usage::
 
     python scripts/generate_world_map.py ne_50m_admin_0_map_units.geojson
+    python scripts/generate_world_map.py ne_50m_admin_0_map_units.geojson --verify-only
+    python scripts/generate_world_map.py ne_50m_admin_0_map_units.geojson --output /tmp/world_map_paths.json
 
-The source is the Natural Earth 50m Admin 0 Map Units layer, which is public
-domain (https://www.naturalearthdata.com/about/terms-of-use/). Download the
-GeoJSON from the natural-earth-vector project and pass it as the argument; the
-catalog codes come from ``countries_metadata.json`` and the output is sorted by
-code so the result is deterministic.
+The source is the pinned Natural Earth Vector release below, which is public
+domain (https://www.naturalearthdata.com/about/terms-of-use/). Download the raw
+GeoJSON from ``SOURCE_URL``; the catalog codes come from
+``countries_metadata.json`` and the output is sorted by code so the result is
+deterministic. The input digest is verified before any transformation, so a
+different snapshot cannot silently change the committed map.
 
 Projection: plate carree (equirectangular), fitted to the world-map viewport
 width and centred vertically. Rings are split at the antimeridian and simplified
@@ -19,6 +22,8 @@ simplification adapts to the ring size so small territories are not collapsed.
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -26,6 +31,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 METADATA = ROOT / "app/src/main/assets/countries_metadata.json"
 OUTPUT = ROOT / "app/src/main/assets/world_map_paths.json"
+
+# Pinned upstream snapshot. The digest covers the raw GeoJSON file, not a ZIP
+# archive, and is the reproducibility contract for the committed asset.
+SOURCE_VERSION = "v5.1.2"
+SOURCE_URL = (
+    "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/"
+    f"{SOURCE_VERSION}/geojson/ne_50m_admin_0_map_units.geojson"
+)
+SOURCE_SHA256 = "b8d421aca6e9e08e8cdf09cc26af111cc3e0deba4fe915611d58ade71e8a4db0"
+
+
+def read_verified_source(source: Path) -> bytes:
+    """Reads the source once and returns it only when it matches the pinned digest."""
+    data = source.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != SOURCE_SHA256:
+        raise ValueError(
+            f"{source.name}: unexpected SHA-256\n"
+            f"  expected: {SOURCE_SHA256}\n"
+            f"  actual:   {digest}",
+        )
+    return data
+
 
 # Must match WorldMapViewport.
 VIEW_WIDTH = 1008.0
@@ -155,14 +183,72 @@ def feature_code(properties: dict) -> str | None:
     return None
 
 
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Generate world map SVG paths from the pinned Natural Earth GeoJSON.",
+        epilog=(
+            f"Pinned release: Natural Earth Vector {SOURCE_VERSION}\n"
+            f"Download: {SOURCE_URL}\n"
+            f"SHA-256: {SOURCE_SHA256}"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "source",
+        type=Path,
+        help="path to the downloaded ne_50m_admin_0_map_units.geojson file",
+    )
+    parser.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="validate the input digest without generating output",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=OUTPUT,
+        help=f"output path (default: {OUTPUT.relative_to(ROOT)})",
+    )
+    return parser.parse_args(argv)
+
+
+def display_path(path: Path) -> str:
+    """Repository-relative when possible; absolute for temporary verification output."""
+    try:
+        return str(path.resolve().relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print(__doc__, file=sys.stderr)
+    args = parse_args(argv[1:])
+    source: Path = args.source
+    if not source.is_file():
+        print(f"error: input GeoJSON not found: {source}", file=sys.stderr)
+        print(f"download it from {SOURCE_URL}", file=sys.stderr)
         return 2
-    source = Path(argv[1])
+
+    try:
+        data = read_verified_source(source)
+    except OSError as error:
+        print(f"error: cannot read {source}: {error}", file=sys.stderr)
+        return 2
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    if args.verify_only:
+        print(f"verified {source.name} against SHA-256 {SOURCE_SHA256}")
+        return 0
+
+    try:
+        features = json.loads(data)["features"]
+    except (json.JSONDecodeError, KeyError, TypeError) as error:
+        print(f"error: invalid GeoJSON in {source}: {error}", file=sys.stderr)
+        return 2
+
     metadata = json.loads(METADATA.read_text(encoding="utf-8"))
     catalog = set(metadata)
-    features = json.loads(source.read_text(encoding="utf-8"))["features"]
 
     paths: dict[str, str] = {}
     for feature in features:
@@ -179,10 +265,12 @@ def main(argv: list[str]) -> int:
         # detached parts); concatenating keeps every part.
         paths[code] = paths.get(code, "") + path
 
-    with OUTPUT.open("w", encoding="utf-8", newline="\n") as handle:
+    output: Path = args.output
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(dict(sorted(paths.items())), separators=(",", ":")) + "\n")
     missing = sorted(catalog - set(paths))
-    print(f"wrote {len(paths)} paths to {OUTPUT.relative_to(ROOT)}")
+    print(f"wrote {len(paths)} paths to {display_path(output)}")
     print(f"catalog entries without a path ({len(missing)}): {' '.join(missing)}")
     return 0
 

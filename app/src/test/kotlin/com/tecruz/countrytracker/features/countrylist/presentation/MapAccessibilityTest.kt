@@ -68,6 +68,13 @@ class MapAccessibilityTest {
         false,
         "\uD83C\uDDFA\uD83C\uDDF2",
     )
+    private val gibraltar = CountryListItem(
+        "GI",
+        "Gibraltar",
+        "Europe",
+        false,
+        "\uD83C\uDDEC\uD83C\uDDEE",
+    )
 
     private fun mappedPath(code: String): CountryPathData {
         val bounds = Rect(0f, 0f, 10f, 10f)
@@ -331,7 +338,7 @@ class MapAccessibilityTest {
             )
         composeTestRule.onNodeWithText(
             "1 visited country has no outline and is shown only in the country list",
-        ).assertExists()
+        ).performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Show country list").performClick()
 
@@ -341,6 +348,63 @@ class MapAccessibilityTest {
         composeTestRule.onNodeWithContentDescription("1 country visited")
             .performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("3 countries total")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `Gibraltar visit is tracked without a highlighted outline`() {
+        showMap(
+            visitedCodes = setOf("GI"),
+            countries = emptyList(),
+            allCountries = listOf(gibraltar),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals(
+                "World map: 1 country visited. 0 countries highlighted.",
+            )
+        composeTestRule.onNodeWithText(
+            "1 visited country has no outline and is shown only in the country list",
+        ).performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Show country list").performClick()
+
+        composeTestRule.onNodeWithTag("map_country_GI")
+            .assert(hasText("Visited", substring = true))
+        composeTestRule.onNodeWithText("This country has no outline on the map").assertExists()
+        composeTestRule.onNodeWithContentDescription("1 country visited")
+            .performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("1 country total")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `Gibraltar and US Minor Outlying Islands remain tracked without highlights`() {
+        showMap(
+            visitedCodes = setOf("GI", "UM"),
+            countries = emptyList(),
+            allCountries = listOf(gibraltar, um),
+        )
+
+        composeTestRule.onNodeWithTag("world_map")
+            .assertContentDescriptionEquals(
+                "World map: 2 countries visited. 0 countries highlighted.",
+            )
+        composeTestRule.onNodeWithText(
+            "2 visited countries have no outline and are shown only in the country list",
+        ).performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Show country list").performClick()
+
+        composeTestRule.onNodeWithTag("map_country_GI")
+            .assert(hasText("Visited", substring = true))
+            .assert(hasText("This country has no outline on the map", substring = true))
+        composeTestRule.onNodeWithTag("map_country_UM")
+            .assert(hasText("Visited", substring = true))
+            .assert(hasText("This country has no outline on the map", substring = true))
+        composeTestRule.onNodeWithContentDescription("2 countries visited")
+            .performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("2 countries total")
             .performScrollTo().assertIsDisplayed()
     }
 

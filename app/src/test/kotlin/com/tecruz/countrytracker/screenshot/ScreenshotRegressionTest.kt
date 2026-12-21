@@ -49,10 +49,11 @@ import java.io.File
 /**
  * Deterministic screenshot regression tests for the main screens.
  *
- * Locale, density, SDK, theme, data and animation are pinned. Goldens are only
- * committed after the owner approves them, and must be recorded on Linux CI:
- * Robolectric's native rendering differs between host operating systems. Until a
- * golden exists its case is skipped, so pending approvals never fail a PR.
+ * Locale, density, SDK, theme, data and animation are pinned. Approved goldens
+ * are listed in [APPROVED_GOLDENS]: a missing approved baseline fails instead of
+ * being skipped. Future candidates that are not yet approved are skipped until
+ * the owner approves them, and goldens must be recorded on Linux CI:
+ * Robolectric's native rendering differs between host operating systems.
  * Recording writes candidates to `app/build/outputs/roborazzi/candidates/`.
  *
  * Record on Linux: `./gradlew recordRoborazziDebug --tests '*ScreenshotRegressionTest*'`
@@ -72,17 +73,17 @@ class ScreenshotRegressionTest {
     }
 
     private fun capture(name: String) {
-        val (recording, output) = approvedOutput(name)
+        val output = approvedOutput(name)
         composeTestRule.onRoot().captureRoboImage(output.path)
     }
 
     /** Dialogs live in their own window, so they are captured through the dialog node. */
     private fun captureDialog(name: String) {
-        val (_, output) = approvedOutput(name)
+        val output = approvedOutput(name)
         composeTestRule.onNode(isDialog()).captureRoboImage(output.path)
     }
 
-    private fun approvedOutput(name: String): Pair<Boolean, File> {
+    private fun approvedOutput(name: String): File {
         val golden = File("src/test/screenshots/$name.png")
         val recording = System.getProperty("roborazzi.test.record") == "true"
         // An approved baseline that disappears must fail, not silently remove coverage.
@@ -91,12 +92,15 @@ class ScreenshotRegressionTest {
                 "Approved screenshot '$name' is missing. Restore it, or remove it from APPROVED_GOLDENS after review."
             }
         }
-        assumeTrue("Baseline $name awaits owner approval", recording || golden.exists())
+        // Only future candidates may be skipped while they await approval.
+        if (name !in APPROVED_GOLDENS) {
+            assumeTrue("Candidate $name awaits owner approval", recording || golden.exists())
+        }
         // Recording never writes into the source tree: candidates are reviewed first,
         // and only an approved image is copied to the golden path.
         val output = if (recording) File("build/outputs/roborazzi/candidates/$name.png") else golden
         output.parentFile?.mkdirs()
-        return recording to output
+        return output
     }
 
     private fun show(
@@ -230,15 +234,6 @@ class ScreenshotRegressionTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     fun worldMapWithVisits() {
-        // Parsing the full map asset is expensive; skip it until the baseline is
-        // approved. Once it is listed in APPROVED_GOLDENS this passes, so a
-        // deleted golden fails in approvedOutput instead of skipping silently.
-        assumeTrue(
-            "Baseline world_map_visited awaits owner approval",
-            System.getProperty("roborazzi.test.record") == "true" ||
-                "world_map_visited" in APPROVED_GOLDENS ||
-                File("src/test/screenshots/world_map_visited.png").exists(),
-        )
         val context = ApplicationProvider.getApplicationContext<Context>()
         WorldMapPathData.loadCountryPaths(context)
         val paths = WorldMapPathData.countryPaths.map { (code, svg) ->

@@ -36,6 +36,9 @@ jobs:
       - name: Test instrumented retry policy
         run: python3 scripts/tests/test_run_instrumented_retry.py
 
+      - name: Test world map generator
+        run: python3 scripts/tests/test_generate_world_map.py
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
@@ -51,8 +54,8 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build debug APK, run JVM tests and verify coverage
-        # roborazzi.test.verify compares approved screenshot goldens; cases whose
-        # golden is still awaiting owner approval are skipped by the test itself.
+        # roborazzi.test.verify compares the nine approved screenshot goldens;
+        # future unapproved candidates are skipped by the test itself.
         run: >-
           ./gradlew assembleDebug testDebugUnitTest koverXmlReport koverHtmlReport koverVerify
           -Proborazzi.test.verify=true --no-daemon
@@ -416,11 +419,34 @@ jobs:
             test -s "$artifact" || { echo "Missing or empty release artifact: $artifact"; exit 1; }
           done
 
-      - name: Validate unsigned release bundle
+      - name: Validate unsigned release artifacts
         run: |
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
           AAB=app/build/outputs/bundle/release/app-release.aab
           REPORT_DIR=app/build/reports/release-validation
           mkdir -p "$REPORT_DIR"
+
+          # The CLDR-derived names require the full Unicode permission notice in
+          # the distributed documentation or app. It must be the root NOTICE,
+          # not a truncated summary, and it must actually be packaged in each
+          # artifact. One shared check keeps the APK and AAB assertions aligned.
+          verify_notice() {
+            local archive="$1"
+            local entry="$2"
+            local entries="$3"
+            local output="$4"
+
+            unzip -t "$archive" > /dev/null
+            unzip -Z1 "$archive" > "$entries"
+            grep -qx "$entry" "$entries"
+            unzip -p "$archive" "$entry" > "$output"
+            cmp NOTICE "$output"
+            grep -q 'COPYRIGHT AND PERMISSION NOTICE' "$output"
+            grep -q 'Permission is hereby granted' "$output"
+            grep -q 'Except as contained in this notice' "$output"
+          }
+
+          verify_notice "$APK" assets/NOTICE "$REPORT_DIR/apk-entries.txt" "$REPORT_DIR/NOTICE-apk-asset"
 
           if ! java -jar "$BUNDLETOOL_JAR" validate --bundle="$AAB" > "$REPORT_DIR/bundletool-validate.txt"; then
             echo "bundletool validation failed:"
@@ -428,20 +454,10 @@ jobs:
             exit 1
           fi
 
-          unzip -t "$AAB" > /dev/null
-          unzip -Z1 "$AAB" > "$REPORT_DIR/aab-entries.txt"
+          verify_notice "$AAB" base/assets/NOTICE "$REPORT_DIR/aab-entries.txt" "$REPORT_DIR/NOTICE-asset"
+
           grep -qx 'base/manifest/AndroidManifest.xml' "$REPORT_DIR/aab-entries.txt"
           grep -q '^base/dex/.*\.dex$' "$REPORT_DIR/aab-entries.txt"
-
-          # The CLDR-derived names require the full Unicode permission notice in
-          # the distributed documentation or app. It must be the root NOTICE,
-          # not a truncated summary, and it must actually be packaged.
-          grep -qx 'base/assets/NOTICE' "$REPORT_DIR/aab-entries.txt"
-          unzip -p "$AAB" base/assets/NOTICE > "$REPORT_DIR/NOTICE-asset"
-          cmp NOTICE "$REPORT_DIR/NOTICE-asset"
-          grep -q 'COPYRIGHT AND PERMISSION NOTICE' "$REPORT_DIR/NOTICE-asset"
-          grep -q 'Permission is hereby granted' "$REPORT_DIR/NOTICE-asset"
-          grep -q 'Except as contained in this notice' "$REPORT_DIR/NOTICE-asset"
 
           if grep -qE '^META-INF/.*\.(RSA|SF|DSA|EC)$' "$REPORT_DIR/aab-entries.txt"; then
             echo "Release bundle must stay unsigned."

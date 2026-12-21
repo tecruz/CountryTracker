@@ -33,11 +33,19 @@ import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.domain.model.Region
+import com.tecruz.countrytracker.core.domain.repository.CountryRepository
+import com.tecruz.countrytracker.features.countrylist.domain.GetCountryStatisticsUseCase
+import com.tecruz.countrytracker.features.countrylist.domain.model.CountryStatistics
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
-import com.tecruz.countrytracker.features.countrylist.presentation.components.FilterChips
 import com.tecruz.countrytracker.features.countrylist.presentation.components.SearchBar
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
+import com.tecruz.countrytracker.test.ProvideLocale
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -46,6 +54,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import java.text.NumberFormat
+import java.util.Locale
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem as CountryListItemModel
 
 /**
@@ -103,6 +113,73 @@ class CountryListScreenComposableTest {
         }
 
         composeTestRule.onNodeWithContentDescription("0% complete").assertIsDisplayed()
+    }
+
+    @Test
+    fun `English completion boundaries match visible and spoken percentages`() {
+        assertCompletionBoundaries(Locale.ENGLISH)
+    }
+
+    @Test
+    fun `Portuguese completion boundaries match visible and spoken percentages`() {
+        assertCompletionBoundaries(Locale.forLanguageTag("pt-PT"))
+    }
+
+    private fun assertCompletionBoundaries(locale: Locale) {
+        val visited = MutableStateFlow(0)
+        val total = MutableStateFlow(245)
+        val repository = mockk<CountryRepository> {
+            every { getVisitedCount() } returns visited
+            every { getTotalCount() } returns total
+        }
+        val statisticsUseCase = GetCountryStatisticsUseCase(repository)
+        var statistics by mutableStateOf(
+            CountryStatistics(visitedCount = 0, totalCount = 245, percentage = 0),
+        )
+
+        composeTestRule.setContent {
+            ProvideLocale(locale) {
+                CountryTrackerTheme {
+                    StatsCard(
+                        visitedCount = statistics.visitedCount,
+                        totalCount = statistics.totalCount,
+                        percentage = statistics.percentage,
+                    )
+                }
+            }
+        }
+
+        val completeLabel = if (locale.language == "pt") "concluído" else "complete"
+        val percentFormat = NumberFormat.getPercentInstance(locale).apply {
+            maximumFractionDigits = 0
+        }
+        val cases = listOf(
+            Triple(0, 245, 0),
+            Triple(1, 245, 1),
+            Triple(244, 245, 99),
+            Triple(245, 245, 100),
+        )
+
+        for ((visitedCount, totalCount, expectedPercentage) in cases) {
+            visited.value = visitedCount
+            total.value = totalCount
+
+            val actual = runBlocking { statisticsUseCase().first() }
+            assertEquals(
+                "use case percentage for $visitedCount of $totalCount",
+                expectedPercentage,
+                actual.percentage,
+            )
+            // Render the real use-case result, never the expected value, so a
+            // regression in the clamp is visible here as well.
+            statistics = actual
+
+            val percentageToken = percentFormat.format(expectedPercentage / 100.0)
+            composeTestRule.onNodeWithText(percentageToken, useUnmergedTree = true)
+                .assertIsDisplayed()
+            composeTestRule.onNodeWithContentDescription("$percentageToken $completeLabel")
+                .assertIsDisplayed()
+        }
     }
 
     // --- StatItem tests ---
@@ -170,82 +247,6 @@ class CountryListScreenComposableTest {
         assertEquals("", currentQuery)
     }
 
-    // --- FilterChips tests ---
-
-    @Test
-    fun `filterChips shows visited only chip as selected when enabled`() {
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE),
-                    selectedRegion = Region.ALL,
-                    showOnlyVisited = true,
-                    onToggleVisited = {},
-                    onRegionSelect = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("Visited only").assertIsDisplayed()
-    }
-
-    @Test
-    fun `filterChips shows region chip as selected`() {
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE, Region.ASIA),
-                    selectedRegion = Region.EUROPE,
-                    showOnlyVisited = false,
-                    onToggleVisited = {},
-                    onRegionSelect = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("Europe").assertIsDisplayed()
-    }
-
-    @Test
-    fun `filterChips region selection triggers callback`() {
-        var selectedRegion = Region.ALL
-
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE, Region.ASIA),
-                    selectedRegion = selectedRegion,
-                    showOnlyVisited = false,
-                    onToggleVisited = {},
-                    onRegionSelect = { selectedRegion = it },
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("Asia").performClick()
-        assertEquals(Region.ASIA, selectedRegion)
-    }
-
-    @Test
-    fun `filterChips all chip selection triggers callback`() {
-        var selectedRegion = Region.EUROPE
-
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE),
-                    selectedRegion = selectedRegion,
-                    showOnlyVisited = false,
-                    onToggleVisited = {},
-                    onRegionSelect = { selectedRegion = it },
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("All").performClick()
-        assertEquals(Region.ALL, selectedRegion)
-    }
-
     // --- CountryListItem tests ---
 
     @Test
@@ -311,120 +312,6 @@ class CountryListScreenComposableTest {
 
         // The flag emoji is not a separate accessibility node.
         composeTestRule.onNodeWithText("\uD83C\uDDFA\uD83C\uDDF8").assertDoesNotExist()
-    }
-
-    @Test
-    fun `filterChips shows visited only chip as unselected`() {
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE),
-                    selectedRegion = Region.ALL,
-                    showOnlyVisited = false,
-                    onToggleVisited = {},
-                    onRegionSelect = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("Visited only").assertIsDisplayed()
-    }
-
-    @Test
-    fun `filterChips visited only toggle triggers callback`() {
-        var toggleVisitedCalled = false
-
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE),
-                    selectedRegion = Region.ALL,
-                    showOnlyVisited = false,
-                    onToggleVisited = { toggleVisitedCalled = true },
-                    onRegionSelect = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("Visited only").performClick()
-        assertTrue(toggleVisitedCalled)
-    }
-
-    @Test
-    fun `filterChips shows all region chip as selected`() {
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE, Region.ASIA),
-                    selectedRegion = Region.ALL,
-                    showOnlyVisited = false,
-                    onToggleVisited = {},
-                    onRegionSelect = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("All").assertIsDisplayed()
-    }
-
-    @Test
-    fun `filterChips shows all region chip as unselected`() {
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE, Region.ASIA),
-                    selectedRegion = Region.EUROPE,
-                    showOnlyVisited = false,
-                    onToggleVisited = {},
-                    onRegionSelect = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("All").assertIsDisplayed()
-    }
-
-    @Test
-    fun `filterChips with multiple regions shows all chips`() {
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(
-                        Region.EUROPE,
-                        Region.ASIA,
-                        Region.AFRICA,
-                        Region.SOUTH_AMERICA,
-                    ),
-                    selectedRegion = Region.ALL,
-                    showOnlyVisited = false,
-                    onToggleVisited = {},
-                    onRegionSelect = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("All").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Europe").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Asia").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Africa").assertIsDisplayed()
-        composeTestRule.onNodeWithText("South America").assertIsDisplayed()
-    }
-
-    @Test
-    fun `filterChips with single region shows only that chip`() {
-        composeTestRule.setContent {
-            CountryTrackerTheme {
-                FilterChips(
-                    allRegions = listOf(Region.EUROPE),
-                    selectedRegion = Region.EUROPE,
-                    showOnlyVisited = false,
-                    onToggleVisited = {},
-                    onRegionSelect = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithText("Europe").assertIsDisplayed()
     }
 
     @Test

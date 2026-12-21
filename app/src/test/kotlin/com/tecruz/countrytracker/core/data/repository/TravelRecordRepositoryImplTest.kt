@@ -13,6 +13,7 @@ import com.tecruz.countrytracker.core.data.transfer.TravelExchangeRecord
 import com.tecruz.countrytracker.core.domain.Result
 import com.tecruz.countrytracker.core.domain.TravelWriteGate
 import com.tecruz.countrytracker.core.util.DispatcherProvider
+import com.tecruz.countrytracker.features.countrydetail.domain.UpdateCountryRatingUseCase
 import com.tecruz.countrytracker.features.traveltransfer.domain.ImportMode
 import com.tecruz.countrytracker.features.traveltransfer.domain.PersonalRecord
 import com.tecruz.countrytracker.features.traveltransfer.domain.TransferError
@@ -65,11 +66,15 @@ class TravelRecordRepositoryImplTest {
             .build()
         documentStore = FakeDocumentStore()
         gate = TravelWriteGate()
+        repository = createRepository(database)
+    }
+
+    private fun createRepository(database: CountryDatabase): TravelRecordRepositoryImpl {
         val dispatchers = mockk<DispatcherProvider> {
             every { io } returns dispatcher
             every { default } returns dispatcher
         }
-        repository = TravelRecordRepositoryImpl(
+        return TravelRecordRepositoryImpl(
             database = database,
             countryDao = database.countryDao(),
             countryRepository = CountryRepositoryImpl(database.countryDao(), CatalogReadiness { catalogAvailable }),
@@ -484,6 +489,84 @@ class TravelRecordRepositoryImplTest {
         assertEquals(2L, pt.visitedDate)
         assertEquals("b", pt.notes)
         assertEquals(2, pt.rating)
+    }
+
+    @Test
+    fun `cleared rating survives database reopen and export import with visit details intact`() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val databaseName = "travel-record-round-trip-test"
+        context.deleteDatabase(databaseName)
+        val date = 1_734_567_890_123L
+        val notes = "Lisboa e São Miguel 🇵🇹\nSegunda visita"
+        var fileDatabase = openFileDatabase(context, databaseName)
+        try {
+            val firstDao = fileDatabase.countryDao()
+            firstDao.insertCountry(
+                CountryEntity(
+                    code = "PT",
+                    name = "Portugal",
+                    region = "Europe",
+                    flagEmoji = "🇵🇹",
+                    visited = true,
+                    visitedDate = date,
+                    notes = notes,
+                    rating = 5,
+                ),
+            )
+            assertPersonalRow(requireNotNull(firstDao.getCountryByCode("PT")), date, notes, 5)
+
+            // Clear through the production write path, not the DAO directly.
+            UpdateCountryRatingUseCase(CountryRepositoryImpl(firstDao))("PT", 0)
+
+            // A fresh connection must read the persisted visit, not a cached row.
+            fileDatabase.close()
+            fileDatabase = openFileDatabase(context, databaseName)
+            var dao = fileDatabase.countryDao()
+            assertPersonalRow(requireNotNull(dao.getCountryByCode("PT")), date, notes, 0)
+
+            val activeRepository = createRepository(fileDatabase)
+            val export = activeRepository.export(document)
+            assertTrue(export is Result.Success)
+            assertEquals(1, (export as Result.Success).data)
+            val exportedBytes = requireNotNull(documentStore.written)
+            val exported = codec.decode(exportedBytes).records.single()
+            assertEquals("PT", exported.code)
+            assertEquals(date, exported.visitedDate)
+            assertEquals(notes, exported.notes)
+            assertEquals(0, exported.rating)
+
+            // Remove the local visit: a no-op import cannot pass by finding it unchanged.
+            dao.markAsUnvisited("PT")
+            val removed = requireNotNull(dao.getCountryByCode("PT"))
+            assertFalse(removed.visited)
+            assertEquals(null, removed.visitedDate)
+            assertEquals("", removed.notes)
+
+            // Use the actual exported bytes, never the fixture encoder.
+            documentStore.payload = exportedBytes
+            val preview = (activeRepository.preview(document) as Result.Success).data
+            assertTrue(activeRepository.apply(preview, ImportMode.MERGE) is Result.Success)
+
+            // Reopen again so the imported values must be durable as well.
+            fileDatabase.close()
+            fileDatabase = openFileDatabase(context, databaseName)
+            assertPersonalRow(requireNotNull(fileDatabase.countryDao().getCountryByCode("PT")), date, notes, 0)
+        } finally {
+            fileDatabase.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    private fun openFileDatabase(context: Context, name: String): CountryDatabase =
+        Room.databaseBuilder(context, CountryDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .build()
+
+    private fun assertPersonalRow(country: CountryEntity, date: Long, notes: String, rating: Int) {
+        assertTrue(country.visited)
+        assertEquals(date, country.visitedDate)
+        assertEquals(notes, country.notes)
+        assertEquals(rating, country.rating)
     }
 
     private class FakeDocumentStore : TravelDocumentStore {
