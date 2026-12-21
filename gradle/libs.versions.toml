@@ -26,7 +26,7 @@ composeBom = "2026.11.01"
 # Required for MaterialExpressiveTheme and the expressive loading indicators.
 # The material3 atomic group also moves material3-window-size-class to this version.
 # Pre-release policy: ARCHITECTURE.md "Material 3 Expressive beta".
-material3Expressive = "1.5.0-rc01"
+material3Expressive = "1.6.0-alpha03"
 # BOM 2026.09.00 and 2026.11.01 select 1.3.0 and win over an older explicit pin.
 material3Adaptive = "1.3.0"
 
