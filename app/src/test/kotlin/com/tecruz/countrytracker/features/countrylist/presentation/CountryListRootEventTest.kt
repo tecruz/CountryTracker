@@ -1,6 +1,7 @@
 package com.tecruz.countrytracker.features.countrylist.presentation
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
@@ -212,15 +213,30 @@ class CountryListRootEventTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("No app can open the privacy policy").assertExists()
+        seedClipboard()
         composeTestRule.onNodeWithText("Copy link").performClick()
         composeTestRule.waitForIdle()
 
-        val clipboard = ApplicationProvider.getApplicationContext<Context>()
-            .getSystemService(ClipboardManager::class.java)
-        assertEquals(
-            "https://tecruz.github.io/CountryTracker/privacy-policy.html",
-            clipboard?.primaryClip?.getItemAt(0)?.text?.toString(),
-        )
+        assertApprovedPrivacyPolicyClipboard()
+    }
+
+    @Test
+    fun `security blocked privacy policy launch reports failure and copies approved link`() {
+        showRoot(onLaunch = { throw SecurityException("blocked by policy") })
+
+        composeTestRule.onNodeWithContentDescription("More options").performClick()
+        composeTestRule.onNodeWithText("Privacy policy").performClick()
+        composeTestRule.waitForIdle()
+
+        // The exception is handled inside the composition: the snackbar appears
+        // and the rest of the screen remains usable.
+        composeTestRule.onNodeWithText("No app can open the privacy policy").assertExists()
+        composeTestRule.onNodeWithContentDescription("More options").assertExists()
+        seedClipboard()
+        composeTestRule.onNodeWithText("Copy link").performClick()
+        composeTestRule.waitForIdle()
+
+        assertApprovedPrivacyPolicyClipboard()
     }
 
     @Test
@@ -241,7 +257,7 @@ class CountryListRootEventTest {
 
     @Test
     @Config(qualifiers = "pt-rPT")
-    fun `privacy policy launch failure is reported in Portuguese`() {
+    fun `Portuguese privacy policy fallback copies the approved link`() {
         showRoot(noBrowser = true, locale = Locale.forLanguageTag("pt-PT"))
 
         composeTestRule.onNodeWithContentDescription("Mais opções").performClick()
@@ -249,7 +265,26 @@ class CountryListRootEventTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Nenhuma aplicação pode abrir a política de privacidade").assertExists()
-        composeTestRule.onNodeWithText("Copiar ligação").assertExists()
+        seedClipboard()
+        composeTestRule.onNodeWithText("Copiar ligação").performClick()
+        composeTestRule.waitForIdle()
+
+        assertApprovedPrivacyPolicyClipboard()
+    }
+
+    private fun seedClipboard() {
+        val clipboard = ApplicationProvider.getApplicationContext<Context>()
+            .getSystemService(ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText("seed", "stale clipboard value"))
+    }
+
+    private fun assertApprovedPrivacyPolicyClipboard() {
+        val clipboard = ApplicationProvider.getApplicationContext<Context>()
+            .getSystemService(ClipboardManager::class.java)
+        assertEquals(
+            "https://tecruz.github.io/CountryTracker/privacy-policy.html",
+            clipboard?.primaryClip?.getItemAt(0)?.text?.toString(),
+        )
     }
 
     private fun showRoot(noBrowser: Boolean = false, onLaunch: ((Intent) -> Unit)? = null, locale: Locale? = null) {

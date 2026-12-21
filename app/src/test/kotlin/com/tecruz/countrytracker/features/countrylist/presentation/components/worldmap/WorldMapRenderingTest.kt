@@ -149,6 +149,12 @@ class WorldMapRenderingTest {
         return false
     }
 
+    private fun assertSamePixels(expected: Shot, actual: Shot, message: String) {
+        assertEquals("$message: width", expected.width, actual.width)
+        assertEquals("$message: height", expected.height, actual.height)
+        assertTrue(message, expected.pixels.contentEquals(actual.pixels))
+    }
+
     /** Diamond-ring clearance from the region boundary, capped for small shapes. */
     private fun clearance(region: Region, x: Int, y: Int, limit: Int = 10): Int {
         var radius = 0
@@ -202,6 +208,33 @@ class WorldMapRenderingTest {
             }
         }
         return requireNotNull(best) { "no interior pixel found in $bounds" }
+    }
+
+    @Test
+    fun `tracked only territories do not change production map pixels`() {
+        val paths = productionPaths()
+        setMapContent(paths, width = 328)
+
+        val empty = shot()
+
+        // Positive control: a mapped country must visibly change the canvas.
+        visited = setOf("PT")
+        val portugal = shot()
+        assertFalse(
+            "PT did not change any rendered pixel",
+            empty.pixels.contentEquals(portugal.pixels),
+        )
+
+        for (territory in listOf("GI", "UM")) {
+            visited = setOf(territory)
+            assertSamePixels(empty, shot(), "$territory has no production outline but changed pixels")
+        }
+
+        visited = setOf("GI", "UM")
+        assertSamePixels(empty, shot(), "GI + UM have no production outline but changed pixels")
+
+        visited = setOf("PT", "GI", "UM")
+        assertSamePixels(portugal, shot(), "GI + UM changed pixels beyond PT alone")
     }
 
     @Test
