@@ -8,7 +8,7 @@ targetSdk = "37"
 # Plugins
 agp = "9.5.3"
 kotlin="2.5.0"
-ksp = "2.3.13"
+ksp = "2.3.16"
 detekt = "1.23.8"
 spotless = "8.12.0"
 ktlint = "1.5.0"
