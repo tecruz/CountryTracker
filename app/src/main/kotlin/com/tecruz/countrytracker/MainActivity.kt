@@ -14,6 +14,8 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.window.core.layout.WindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
@@ -55,7 +57,12 @@ class MainActivity : ComponentActivity() {
             CountryTrackerTheme {
                 CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
                     Surface(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // Exposes existing Compose test tags as resource IDs so
+                            // UiAutomator-driven macrobenchmarks can wait for a
+                            // deterministic screen state (see docs/performance.md).
+                            .semantics { testTagsAsResourceId = true },
                         color = MaterialTheme.colorScheme.background,
                     ) {
                         // Reserve the status bar area so the app bars sit below it while the

@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.spotless)
     alias(libs.plugins.kover)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.baselineprofile)
     jacoco
 }
 
@@ -124,6 +125,15 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // Created by the Baseline Profile plugin. The benchmark and non-minified
+        // variants are installed on a device, so they need a signing identity even
+        // when release signing is not configured locally.
+        maybeCreate("benchmarkRelease").apply {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        maybeCreate("nonMinifiedRelease").apply {
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
@@ -200,6 +210,13 @@ androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(packageNotice, PackageNoticeTask::outputDirectory)
     }
+}
+
+// Baseline Profile generation is driven by the :baselineprofile test module.
+// Profiles are written into the source tree so a reviewed profile can ship with
+// the release they were generated for (regenerate for every release).
+baselineProfile {
+    saveInSrc = true
 }
 
 ksp {
@@ -428,6 +445,9 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
+    // Baseline Profiles are installed by the ProfileInstaller at app startup.
+    implementation(libs.androidx.profileinstaller)
+
     // Unit Testing
     testImplementation(libs.bundles.testing)
     testImplementation(libs.robolectric)
@@ -445,6 +465,9 @@ dependencies {
 
     // Debug
     debugImplementation(libs.bundles.compose.debug)
+
+    // Baseline Profile and macrobenchmarks, run from the :baselineprofile module.
+    baselineProfile(project(":baselineprofile"))
 }
 
 /*

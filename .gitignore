@@ -133,6 +133,10 @@ kotlin-ksp/
 # Compose compiler
 **/generated/
 **/generated-sources/
+# The reviewed Baseline Profile sources are generated but tracked. Both the
+# generic release/ and **/generated/ rules must be re-included for app/src/release.
+!app/src/release/
+!app/src/release/generated/
 
 # Mac specific
 .AppleDouble

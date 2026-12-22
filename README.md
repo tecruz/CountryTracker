@@ -189,6 +189,10 @@ Testing libraries: JUnit 4, MockK, Turbine, Coroutines Test, Compose UI Test, Ro
 
 Coverage excludes generated code (Android resources, `BuildConfig`, Room `*_Impl` implementations), the `@Database`-annotated Room database, test classes, and preview-only infrastructure. Handwritten production packages remain measured.
 
+### Performance
+
+`:baselineprofile` generates the app's Baseline Profile and Startup Profile and contains cold-start macrobenchmarks. Profile generation needs a connected API 33+ device or emulator; see [`docs/performance.md`](docs/performance.md) for commands and evidence.
+
 ### CI Pipeline
 
 The CI pipeline runs on pushes and pull requests targeting `main`, `master`, or `develop`. Fast JVM checks run separately from the slower emulator tests:
@@ -209,6 +213,7 @@ Unit tests, instrumented tests and coverage reports are uploaded as separate art
 
 - **Debug** - Unit and instrumented test coverage enabled
 - **Release** - R8 minification with optional release signing. See the [release runbook](docs/release.md).
+- **Benchmark / Non-minified Release** - Created by the Baseline Profile plugin for profile generation and macrobenchmarks. Locally signed with the debug key so they can be installed without release credentials. See [`docs/performance.md`](docs/performance.md).
 
 ## License
 
