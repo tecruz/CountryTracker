@@ -5,7 +5,7 @@ Owner approval: Reported complete by the owner (2026-12-19)
 Store screenshots: Owner-reported complete for the Play listing on 2026-12-19; the uploaded images are not stored in this repository, so the claim is unverified here. Play listing screenshots are separate from the Roborazzi regression goldens (`app/src/test/screenshots/`) and from the device-validation checklist in section 9.
 Package: `com.tecruz.countrytracker`
 Original #140 audit: `versionCode 1`, `versionName 1.0`; repository commit `734e161` with the #140 manifest change
-Source, backup configuration and version catalog cross-check: `6827d1a` (#171). Current release dependency resolution and packaged-artifact verification remain pending.
+Source, backup configuration and version catalog cross-check: `6827d1a` (#171). Release dependency resolution and merged-manifest checks were repeated at `41fa066` on 2026-12-22; packaged-artifact verification is recorded in [licenses-and-attribution.md](licenses-and-attribution.md).
 Monetization model: Free and ad-free (owner decision recorded 2026-12-16, #138)
 Original audit date: 2026-12-13
 
@@ -15,7 +15,7 @@ This is an internal release-preparation worksheet, not the declaration submitted
 
 ## 1. Audit log
 
-The audit results below are historical #140 findings and were not repeated against the current revision. At the time, the source audit was repeated before the manifest change.
+The source and resolved-graph audit results below are historical #140 findings and were not repeated in full against the current revision; dependency resolution and merged manifests were rechecked at `41fa066` on 2026-12-22. At the time, the source audit was repeated before the manifest change.
 
 ```bash
 rg -n -i 'INTERNET|ACCESS_NETWORK_STATE|AD_ID|uses-permission' app/src
@@ -61,25 +61,45 @@ Notes:
 
 ## 3. SDK and dependency inventory
 
-Resolved runtime versions below are from the original #140 audit of the reviewed build. Updated catalog pins are identified separately; they have not been re-resolved for the current revision.
+Catalog declarations for the shipped runtime, generated from `gradle/libs.versions.toml`:
+
+<!-- versions:catalog-declarations:start -->
+| Declared dependency | Catalog version |
+|---------------------|-----------------|
+| `androidx.core:core-ktx` | 1.20.0 |
+| `androidx.core:core-splashscreen` | 1.2.0 |
+| `androidx.activity:activity-compose` | 1.13.0 |
+| AndroidX Lifecycle | 2.11.0 |
+| Compose BOM | 2026.12.00 |
+| Material 3 (declared pin) | 1.5.0-rc01 |
+| Material 3 Adaptive | 1.3.0 |
+| Room | 2.8.5 |
+| Koin | 4.2.2 |
+| Coroutines | 1.11.0 |
+| Navigation Compose | 2.10.2 |
+| Kotlin Serialization | 1.13.0 |
+| ProfileInstaller | 1.4.0 |
+<!-- versions:catalog-declarations:end -->
+
+Resolved runtime versions below are from the current release graph resolved on 2026-12-22 at `41fa066`, except where a row is explicitly marked historical.
 
 | SDK / library family | Resolved release version | Data accessed or processed | Local persistence | Off-device transmission | Backup exposure | Evidence / verification |
 |---|---|---|---|---|---|---|
 | AndroidX Room / SQLite | `room-runtime`/`room-ktx` 2.8.5; `sqlite` 2.6.2 | Country and travel records | App database `country_database` | None | See backup matrix | Source usage reviewed; release graph resolved |
 | AndroidX Lifecycle / SavedState | Lifecycle 2.11.0; SavedState 1.5.0 | Restorable UI/screen state | OS saved state | None | OS-managed | Source usage reviewed |
-| Jetpack Compose / Material / Adaptive | Compose BOM 2026.11.01 → Compose UI 1.13.0; Material 3 1.5.0 (catalog pin `1.5.0-rc01`); Adaptive 1.3.0 | Rendering and user interaction | None | None | Not applicable | Release graph resolved |
+| Jetpack Compose / Material / Adaptive | Compose BOM 2026.12.00 → Compose UI 1.13.1; Material 3 1.5.0 (catalog pin `1.5.0-rc01`); Adaptive 1.3.0 | Rendering and user interaction | None | None | Not applicable | Release graph resolved |
 | Navigation Compose | 2.10.2 | Navigation arguments and back stack | OS saved state | None | OS-managed | Source usage reviewed |
-| AndroidX DataStore Preferences | 1.3.0, removed in #222 | No production use was identified | None | None | Not applicable | Was declared but unused; removed from the release graph |
+| AndroidX DataStore Preferences | 1.3.0, removed in #222 (historical; not in the current graph) | No production use was identified | None | None | Not applicable | Was declared but unused; removed from the release graph |
 | Koin | 4.2.2 | Dependency injection and local error logging | None | None | Not applicable | `CountryTrackerApplication.kt` |
 | Kotlin Coroutines / Flow | 1.11.0 | In-process asynchronous work | None | None | Not applicable | Source usage reviewed |
 | Kotlin Serialization | JSON 1.13.0 | Local serialization (including type-safe navigation routes) | None | None | Not applicable | Source and graph |
-| AndroidX Core / Activity / Splash Screen | `core-ktx` 1.19.1; `activity-compose` 1.13.0; `core-splashscreen` 1.2.0 | Platform lifecycle integration; Core declares the app's signature-level dynamic-receiver permission | None | None | Not applicable | Merged manifest report shows `androidx.core:core:1.19.1` origin |
+| AndroidX Core / Activity / Splash Screen | `core-ktx` 1.20.0; `core` 1.20.0; `activity-compose` 1.13.0; `core-splashscreen` 1.2.0 | Platform lifecycle integration; Core declares the app's signature-level dynamic-receiver permission | None | None | Not applicable | Current release graph; merged manifest at `41fa066` shows `androidx.core:core:1.20.0` origin (historical #140 audit: `1.19.1`) |
 | Material Icons Extended | 1.7.8 | Bundled UI icons | None | None | Not applicable | Release graph resolved |
 | ProfileInstaller / Startup Runtime | `profileinstaller` 1.4.0; `startup-runtime` 1.1.1 | Merged initialization provider and profile-install receiver; writes installation metadata (`profileinstaller_profileWrittenFor_lastUpdateTime.dat` and installed-profile state) under the app's files directory | App-private installation metadata | None | App-private `file` domain: configured for exclusion on API 24–30 and API 31+; actual device behavior unverified | Merged manifest; AAR class inspection; [Baseline Profiles guide](https://developer.android.com/topic/performance/baselineprofiles) |
-| Okio | 3.17.0 (was transitive via DataStore) | File I/O primitives | None by itself | None | Not applicable | No longer in the release graph after #222 |
+| Okio | Not in the current graph (historical: 3.17.0 transitive via DataStore until #222) | File I/O primitives | None by itself | None | Not applicable | Removed with DataStore in #222 |
 | Emoji2 | 1.7.0 (transitive) | Emoji rendering; may request downloadable emoji fonts from a system font provider through `FontRequestEmojiCompatConfig` | No app-owned persistence identified; the system font provider may cache the font | Font request is delegated to the system font provider; the app has no `INTERNET` permission; provider behavior is outside the app and unverified | Not applicable to app data | Merged manifest; AAR class inspection; [EmojiCompat guide](https://developer.android.com/develop/ui/views/text/emoji) |
 | AndroidX Window | 1.5.0 (transitive) | Window/adaptive layout information | None | None | Not applicable | Release graph; optional uses-library entries |
-| Kotlin stdlib / annotations / JSpecify | `kotlin-stdlib` 2.4.21 (historical #140 resolved-graph evidence; the current catalog/plugin is Kotlin 2.5.0 and current `kotlin-stdlib` resolution is pending); annotations 23.0.0; JSpecify 1.0.0 | Language and annotation support | None | None | Not applicable | Original release graph; `docs/licenses-and-attribution.md:50` |
+| Kotlin stdlib / annotations / JSpecify | `kotlin-stdlib` 2.5.0; annotations 23.0.0; JSpecify 1.0.0 | Language and annotation support | None | None | Not applicable | Current release graph; `docs/licenses-and-attribution.md` |
 | Guava ListenableFuture | 1.0 (transitive) | Async future type only | None | None | Not applicable | Release graph |
 | Stately | `co.touchlab:stately-*:2.1.0` (transitive) | Concurrency primitives | None | None | Not applicable | Release graph resolved; [Stately](https://github.com/touchlab/Stately) |
 
@@ -87,16 +107,18 @@ No resolved release dependency performs independent networking for the app, tele
 
 Build-only, test-only, and debug-only libraries are not shipped production data processors:
 
+<!-- versions:build-tooling:start -->
 | Tooling | Version | Role |
-|---|---|---|
-| KSP | 2.3.13 | Build-time annotation processing |
+|---------|---------|------|
+| KSP | 2.3.16 | Build-time annotation processing |
 | Kover / JaCoCo | 0.9.11 / 0.8.14 | Build-time coverage reporting |
 | Detekt / Spotless / ktlint | 1.23.8 / 8.12.0 / 1.5.0 | Static analysis and formatting |
-| JUnit / MockK / Turbine / Robolectric | 4.13.2 / 1.14.13 / 1.2.1 / 4.17 | Unit test tooling |
+| JUnit / MockK / Turbine / Robolectric | 4.13.2 / 1.14.13 / 1.2.1 / 4.18.1 | Unit test tooling |
 | Coroutines Test / Arch Core Testing | 1.11.0 / 2.2.0 | Unit test tooling |
 | AndroidX Test JUnit / Espresso | 1.3.0 / 3.7.0 | Instrumented test tooling |
 | AndroidX Room Testing | 2.8.5 | Instrumented database migration and preservation testing |
-| Compose UI Test / UI Tooling | 1.13.0 | Test and debug tooling |
+| Compose UI Test / UI Tooling | BOM 2026.12.00 | Test and debug tooling |
+<!-- versions:build-tooling:end -->
 
 ## 4. Permissions and merged manifests
 
@@ -107,10 +129,12 @@ Build-only, test-only, and debug-only libraries are not shipped production data 
 | Release merged permissions | `android.permission.INTERNET`; `com.tecruz.countrytracker.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | `com.tecruz.countrytracker.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` |
 | Packaged application contains `INTERNET` | Yes | No — verified with `apkanalyzer manifest permissions` on `app-debug.apk` and `app-release-unsigned.apk` |
 
-Historical #140 merged-manifest findings (not repeated against the current revision):
+Rechecked 2026-12-22 at `41fa066`: `apkanalyzer manifest permissions` on `app-release-unsigned.apk` lists only `com.tecruz.countrytracker.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; it does not list `android.permission.INTERNET`.
 
-- `INTERNET` was contributed only by the app's own source manifest, not by a library. No application code or shipped runtime SDK requires internet access, so it was removed.
-- The remaining `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is generated by `androidx.core:core:1.19.1`. The app declares and uses it as a `signature`-level permission for non-exported dynamically registered receivers. It does not grant access to user data or the network.
+Historical #140 merged-manifest findings, with the manifest merger repeated at `41fa066` on 2026-12-22 to identify the current origin:
+
+- `INTERNET` was contributed only by the app's own source manifest, not by a library. No application code or shipped runtime SDK requires internet access, so it was removed. The current merged debug and release manifests declare no `INTERNET` permission.
+- The remaining `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` is generated by `androidx.core:core:1.20.0` in the current graph (the historical #140 audit recorded `1.19.1`). The app declares and uses it as a `signature`-level permission for non-exported dynamically registered receivers. It does not grant access to user data or the network.
 - Merged components include `androidx.startup.InitializationProvider` (Emoji2, process lifecycle, and profile installer initializers), `androidx.room.MultiInstanceInvalidationService` (not exported), and `androidx.profileinstaller.ProfileInstallReceiver` (exported but protected by the system `android.permission.DUMP`).
 - Do not describe the merged application as having zero permissions; it still has the app-defined signature permission above.
 - The debug unit-test merged manifest additionally contains `android.permission.REORDER_TASKS` from test tooling. It is not part of the shipped debug or release application.
@@ -207,7 +231,7 @@ Device-dependent items cannot be run in this environment (no emulator or device)
 | PRIV-04 | Cancel visit removal | Existing record remains unchanged | Not run — no device/emulator |
 | PRIV-05 | Clear a note and save | Note is removed without removing the visit | Not run — no device/emulator; empty notes are allowed by `UpdateCountryNotesUseCase` |
 | PRIV-06 | Clear Android app storage | User travel records disappear; bundled country data is recreated | Not run — no device/emulator |
-| PRIV-07 | Inspect debug and release merged manifests | Permission declarations match documented behavior | Verified in merged manifests and in both packaged APKs (#140); not repeated against the current revision |
+| PRIV-07 | Inspect debug and release merged manifests | Permission declarations match documented behavior | Merged manifests rechecked at `41fa066` (2026-12-22); release APK permissions rechecked with `apkanalyzer` the same day; both packaged APKs were verified in the historical #140 audit |
 | PRIV-08 | Legacy backup and restore on API 30 with synthetic records | Personal records are excluded; retain evidence that the transport actually performed the operation | Not run — transport/device verification pending (#136) |
 | PRIV-09 | Cloud backup and restore on API 34+, and device-to-device transfer on API 31+, with synthetic records | Personal records are excluded; retain evidence that the transport actually performed each operation | Not run — transport/device verification pending (#136) |
 | PRIV-10 | Inspect release runtime behavior for unexpected network activity | Results agree with the SDK inventory | Not run — needs a device or emulator; static audit found no network use |

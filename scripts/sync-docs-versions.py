@@ -128,6 +128,136 @@ def architecture_testing_libraries(versions: dict[str, str]) -> str:
     )
 
 
+def readme_toolchain_notes(versions: dict[str, str]) -> str:
+    return "\n".join(
+        (
+            f"- **JDK {versions['java']}.** Source and target compatibility are Java {versions['java']}. "
+            f"CI runs on Temurin {versions['java']}. Android Gradle Plugin {versions['agp']} runs on "
+            f"JDK {versions['java']} or newer.",
+            f"- **Gradle wrapper {versions['gradle']}.** CI and local builds use the wrapper version shown "
+            "in the Tech Stack table above.",
+            f"- **API {versions['compileSdk']}.{versions['compileSdkMinor']}.** `compileSdk` is API "
+            f"{versions['compileSdk']}.{versions['compileSdkMinor']}; `targetSdk` is {versions['targetSdk']} "
+            f"and `minSdk` is {versions['minSdk']}. Google Play requires new apps and updates to target "
+            f"API 36 or higher, so API {versions['targetSdk']} is an accepted target.",
+            f"- **Kotlin {versions['kotlin']} / KSP {versions['ksp']}.** The catalog pins Kotlin "
+            f"{versions['kotlin']}; Room's compiler is configured through KSP {versions['ksp']}.",
+            f"- **Compose BOM {versions['composeBom']}.** The catalog declares Material 3 Expressive "
+            f"{versions['material3Expressive']} and Material 3 Adaptive {versions['material3Adaptive']}. "
+            "Both are declarations; the BOM can select a different resolved version.",
+        )
+    )
+
+
+def architecture_toolchain_compatibility(versions: dict[str, str]) -> str:
+    return table(
+        ("Requirement", "Declared", "Compatibility"),
+        (
+            (
+                "Android Gradle Plugin",
+                versions["agp"],
+                "Applied through the Android application plugin alias in the version catalog.",
+            ),
+            (
+                "Gradle wrapper",
+                versions["gradle"],
+                "CI and local builds use the Gradle wrapper.",
+            ),
+            (
+                "JDK",
+                versions["java"],
+                f"Bytecode target is Java {versions['java']}. CI uses Temurin {versions['java']}. "
+                f"AGP {versions['agp']} runs on JDK {versions['java']} or newer.",
+            ),
+            (
+                "Kotlin / KSP",
+                f"{versions['kotlin']} / {versions['ksp']}",
+                "Room's compiler is configured through KSP.",
+            ),
+            (
+                "Compose BOM",
+                versions["composeBom"],
+                "Pins the Compose artifact versions. The Material 3 catalog declaration is "
+                f"`{versions['material3Expressive']}`; Material 3 Adaptive is `{versions['material3Adaptive']}`.",
+            ),
+            (
+                "compileSdk / targetSdk",
+                f"{versions['compileSdk']}.{versions['compileSdkMinor']} / {versions['targetSdk']}",
+                f"`compileSdk` is API {versions['compileSdk']}.{versions['compileSdkMinor']} "
+                "(Android 17 platform minor release). "
+                f"`targetSdk` stays on API {versions['targetSdk']} (37.0 behavior). "
+                f"AGP {versions['agp']} supports this compileSdk.",
+            ),
+            (
+                "minSdk",
+                versions["minSdk"],
+                "Unchanged",
+            ),
+        ),
+    )
+
+
+def architecture_screenshot_tooling(versions: dict[str, str]) -> str:
+    return (
+        f"Screenshot regression testing uses Roborazzi {versions['roborazzi']} (Gradle plugin plus the "
+        "Compose artifact, both in the version catalog) on the existing "
+        f"Robolectric {versions['robolectric']}, Compose UI testing and JUnit {versions['junit']} stack."
+    )
+
+
+def play_data_safety_catalog_declarations(versions: dict[str, str]) -> str:
+    return table(
+        ("Declared dependency", "Catalog version"),
+        (
+            ("`androidx.core:core-ktx`", versions["coreKtx"]),
+            ("`androidx.core:core-splashscreen`", versions["splashscreen"]),
+            ("`androidx.activity:activity-compose`", versions["activityCompose"]),
+            ("AndroidX Lifecycle", versions["lifecycleRuntime"]),
+            ("Compose BOM", versions["composeBom"]),
+            ("Material 3 (declared pin)", versions["material3Expressive"]),
+            ("Material 3 Adaptive", versions["material3Adaptive"]),
+            ("Room", versions["room"]),
+            ("Koin", versions["koin"]),
+            ("Coroutines", versions["coroutines"]),
+            ("Navigation Compose", versions["navigationCompose"]),
+            ("Kotlin Serialization", versions["kotlinxSerialization"]),
+            ("ProfileInstaller", versions["profileinstaller"]),
+        ),
+    )
+
+
+def play_data_safety_build_tooling(versions: dict[str, str]) -> str:
+    return table(
+        ("Tooling", "Version", "Role"),
+        (
+            ("KSP", versions["ksp"], "Build-time annotation processing"),
+            ("Kover / JaCoCo", f"{versions['kover']} / {versions['jacoco']}", "Build-time coverage reporting"),
+            (
+                "Detekt / Spotless / ktlint",
+                f"{versions['detekt']} / {versions['spotless']} / {versions['ktlint']}",
+                "Static analysis and formatting",
+            ),
+            (
+                "JUnit / MockK / Turbine / Robolectric",
+                f"{versions['junit']} / {versions['mockk']} / {versions['turbine']} / {versions['robolectric']}",
+                "Unit test tooling",
+            ),
+            (
+                "Coroutines Test / Arch Core Testing",
+                f"{versions['coroutinesTest']} / {versions['archCoreTesting']}",
+                "Unit test tooling",
+            ),
+            (
+                "AndroidX Test JUnit / Espresso",
+                f"{versions['junitAndroid']} / {versions['espresso']}",
+                "Instrumented test tooling",
+            ),
+            ("AndroidX Room Testing", versions["room"], "Instrumented database migration and preservation testing"),
+            ("Compose UI Test / UI Tooling", f"BOM {versions['composeBom']}", "Test and debug tooling"),
+        ),
+    )
+
+
 def architecture_coverage_tools(versions: dict[str, str]) -> str:
     return "\n".join(
         (
@@ -161,12 +291,19 @@ DOCUMENTS = {
     ROOT / "README.md": {
         "prerequisites": prerequisites,
         "tech-stack": readme_tech_stack,
+        "toolchain-notes": readme_toolchain_notes,
     },
     ROOT / "ARCHITECTURE.md": {
         "technology-versions": architecture_technology_versions,
+        "toolchain-compatibility": architecture_toolchain_compatibility,
         "testing-libraries": architecture_testing_libraries,
         "coverage-tools": architecture_coverage_tools,
         "key-technologies": architecture_key_technologies,
+        "screenshot-tooling": architecture_screenshot_tooling,
+    },
+    ROOT / "docs" / "play-data-safety.md": {
+        "catalog-declarations": play_data_safety_catalog_declarations,
+        "build-tooling": play_data_safety_build_tooling,
     },
 }
 
