@@ -61,7 +61,7 @@ CI validates unsigned release artifacts. The separate `.github/workflows/release
 
 ### Material 3 Expressive
 
-The version catalog requests `1.5.0-rc01` for both `material3` and `material3-window-size-class`. The resolved Compose BOM selects stable Material 3 `1.5.0` and Material 3 Adaptive `1.3.0` (see Toolchain compatibility). The generated version tables report catalog declarations rather than resolved dependency versions.
+The version catalog requests `1.5.0-rc01` for `material3`. The resolved Compose BOM selects stable Material 3 `1.5.0` and Material 3 Adaptive `1.3.0` (see Toolchain compatibility). The generated version tables report catalog declarations rather than resolved dependency versions.
 
 `CountryTrackerTheme` uses `MaterialExpressiveTheme`. `CountryListScreen` and `CountryDetailScreen` use expressive loading indicators. These components opt in to `ExperimentalMaterial3ExpressiveApi`.
 

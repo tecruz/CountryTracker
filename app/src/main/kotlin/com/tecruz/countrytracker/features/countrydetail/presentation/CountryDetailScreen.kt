@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -237,7 +238,7 @@ fun CountryDetailScreen(
         // Remember the last day the user deliberately picked, not just a flag: it
         // is only trusted when it matches the current selection, so a restored
         // picker that fell back to the seed is never mistaken for a choice.
-        var pickerSelection by rememberSaveable(storedDate) { mutableStateOf(NO_PICKER_SELECTION) }
+        var pickerSelection by rememberSaveable(storedDate) { mutableLongStateOf(NO_PICKER_SELECTION) }
         // The first emission after (re)creation reflects the restored picker, not a
         // user change, so it must not turn a seed fallback into a deliberate choice.
         var pickerHydrated by remember(storedDate) { mutableStateOf(false) }

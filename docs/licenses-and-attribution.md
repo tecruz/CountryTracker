@@ -41,6 +41,8 @@ The classpath reports 108 artifact selections over 107 modules because `androidx
 
 AndroidX DataStore and its transitive artifacts were removed from the release graph on 2026-12-17 (#222). The current `releaseRuntimeClasspath` at `41fa066` resolves neither `datastore` nor `okio` (rechecked 2026-12-22). The historical DataStore and Okio rows in this register describe the earlier audited graph at `9ec1fea` and no longer ship.
 
+`androidx.compose.material3:material3-window-size-class` was removed from the dependency graph on 2026-12-22 (#223): the app uses `androidx.window.core.layout.WindowSizeClass` from the Material 3 Adaptive API, so the legacy artifact was an unused direct dependency. The historical row in section 3.1 describes the audited `41fa066` graph; the artifact no longer ships (`releaseRuntimeClasspath` rechecked 2026-12-22).
+
 | SDK / library family | Maven coordinates (resolved) | Upstream license expectation | Packaged notice evidence | Status / remaining action |
 |---|---|---|---|---|
 | AndroidX Core / Activity / Lifecycle / SavedState | `androidx.core:core-ktx:1.20.0`, `androidx.core:core:1.20.0`, `androidx.activity:activity-compose:1.13.0`, `androidx.lifecycle:*:2.11.0`, `androidx.savedstate:savedstate:1.5.0` | Apache-2.0 | Apache-2.0 `LICENSE.txt` packaged for Core, most Lifecycle artifacts and the SavedState artifacts; not every artifact packages one | POM declares Apache-2.0; per-artifact notice evidence in section 3.1 |

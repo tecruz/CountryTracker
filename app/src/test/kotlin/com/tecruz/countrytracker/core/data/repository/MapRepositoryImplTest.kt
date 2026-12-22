@@ -119,6 +119,35 @@ class MapRepositoryImplTest {
         )
     }
 
+    @Test
+    fun `a failed read can retry successfully on the same repository`() = runTest(dispatcher) {
+        var opens = 0
+        every { assets.open("world_map_paths.json") } answers {
+            opens += 1
+            if (opens == 1) {
+                throw FileNotFoundException("missing")
+            }
+            ByteArrayInputStream("""{"US":"M0,0 L1,0 Z"}""".toByteArray())
+        }
+        val repository = repository()
+
+        val first = repository.loadCountryOutlines()
+
+        assertEquals(DataError.Local.NOT_FOUND, (first as Result.Failure).error)
+        assertFalse(repository.isMapDataLoaded())
+        assertFalse(WorldMapPathData.isLoaded)
+
+        val second = repository.loadCountryOutlines()
+
+        assertEquals(listOf(CountryMapOutline("US", "M0,0 L1,0 Z")), (second as Result.Success).data)
+        assertTrue(repository.isMapDataLoaded())
+
+        val third = repository.loadCountryOutlines()
+
+        assertEquals(listOf(CountryMapOutline("US", "M0,0 L1,0 Z")), (third as Result.Success).data)
+        verify(exactly = 2) { assets.open("world_map_paths.json") }
+    }
+
     private fun stopKoinQuietly() {
         try {
             stopKoin()

@@ -2,6 +2,7 @@ package com.tecruz.countrytracker.core.data.datasource
 
 import android.content.ContentResolver
 import android.net.Uri
+import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -142,7 +143,7 @@ class SafDocumentStore(
         if (timeoutMillis <= 0) block() else withTimeout(timeoutMillis) { block() }
 
     private fun contentUri(location: String): Uri? {
-        val uri = Uri.parse(location)
+        val uri = location.toUri()
         return uri.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }
     }
 
