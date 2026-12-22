@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Country Tracker"
 include(":app")
+include(":baselineprofile")

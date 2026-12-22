@@ -27,3 +27,15 @@ data class CountryListState(
     val regionsStatus: DataReadStatus = DataReadStatus.Loading,
     val catalogStatus: DataReadStatus = DataReadStatus.Ready,
 )
+
+/**
+ * True once every initial read has settled, whether it succeeded or failed.
+ * Used to report time to full display for startup benchmarks: content is no
+ * longer waiting to load even when an error state is shown.
+ */
+val CountryListState.initialReadsSettled: Boolean
+    get() = catalogStatus != DataReadStatus.Loading &&
+        countriesStatus != DataReadStatus.Loading &&
+        statisticsStatus != DataReadStatus.Loading &&
+        visitedCodesStatus != DataReadStatus.Loading &&
+        regionsStatus != DataReadStatus.Loading

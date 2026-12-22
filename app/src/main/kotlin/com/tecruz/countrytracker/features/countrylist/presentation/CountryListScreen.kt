@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -172,6 +173,12 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
     val canonicalDataReady = state.catalogStatus == DataReadStatus.Ready &&
         state.countriesStatus == DataReadStatus.Ready
     val transferEnabled = canonicalDataReady && !transferState.isTransferActive
+
+    // Time to full display is reported once every initial read has settled,
+    // including failure states, so startup benchmarks measure the list screen
+    // instead of stopping at the splash. Without this the platform falls back to
+    // time to initial display.
+    ReportDrawnWhen { state.initialReadsSettled }
 
     // A preview or destructive confirmation is invalidated if canonical data is lost.
     LaunchedEffect(canonicalDataReady) {
