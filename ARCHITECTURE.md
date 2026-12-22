@@ -10,7 +10,7 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 | Technology | Version |
 |------------|---------|
 | Kotlin | 2.5.0 |
-| Jetpack Compose BOM | 2026.11.01 |
+| Jetpack Compose BOM | 2026.12.00 |
 | Material 3 Expressive | 1.5.0-rc01 (declared pin) |
 | Material 3 Adaptive | 1.3.0 |
 | Room | 2.8.5 |
@@ -18,7 +18,7 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 | Navigation Compose | 2.10.2 |
 | Coroutines | 1.11.0 |
 | AGP | 9.5.3 |
-| KSP | 2.3.13 |
+| KSP | 2.3.16 |
 | Target SDK | 37 |
 | Min SDK | 24 |
 <!-- versions:technology-versions:end -->
@@ -657,8 +657,8 @@ Instrumented tests use `androidx.test.runner.AndroidJUnitRunner`.
 | Turbine 1.2.1 | Flow testing |
 | Coroutines Test 1.11.0 | Coroutine testing |
 | Arch Core Testing 2.2.0 | Architecture component testing |
-| Robolectric 4.17 | JVM-based Android framework simulation |
-| Compose UI Test (BOM 2026.11.01) | Compose UI testing |
+| Robolectric 4.18.1 | JVM-based Android framework simulation |
+| Compose UI Test (BOM 2026.12.00) | Compose UI testing |
 | Room Testing 2.8.5 | Room in-memory database testing |
 <!-- versions:testing-libraries:end -->
 
@@ -770,7 +770,7 @@ The separate `.github/workflows/release.yml` workflow handles manual and release
 | Technology | Version | Purpose |
 |------------|---------|---------|
 | Kotlin | 2.5.0 | Primary language |
-| Jetpack Compose (BOM) | 2026.11.01 | Declarative UI framework |
+| Jetpack Compose (BOM) | 2026.12.00 | Declarative UI framework |
 | Material 3 Expressive | 1.5.0-rc01 (declared pin) | Design system |
 | Material 3 Adaptive | 1.3.0 | Responsive layouts for all screen sizes |
 | Room | 2.8.5 | Local SQLite database |

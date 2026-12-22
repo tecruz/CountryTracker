@@ -64,7 +64,7 @@ A modern Android application for tracking countries you've visited around the wo
 | Category | Technology | Version |
 |----------|------------|---------|
 | Language | Kotlin | 2.5.0 |
-| UI Framework | Jetpack Compose (BOM) | 2026.11.01 |
+| UI Framework | Jetpack Compose (BOM) | 2026.12.00 |
 | Design System | Material 3 Expressive | 1.5.0-rc01 (declared pin) |
 | Adaptive UI | Material 3 Adaptive | 1.3.0 |
 | Architecture | Clean Architecture + MVVM | - |
@@ -76,7 +76,7 @@ A modern Android application for tracking countries you've visited around the wo
 | Static Analysis | Detekt | 1.23.8 |
 | Code Coverage | Kover + JaCoCo | 0.9.11 / 0.8.14 |
 | Build System | Gradle (Kotlin DSL) | 9.9.4 |
-| Annotation Processing | KSP | 2.3.13 |
+| Annotation Processing | KSP | 2.3.16 |
 <!-- versions:tech-stack:end -->
 
 ## Toolchain and release policy
