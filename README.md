@@ -81,13 +81,17 @@ A modern Android application for tracking countries you've visited around the wo
 
 ## Toolchain and release policy
 
-The table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. `python3 scripts/sync-docs-versions.py --check` reports drift without rewriting any file and fails a pull request when the tables are stale; run the script without `--check` to update them. [ARCHITECTURE.md](ARCHITECTURE.md) records the compatibility evidence.
+The table and toolchain notes above are generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. `python3 scripts/sync-docs-versions.py --check` reports drift without rewriting any file and fails a pull request when the generated sections are stale; run the script without `--check` to update them. The same check covers ARCHITECTURE.md and docs/play-data-safety.md. [ARCHITECTURE.md](ARCHITECTURE.md) records the compatibility evidence.
 
-- **JDK 17.** Source and target compatibility are Java 17. CI runs on Temurin 17. Android Gradle Plugin 9.5 runs on JDK 17 or newer.
-- **Gradle wrapper.** CI and local builds use the wrapper version shown in the Tech Stack table above.
-- **API 37.1.** `compileSdk` is API 37.1, the Android 17 platform minor release required by Compose foundation 1.13.0 from BOM 2026.11.01. `targetSdk` stays at 37 (37.0 behavior) and `minSdk` stays at 24. Google Play requires new apps and updates to target API 36 or higher, so API 37 is an accepted target.
-- **Material 3 Expressive.** The catalog requests `1.5.0-rc01` for `material3` and `material3-window-size-class`. Compose BOM `2026.11.01` selects stable Material 3 `1.5.0`. The generated table shows the catalog declaration.
-- **Material 3 Adaptive `1.3.0`.** This matches Compose BOM `2026.09.00` and `2026.11.01`. The previous catalog pin of `1.2.0` was upgraded to `1.3.0` during resolution.
+<!-- versions:toolchain-notes:start -->
+- **JDK 17.** Source and target compatibility are Java 17. CI runs on Temurin 17. Android Gradle Plugin 9.5.3 runs on JDK 17 or newer.
+- **Gradle wrapper 9.9.4.** CI and local builds use the wrapper version shown in the Tech Stack table above.
+- **API 37.1.** `compileSdk` is API 37.1; `targetSdk` is 37 and `minSdk` is 24. Google Play requires new apps and updates to target API 36 or higher, so API 37 is an accepted target.
+- **Kotlin 2.5.0 / KSP 2.3.16.** The catalog pins Kotlin 2.5.0; Room's compiler is configured through KSP 2.3.16.
+- **Compose BOM 2026.12.00.** The catalog declares Material 3 Expressive 1.5.0-rc01 and Material 3 Adaptive 1.3.0. Both are declarations; the BOM can select a different resolved version.
+<!-- versions:toolchain-notes:end -->
+
+Resolved artifact versions and the API 37.1 requirement are recorded in [ARCHITECTURE.md](ARCHITECTURE.md#toolchain-compatibility).
 
 ## Project Structure
 

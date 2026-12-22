@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,13 +26,16 @@ INPUT_FILES = (
     "app/build.gradle.kts",
 )
 
-README_BLOCKS = ("prerequisites", "tech-stack")
+README_BLOCKS = ("prerequisites", "tech-stack", "toolchain-notes")
 ARCHITECTURE_BLOCKS = (
     "technology-versions",
+    "toolchain-compatibility",
     "testing-libraries",
     "coverage-tools",
     "key-technologies",
+    "screenshot-tooling",
 )
+PLAY_DATA_SAFETY_BLOCKS = ("catalog-declarations", "build-tooling")
 
 
 def marker_block(name: str, body: str = "stale") -> str:
@@ -57,6 +61,7 @@ class SyncDocsVersionsTest(unittest.TestCase):
             destination.write_bytes((REPO_ROOT / relative).read_bytes())
         self.readme = self.root / "README.md"
         self.architecture = self.root / "ARCHITECTURE.md"
+        self.play_data_safety = self.root / "docs" / "play-data-safety.md"
         self._write_stale_documents()
 
     def _write_stale_documents(self) -> None:
@@ -66,6 +71,12 @@ class SyncDocsVersionsTest(unittest.TestCase):
         )
         self.architecture.write_text(
             "# ARCHITECTURE\n\n" + "".join(marker_block(name) for name in ARCHITECTURE_BLOCKS),
+            encoding="utf-8",
+        )
+        self.play_data_safety.parent.mkdir(parents=True, exist_ok=True)
+        self.play_data_safety.write_text(
+            "# PLAY\n\nHistorical: core-ktx 1.19.1\n\n"
+            + "".join(marker_block(name) for name in PLAY_DATA_SAFETY_BLOCKS),
             encoding="utf-8",
         )
 
@@ -78,10 +89,11 @@ class SyncDocsVersionsTest(unittest.TestCase):
             check=False,
         )
 
-    def _contents(self) -> tuple[str, str]:
+    def _contents(self) -> tuple[str, str, str]:
         return (
             self.readme.read_text(encoding="utf-8"),
             self.architecture.read_text(encoding="utf-8"),
+            self.play_data_safety.read_text(encoding="utf-8"),
         )
 
     def _load_script_module(self):
@@ -116,6 +128,34 @@ class SyncDocsVersionsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("README.md", result.stderr)
         self.assertIn("ARCHITECTURE.md", result.stderr)
+        self.assertIn("docs/play-data-safety.md", result.stderr)
+
+    def test_play_data_safety_update_preserves_historical_prose(self) -> None:
+        self.assertEqual(self._run().returncode, 0)
+
+        text = self.play_data_safety.read_text(encoding="utf-8")
+
+        self.assertIn("Historical: core-ktx 1.19.1", text)
+        self.assertNotIn("stale", text)
+        self.assertEqual(self._run("--check").returncode, 0)
+
+    def test_catalog_drift_is_detected_in_new_blocks(self) -> None:
+        self.assertEqual(self._run().returncode, 0)
+        catalog = self.root / "gradle" / "libs.versions.toml"
+        original = catalog.read_text(encoding="utf-8")
+
+        for key in ("composeBom", "ksp", "coreKtx", "robolectric"):
+            with self.subTest(key=key):
+                catalog.write_text(
+                    re.sub(rf'^{key}\s*=\s*"[^"]*"', f'{key} = "0.0.0-drift"', original, flags=re.MULTILINE),
+                    encoding="utf-8",
+                )
+
+                result = self._run("--check")
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("docs/play-data-safety.md", result.stderr)
+                catalog.write_text(original, encoding="utf-8")
 
     def test_check_never_calls_write_text(self) -> None:
         module = self._load_script_module()
@@ -170,6 +210,18 @@ class SyncDocsVersionsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(self.readme.read_text(encoding="utf-8"), broken)
         self.assertEqual(self.architecture.read_text(encoding="utf-8"), architecture)
+
+    def test_invalid_marker_in_play_data_safety_returns_two_without_writes(self) -> None:
+        play_data_safety = self.play_data_safety.read_text(encoding="utf-8")
+        broken = play_data_safety.replace("<!-- versions:build-tooling:end -->", "")
+        self.play_data_safety.write_text(broken, encoding="utf-8")
+        readme = self.readme.read_text(encoding="utf-8")
+
+        result = self._run()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.play_data_safety.read_text(encoding="utf-8"), broken)
+        self.assertEqual(self.readme.read_text(encoding="utf-8"), readme)
 
     def test_invalid_version_input_returns_two(self) -> None:
         catalog = self.root / "gradle" / "libs.versions.toml"

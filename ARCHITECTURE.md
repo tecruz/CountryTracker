@@ -27,19 +27,23 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 
 The version table above is generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`.
 
+<!-- versions:toolchain-compatibility:start -->
 | Requirement | Declared | Compatibility |
-|-------------|----------|----------------|
+|-------------|----------|---------------|
 | Android Gradle Plugin | 9.5.3 | Applied through the Android application plugin alias in the version catalog. |
 | Gradle wrapper | 9.9.4 | CI and local builds use the Gradle wrapper. |
-| JDK | 17 | Bytecode target is Java 17. CI uses Temurin 17. AGP 9.5 runs on JDK 17 or newer |
-| Kotlin / KSP | 2.5.0 / 2.3.13 | Room's compiler is configured through KSP. |
-| Compose BOM | 2026.11.01 | Selects Material 3 1.5.0 and Material 3 Adaptive 1.3.0. The Material 3 catalog declaration is `1.5.0-rc01`. |
-| compileSdk / targetSdk | 37.1 / 37 | `compileSdk` is API 37.1, the Android 17 platform minor release required by Compose foundation 1.13.0 from BOM 2026.11.01. `targetSdk` stays on API 37 (37.0 behavior). AGP 9.5 supports API 37 |
+| JDK | 17 | Bytecode target is Java 17. CI uses Temurin 17. AGP 9.5.3 runs on JDK 17 or newer. |
+| Kotlin / KSP | 2.5.0 / 2.3.16 | Room's compiler is configured through KSP. |
+| Compose BOM | 2026.12.00 | Pins the Compose artifact versions. The Material 3 catalog declaration is `1.5.0-rc01`; Material 3 Adaptive is `1.3.0`. |
+| compileSdk / targetSdk | 37.1 / 37 | `compileSdk` is API 37.1 (Android 17 platform minor release). `targetSdk` stays on API 37 (37.0 behavior). AGP 9.5.3 supports this compileSdk. |
 | minSdk | 24 | Unchanged |
+<!-- versions:toolchain-compatibility:end -->
+
+Resolved from the release runtime classpath on 2026-12-22: Compose foundation and UI `1.13.1`, Material 3 `1.5.0`, Material 3 Adaptive `1.3.0`, Core KTX `1.20.0`, Kotlin stdlib `2.5.0`. The Compose foundation and UI AAR metadata from BOM 2026.12.00 declares `minCompileSdk=37` with `minCompileMinorSdk=1`, which is why `compileSdk` uses API 37.1.
 
 ### SDK 37 and Google Play
 
-API 37.0 is the stable Android 17 base SDK, released 16 June 2026. API 37.1 is the Android 17 platform minor release; `compileSdk` uses it because Compose foundation 1.13.0 from BOM 2026.11.01 requires it. The 37.0 platform reports `AndroidVersion.ApiLevel=37.0`, an empty codename, and `PreviewSdkInt=0`. Google Play's target API policy, in force since 31 August 2026, requires new apps and updates to target API 36 or higher, so target 37 is accepted. Play has not published a rule that rejects API 37. `targetSdk` stays at 37 (37.0 behavior) and `minSdk` stays at 24; the API 37 behavior set does not require raising it.
+API 37.0 is the stable Android 17 base SDK, released 16 June 2026. API 37.1 is the Android 17 platform minor release; `compileSdk` uses it because the Compose foundation and UI artifacts from the current Compose BOM require it (their AAR metadata declares `minCompileSdk=37` and `minCompileMinorSdk=1`). The 37.0 platform reports `AndroidVersion.ApiLevel=37.0`, an empty codename, and `PreviewSdkInt=0`. Google Play's target API policy, in force since 31 August 2026, requires new apps and updates to target API 36 or higher, so target 37 is accepted. Play has not published a rule that rejects API 37. `targetSdk` stays at 37 (37.0 behavior) and `minSdk` stays at 24; the API 37 behavior set does not require raising it.
 
 Behavior changes that apply when an app targets API 37 were reviewed against this codebase:
 
@@ -57,7 +61,7 @@ CI validates unsigned release artifacts. The separate `.github/workflows/release
 
 ### Material 3 Expressive
 
-The version catalog requests `1.5.0-rc01` for both `material3` and `material3-window-size-class`. Compose BOM `2026.11.01` selects stable Material 3 `1.5.0` and Material 3 Adaptive `1.3.0`. The generated version tables report catalog declarations rather than resolved dependency versions.
+The version catalog requests `1.5.0-rc01` for both `material3` and `material3-window-size-class`. The resolved Compose BOM selects stable Material 3 `1.5.0` and Material 3 Adaptive `1.3.0` (see Toolchain compatibility). The generated version tables report catalog declarations rather than resolved dependency versions.
 
 `CountryTrackerTheme` uses `MaterialExpressiveTheme`. `CountryListScreen` and `CountryDetailScreen` use expressive loading indicators. These components opt in to `ExperimentalMaterial3ExpressiveApi`.
 
@@ -69,7 +73,7 @@ Detekt `1.23.8` is configured through the version catalog. CI runs `./gradlew de
 
 `.github/dependabot.yml` updates Gradle and GitHub Actions every Monday, with at most five open pull requests per ecosystem. Labels and commit prefixes match the existing history (`deps` / `ci`).
 
-Non-Dependabot pull requests run `scripts/sync-docs-versions.py --check`. Check mode only reports drift (exit 1) and never rewrites files; running the script without `--check` writes the changed documents. On pushes to `main`, `master`, or `develop`, `.github/workflows/docs-sync.yml` opens or updates a follow-up pull request when generated documentation versions drift.
+Non-Dependabot pull requests run the documentation-sync regression tests and `scripts/sync-docs-versions.py --check` for README.md, ARCHITECTURE.md and docs/play-data-safety.md. Check mode only reports drift (exit 1) and never rewrites files; running the script without `--check` writes the changed documents. On pushes to `main`, `master`, or `develop`, `.github/workflows/docs-sync.yml` opens or updates a follow-up pull request when generated documentation versions drift.
 
 ### Project Structure
 
@@ -722,7 +726,11 @@ Report locations:
 
 #### Visual regression
 
-Screenshot regression testing uses Roborazzi `1.82.0` (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.17, Compose UI testing and JUnit 4 stack. `ScreenshotRegressionTest` pins SDK 34, density, fixed non-dynamic colours, the window size class and its data, and captures the country list at 360dp and 1100dp, the dark list, and the visited and unvisited detail screens. Nine cases have approved baselines, including the real world map, the notes dialog in short landscape, the import preview and the Replace confirmation. A new case stays skipped until its baseline is approved.
+<!-- versions:screenshot-tooling:start -->
+Screenshot regression testing uses Roborazzi 1.82.0 (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.18.1, Compose UI testing and JUnit 4.13.2 stack.
+<!-- versions:screenshot-tooling:end -->
+
+`ScreenshotRegressionTest` pins SDK 34, density, fixed non-dynamic colours, the window size class and its data, and captures the country list at 360dp and 1100dp, the dark list, and the visited and unvisited detail screens. Nine cases have approved baselines, including the real world map, the notes dialog in short landscape, the import preview and the Replace confirmation. A new case stays skipped until its baseline is approved.
 
 Recording writes candidates to `app/build/outputs/roborazzi/candidates/` and never to the golden path. Run the manual **Record Screenshots** workflow (`record-screenshots.yml`) on Linux, download the `screenshot-candidates` artifact, review it, and only then commit the approved images. Goldens are committed only after the owner approves them, and because Robolectric's native rendering differs between host operating systems they must be recorded on Linux CI. Cases without an approved baseline are skipped, but the approved baselines are declared explicitly: deleting one fails verification instead of silently dropping coverage. CI runs the unit tests with `-Proborazzi.test.verify=true` and uploads `app/build/outputs/roborazzi/` and `app/src/test/screenshots/` when the job fails. Record with `./gradlew recordRoborazziDebug` and verify with `./gradlew verifyRoborazziDebug`. Existing semantic Compose assertions remain in place and are not replaced by the screenshots.
 

@@ -29,7 +29,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if git diff --quiet -- README.md ARCHITECTURE.md; then
+          if git diff --quiet -- README.md ARCHITECTURE.md docs/play-data-safety.md; then
             echo "Documentation versions are already up to date."
             exit 0
           fi
@@ -38,7 +38,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$branch"
-          git add README.md ARCHITECTURE.md
+          git add README.md ARCHITECTURE.md docs/play-data-safety.md
           git commit -m "docs: sync dependency versions"
           git push --force origin "HEAD:$branch"
 
@@ -54,7 +54,7 @@ jobs:
             --title "docs: sync dependency versions" \
             --body "$(cat <<'EOF'
           ## Description
-          Regenerates the version tables in README.md and ARCHITECTURE.md from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`.
+          Regenerates the version tables and declarations in README.md, ARCHITECTURE.md and docs/play-data-safety.md from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`.
 
           The default branch requires changes to go through a pull request, so this workflow opens one instead of pushing directly.
 
