@@ -35,7 +35,7 @@ internal fun MacrobenchmarkScope.coldStart() {
  */
 private fun MacrobenchmarkScope.awaitCountryListReady() {
     val ready = device.wait(
-        Until.hasObject(By.res(TARGET_PACKAGE, COUNTRY_LIST_READY_TAG)),
+        Until.hasObject(By.res(COUNTRY_LIST_READY_TAG)),
         SETTLE_TIMEOUT_MS,
     )
     check(ready) { "Country list did not become ready within $SETTLE_TIMEOUT_MS ms" }

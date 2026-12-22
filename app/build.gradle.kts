@@ -214,7 +214,7 @@ androidComponents {
 
 // Baseline Profile generation is driven by the :baselineprofile test module.
 // Profiles are written into the source tree so a reviewed profile can ship with
-// the release they were generated for (regenerate after R8 renames classes).
+// the release they were generated for (regenerate for every release).
 baselineProfile {
     saveInSrc = true
 }
