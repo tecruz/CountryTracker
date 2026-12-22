@@ -21,7 +21,7 @@ app's own code and a startup profile for launch.
 |---|---|
 | `baselineprofile/src/main/kotlin/.../TargetApp.kt` | Target package and the shared cold-start journey |
 | `baselineprofile/src/main/kotlin/.../BaselineProfileGenerator.kt` | Collects the Baseline Profile and Startup Profile |
-| `baselineprofile/src/main/kotlin/.../StartupBenchmarks.kt` | Cold-start macrobenchmark with and without the profile |
+| `baselineprofile/src/main/kotlin/.../StartupBenchmarks.kt` | Cold-start macrobenchmark with and without compilation |
 | `app/src/release/generated/baselineProfiles/` | Generated profile sources, committed after review |
 
 ## Requirements
@@ -35,6 +35,9 @@ app's own code and a startup profile for launch.
   maps the rules onto the obfuscated release build.
 - A physical device for representative numbers. Emulator results are a smoke
   check only.
+- `MainActivity` exposes Compose test tags as resource IDs, and the list screen
+  tags itself `country_list_ready` once the initial reads settle. The benchmark
+  module depends on that marker; keep the tag in sync across modules.
 
 ## Generate the profile
 
@@ -59,12 +62,21 @@ Review the diff and commit it with the change that produced it.
   -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR
 ```
 
-Compare `startupWithoutBaselineProfile` (`CompilationMode.None`) with
+Compare `startupWithNoCompilation` (`CompilationMode.None`) with
 `startupWithBaselineProfile` (`CompilationMode.Partial(BaselineProfileMode.Require)`).
+The delta covers the whole shipped profile stack, including library profiles for
+Compose and AndroidX; it is not evidence for the app's own rules by itself.
+After generating a profile, confirm that app rules are present before
+attributing a gain to them:
+
+```bash
+grep -c 'com/tecruz/countrytracker' app/src/release/generated/baselineProfiles/baseline-prof.txt
+```
+
 The benchmark JSON and Perfetto traces are written under
 `baselineprofile/build/outputs/`.
 
-## Time to full display
+## Time to full display and the ready marker
 
 `CountryListRoot` calls `ReportDrawnWhen` once every initial Room read has
 settled, including failure states. This marks time to full display (TTFD) at the
@@ -72,10 +84,16 @@ moment the list screen is usable. Without it the platform reports time to
 initial display (TTID) instead and the startup benchmark attributes less work to
 startup.
 
+The same predicate drives a `country_list_ready` test tag on the list screen.
+`MainActivity` exposes Compose test tags as resource IDs, and the shared startup
+journey waits for that marker with a 10-second bound, failing the test instead of
+sleeping when the screen never becomes usable.
+
 ## Regeneration policy
 
-- Regenerate for every release. R8 renames app classes, so rules from an older
-  build may no longer match.
+- Regenerate for every release. Startup journeys and the code they exercise
+  change between releases, and a profile collected from an older build is not
+  evidence for a newer one.
 - Use the plugin's `generateReleaseBaselineProfile` task. It collects from the
   `nonMinifiedRelease` variant and maps the rules to the `release` build; do not
   copy a profile between variants or builds by hand.

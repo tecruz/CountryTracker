@@ -430,7 +430,13 @@ fun CountryListScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .background(MaterialTheme.colorScheme.background),
+                .background(MaterialTheme.colorScheme.background)
+                // Readiness marker for UiAutomator macrobenchmarks: "country_list_ready"
+                // appears once every initial read has settled. Keep in sync with
+                // baselineprofile/.../TargetApp.kt.
+                .testTag(
+                    if (state.initialReadsSettled) "country_list_ready" else "country_list_loading",
+                ),
         ) {
             // Tab Row with enhanced styling using M3 Expressive PrimaryTabRow
             Card(

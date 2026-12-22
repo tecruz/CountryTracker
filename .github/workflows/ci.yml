@@ -411,9 +411,11 @@ jobs:
         run: ./gradlew lintRelease assembleRelease bundleRelease --no-daemon
 
       # Compiles the Baseline Profile generator and macrobenchmark test APK
-      # against the benchmarkRelease app variant. Running them needs a device.
+      # against the app variants the plugin generates profiles from.
       - name: Build Baseline Profile and Macrobenchmark APKs
-        run: ./gradlew :baselineprofile:assembleBenchmarkRelease --no-daemon
+        run: >-
+          ./gradlew :app:assembleBenchmarkRelease :app:assembleNonMinifiedRelease
+          :baselineprofile:assembleBenchmarkRelease --no-daemon
 
       - name: Verify release artifacts exist
         run: |

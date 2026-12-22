@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
  * primary dex; only startup journeys should set `includeInStartupProfile`.
  *
  * Requires a connected device or emulator on API 33+ (or a rooted API 28+
- * device), and a `benchmarkRelease` app build signed with a local key.
+ * device), and an installable benchmark build of the app.
  */
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
@@ -26,6 +26,6 @@ class BaselineProfileGenerator {
         packageName = TARGET_PACKAGE,
         includeInStartupProfile = true,
     ) {
-        coldStartUntilSettled()
+        coldStart()
     }
 }
