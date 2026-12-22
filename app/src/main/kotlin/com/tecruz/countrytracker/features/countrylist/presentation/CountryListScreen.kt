@@ -173,12 +173,13 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
     val canonicalDataReady = state.catalogStatus == DataReadStatus.Ready &&
         state.countriesStatus == DataReadStatus.Ready
     val transferEnabled = canonicalDataReady && !transferState.isTransferActive
+    val startupResult = state.startupResult
 
-    // Time to full display is reported once every initial read has settled,
-    // including failure states, so startup benchmarks measure the list screen
-    // instead of stopping at the splash. Without this the platform falls back to
-    // time to initial display.
-    ReportDrawnWhen { state.initialReadsSettled }
+    // Time to full display is reported only after a successful startup, so a
+    // failed initial load can never be recorded as a fully drawn screen and
+    // startup benchmarks measure the usable list instead of the splash. Without
+    // this the platform falls back to time to initial display.
+    ReportDrawnWhen { startupResult == CountryListStartupResult.Ready }
 
     // A preview or destructive confirmation is invalidated if canonical data is lost.
     LaunchedEffect(canonicalDataReady) {
@@ -286,6 +287,7 @@ fun CountryListScreen(
     val iSpacing = windowSizeClass.itemSpacing()
     val scope = rememberCoroutineScope()
     var showTransferMenu by rememberSaveable { mutableStateOf(false) }
+    val startupResult = state.startupResult
 
     // Tab state
     val tabItems = listOf(
@@ -431,12 +433,10 @@ fun CountryListScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .background(MaterialTheme.colorScheme.background)
-                // Readiness marker for UiAutomator macrobenchmarks: "country_list_ready"
-                // appears once every initial read has settled. Keep in sync with
-                // baselineprofile/.../TargetApp.kt.
-                .testTag(
-                    if (state.initialReadsSettled) "country_list_ready" else "country_list_loading",
-                ),
+                // Startup marker for UiAutomator macrobenchmarks: exactly one of
+                // "country_list_loading", "country_list_error" or "country_list_ready"
+                // is present. Keep in sync with baselineprofile/.../TargetApp.kt.
+                .testTag(startupResult.marker),
         ) {
             // Tab Row with enhanced styling using M3 Expressive PrimaryTabRow
             Card(
