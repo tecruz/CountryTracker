@@ -20,9 +20,9 @@ import java.io.IOException
  * Owns the retained world-map outlines for the lifetime of this instance.
  *
  * [WorldMapPathData] only decodes the asset. This class decides whether that decode
- * is kept. Failures clear the decoder and are not cached, so a later call can retry.
- * Callers never observe a partial outline map: the decoder commits only after the
- * whole file is read.
+ * is kept. Failures are not cached, so a later call can retry.
+ * The decoder publishes outlines only after the entire asset is read successfully,
+ * so callers never observe a partial outline map.
  */
 class MapRepositoryImpl(private val context: Context, private val dispatchers: DispatcherProvider) : MapRepository {
 
@@ -53,11 +53,9 @@ class MapRepositoryImpl(private val context: Context, private val dispatchers: D
         )
     } catch (io: IOException) {
         Log.w(TAG, "World map asset could not be read", io)
-        WorldMapPathData.reset()
         Result.Failure(DataError.Local.NOT_FOUND)
     } catch (json: JSONException) {
         Log.w(TAG, "World map asset could not be parsed", json)
-        WorldMapPathData.reset()
         Result.Failure(DataError.Local.UNKNOWN)
     }
 

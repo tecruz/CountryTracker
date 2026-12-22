@@ -132,8 +132,22 @@ class LocalizationResourcesTest {
     fun `rating and map plurals use correct singular and plural forms`() {
         val pt = portugueseContext()
 
-        assertEquals("1 estrela", pt.resources.getQuantityString(R.plurals.rating_stars, 1, 1))
-        assertEquals("5 estrelas", pt.resources.getQuantityString(R.plurals.rating_stars, 5, 5))
+        assertEquals(
+            "Avaliar com 1 estrela",
+            pt.resources.getQuantityString(R.plurals.rating_action, 1, 1),
+        )
+        assertEquals(
+            "Avaliar com 5 estrelas",
+            pt.resources.getQuantityString(R.plurals.rating_action, 5, 5),
+        )
+        assertEquals(
+            "Rate 1 star",
+            context.resources.getQuantityString(R.plurals.rating_action, 1, 1),
+        )
+        assertEquals(
+            "Rate 5 stars",
+            context.resources.getQuantityString(R.plurals.rating_action, 5, 5),
+        )
         assertEquals(
             "Mapa-múndi com 1 país visitado",
             pt.resources.getQuantityString(R.plurals.map_description_visited, 1, 1),
@@ -141,6 +155,22 @@ class LocalizationResourcesTest {
         assertEquals(
             "Mapa-múndi com 2 países visitados",
             pt.resources.getQuantityString(R.plurals.map_description_visited, 2, 2),
+        )
+    }
+
+    @Test
+    fun `notes character count stays plural for a single character against the fixed limit`() {
+        val pt = portugueseContext()
+
+        // The noun refers to the fixed maximum (500), not the current length (1), so the
+        // description must not select a singular form from the current count.
+        assertEquals(
+            "1 of 500 characters used",
+            context.getString(R.string.notes_character_count_description, 1, 500),
+        )
+        assertEquals(
+            "1 de 500 caracteres utilizados",
+            pt.getString(R.string.notes_character_count_description, 1, 500),
         )
     }
 

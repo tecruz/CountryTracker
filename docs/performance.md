@@ -121,3 +121,26 @@ sleeping when the screen never becomes usable.
 | TTID/TTFD without profile | Pending |
 | TTID/TTFD with profile | Pending |
 | Compiled profile size | Pending |
+
+## Resource shrinking comparison (#223)
+
+Measured on 2026-12-22 from the #223 working tree on top of `ed2c843`, with AGP
+9.5.3, Gradle 9.9.4 and Temurin JDK 17.0.21.1. Both configurations were built
+from the same sources and differ only in `isShrinkResources`; release signing was
+not configured, so both artifacts are unsigned. Bundletool 1.18.3 (the version
+pinned in CI) validated both AABs.
+
+| Measurement | Shrinking off | Shrinking on | Difference |
+|---|---:|---:|---:|
+| Release APK bytes | 9,267,063 | 8,781,129 | 485,934 bytes (5.24%) |
+| Release AAB bytes | 23,187,862 | 22,689,044 | 498,818 bytes (2.15%) |
+| Bundletool validation | Passed | Passed | — |
+| Release smoke test (API 37) | Not run | Not run | No connected device or emulator in this environment |
+| Signed-device validation | Not run | Not run | No signing configuration or device in this environment |
+
+These are archive sizes. Installed size and Play download size differ and were
+not measured. Resource shrinking removes resources the app does not reference
+statically; because it can break resources resolved only at runtime, the enabled
+build still needs a smoke test on a signed candidate before it can ship. Until
+that evidence exists, `isShrinkResources` stays `false` in `app/build.gradle.kts`
+and the lint hint is retained.

@@ -6,7 +6,6 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -109,6 +108,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
@@ -250,7 +250,7 @@ fun CountryListRoot(onCountryClick: (String) -> Unit, modifier: Modifier = Modif
                 Unit
             }
             try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.PRIVACY_POLICY)))
+                context.startActivity(Intent(Intent.ACTION_VIEW, AppLinks.PRIVACY_POLICY.toUri()))
             } catch (_: ActivityNotFoundException) {
                 reportUnavailable()
             } catch (_: SecurityException) {

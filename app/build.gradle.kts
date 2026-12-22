@@ -474,9 +474,10 @@ dependencies {
  * Robolectric resolves its Android runtime jar from Maven Central at test time, outside
  * Gradle's cache and retries. CI repeatedly got HTTP 429 there and lost whole jobs during
  * class setup. Resolve the exact jar through Gradle instead and run Robolectric offline
- * against that directory. The coordinate must describe the SDK declared in
- * app/src/test/resources/robolectric.properties; verifyRobolectricRuntime enforces it by
- * reading the resolved jar's build.prop, so an SDK bump fails loudly instead of silently.
+ * against that directory. The coordinate (cataloged in gradle/libs.versions.toml) must
+ * describe the SDK declared in app/src/test/resources/robolectric.properties;
+ * verifyRobolectricRuntime enforces it by reading the resolved jar's build.prop, so an
+ * SDK bump fails loudly instead of silently.
  */
 val robolectricRuntime by configurations.creating {
     isCanBeConsumed = false
@@ -484,7 +485,7 @@ val robolectricRuntime by configurations.creating {
 }
 
 dependencies {
-    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricRuntime(libs.android.all.instrumented)
 }
 
 val robolectricRuntimeDirectory = layout.buildDirectory.dir("robolectric-runtime")
@@ -528,7 +529,7 @@ val verifyRobolectricRuntime by tasks.registering {
             throw GradleException(
                 "Robolectric runtime ${runtimeJar.name} is API $runtimeSdk but robolectric.properties " +
                     "declares sdk=$configuredSdk. Update the android-all-instrumented coordinate " +
-                    "in app/build.gradle.kts.",
+                    "in gradle/libs.versions.toml.",
             )
         }
     }

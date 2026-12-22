@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Country Tracker</string>
 
     <!-- Country List Screen -->
@@ -68,15 +68,12 @@
     <string name="rating_not_set">Not rated</string>
     <string name="rating_current">Rating: %1$d of %2$d</string>
     <string name="clear_rating">Clear rating</string>
-    <plurals name="rating_stars">
-        <item quantity="one">%1$d star</item>
-        <item quantity="other">%1$d stars</item>
-    </plurals>
     <plurals name="rating_action">
         <item quantity="one">Rate %1$d star</item>
         <item quantity="other">Rate %1$d stars</item>
     </plurals>
-    <string name="error_invalid_rating">Rating must be between %1$d and %2$d</string>
+    <!-- Numeric range endpoints, not a quantity requiring plural selection. -->
+    <string name="error_invalid_rating" tools:ignore="PluralsCandidate">Rating must be between %1$d and %2$d</string>
     <string name="notes_title">Notes</string>
     <string name="edit_notes">Edit Notes</string>
     <string name="notes_field_label">Notes</string>
@@ -96,7 +93,8 @@
     <string name="content_desc_open_country">Open details for %1$s</string>
     <string name="content_desc_loading">Loading</string>
     <string name="content_desc_saving">Saving</string>
-    <string name="notes_character_count_description">%1$d of %2$d characters used</string>
+    <!-- "characters" refers to the fixed maximum (%2$d = 500), not the current count. -->
+    <string name="notes_character_count_description" tools:ignore="PluralsCandidate">%1$d of %2$d characters used</string>
     <string name="country_name_xk">Kosovo</string>
 
     <!-- Errors -->
@@ -112,7 +110,8 @@
     <string name="error_load_catalog">Could not load the country list. Please try again.</string>
     <string name="error_save_failed">Failed to save changes</string>
     <string name="error_save_notes">Could not save your notes. Please try again.</string>
-    <string name="error_notes_too_long">Notes cannot exceed %1$d characters</string>
+    <!-- The domain notes limit is fixed at 500; introduce plurals if it becomes configurable. -->
+    <string name="error_notes_too_long" tools:ignore="PluralsCandidate">Notes cannot exceed %1$d characters</string>
     <string name="error_dismiss">Dismiss</string>
     <string name="error_bad_request">Bad request</string>
     <string name="error_request_timeout">Request timed out</string>
