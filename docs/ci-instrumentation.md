@@ -346,6 +346,7 @@ published the same way instead of through ordinary redirection.
 | Boot/readiness failure | Emulator startup failure or failed adb, boot-completion or package-manager probes |
 | Confirmed installer failure | Explicit connected-test installer exception |
 | Suspected pre-test installation stall | Connected phase reached, positive installation evidence bound on the same line to the exact CountryTracker/test-package or debug/test APK identity, no XML, marker or other execution evidence, no transport, deterministic-rejection, runtime-crash/ANR, build or terminal `BUILD FAILED` conflict, and blocked installation |
+| Device lost before test start | Watchdog expiry with an ADB transport failure (device offline, not found, disconnected or unauthorized), no test execution evidence and no other failure evidence; inconclusive and never authorizes a retry |
 | Runtime/test hang | Test execution observed (start marker, TestRunner marker, testcase XML or other instrumentation evidence) followed by loss of progress or watchdog termination |
 | Runtime crash | `FATAL EXCEPTION`, an ANR in this application, process termination or system-server evidence after execution begins |
 | Test failure | JUnit XML reports failed testcases and no app-scoped crash or ANR evidence is present; foreign-process ANRs are recorded but do not decide this |
