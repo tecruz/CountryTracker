@@ -1,8 +1,8 @@
 # Performance: Baseline Profiles and Macrobenchmarks
 
-Status: build infrastructure is in the repository. Generating the profile and
-recording benchmark numbers require a connected device or emulator and are
-tracked as pending evidence below.
+Status: the Baseline Profile and Startup Profile are generated and committed.
+Recording representative benchmark numbers still requires a physical device and
+is tracked as pending evidence below.
 
 ## Why
 
@@ -116,11 +116,11 @@ sleeping when the screen never becomes usable.
 |---|---|
 | `:baselineprofile:assembleBenchmarkRelease` | Passed locally (Windows, 2026-12-22) |
 | Targeted `CountryListInitialReadsTest` + Spotless | Passed locally (2026-12-22) |
-| Profile generated on a device | Blocked in this environment: the Play Store AVD had 386 MB free in `/data`, and a disposable API 34 AOSP AVD rendered no frames (`gfxinfo` reported 0 frames, black screencap). Needs a working device or emulator. |
-| Startup benchmark, device and API | Pending |
+| Profile generated on a device | Generated 2026-12-23 on an API 36 x86_64 Play Store emulator with `:app:generateReleaseBaselineProfile`: `baseline-prof.txt` has 22,467 rules (1,363 for `com.tecruz.countrytracker`). `startup-prof.txt` is identical because the only journey is the startup journey with `includeInStartupProfile = true`. |
+| Startup benchmark, device and API | Pending - needs a physical device; emulator numbers are not representative |
 | TTID/TTFD without profile | Pending |
 | TTID/TTFD with profile | Pending |
-| Compiled profile size | Pending |
+| Compiled profile size | 17,558 B (`baseline.prof`) + 766 B (`baseline.profm`) in the release AAB `BUNDLE-METADATA`, 2026-12-23 - well under the 1.5 MB limit |
 
 ## Resource shrinking comparison (#223)
 
