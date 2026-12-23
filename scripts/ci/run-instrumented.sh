@@ -1306,7 +1306,7 @@ collect_diagnostics() {
 
   run_diag "$out_dir/adb-devices.txt" adb devices -l
   run_diag "$out_dir/getprop.txt" adb shell getprop
-  run_diag "$out_dir/package-manager.txt" adb shell pm path android
+  run_diag "$out_dir/package-manager.txt" adb shell "pm path android; pm path com.tecruz.countrytracker"
   run_diag "$out_dir/logcat.txt" adb logcat -d -v threadtime
   run_diag "$out_dir/dmesg.txt" dmesg
   run_diag "$out_dir/disk.txt" df -h

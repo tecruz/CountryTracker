@@ -506,6 +506,12 @@ case "${1:-}" in
       "pm path android")
         echo "package:/system/framework/framework-res.apk"
         ;;
+      "pm path android; pm path com.tecruz.countrytracker")
+        echo "package:/system/framework/framework-res.apk"
+        if [[ -f $state_dir/app-installed ]]; then
+          echo "package:/data/app/~~x/com.tecruz.countrytracker-x/base.apk"
+        fi
+        ;;
       "pidof com.tecruz.countrytracker")
         if [[ -f $state_dir/stall-pid-missing ]]; then
           exit 1
