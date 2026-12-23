@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.core.presentation.CountryLocalization
@@ -22,6 +23,7 @@ import com.tecruz.countrytracker.features.countrylist.presentation.components.Co
 import com.tecruz.countrytracker.features.countrylist.presentation.components.FilterChips
 import com.tecruz.countrytracker.features.countrylist.presentation.components.SearchBar
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,13 +45,13 @@ class CountryListScreenCompactTest {
         CountryListItem(
             code = "US",
             name = "United States of America",
-            region = "North America",
+            region = TestText.regionLabel("North America"),
             visited = false,
             flagEmoji = "\uD83C\uDDFA\uD83C\uDDF8",
         ),
         CountryListItem(
             code = "FR",
-            name = "France",
+            name = TestText.countryName("FR", "France"),
             region = "Europe",
             visited = true,
             flagEmoji = "\uD83C\uDDEB\uD83C\uDDF7",
@@ -72,9 +74,15 @@ class CountryListScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("10 countries visited").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("50 countries total").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.visited_country_count, 10, 10),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.total_country_count, 50, 50),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.stats_complete_percentage, TestText.percentage(20)),
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -92,7 +100,9 @@ class CountryListScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Search countries").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_search_countries),
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -116,7 +126,10 @@ class CountryListScreenCompactTest {
             .targetContext.resources.configuration.locales[0]
         val displayName = CountryLocalization.displayName("US", "United States of America", locale)
         composeTestRule.onNodeWithContentDescription(displayName, substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("North America", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.regionLabel("North America"),
+            substring = true,
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -134,8 +147,14 @@ class CountryListScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("France", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.countryName("FR", "France"),
+            substring = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_visited),
+            substring = true,
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -157,7 +176,7 @@ class CountryListScreenCompactTest {
         }
 
         // At minimum, the visited only chip and All chip should be visible
-        composeTestRule.onNodeWithText("Visited only").assertIsDisplayed()
-        composeTestRule.onNodeWithText("All").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.filter_visited_only)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.region_all)).assertIsDisplayed()
     }
 }

@@ -14,6 +14,7 @@ import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +36,7 @@ class HeroCardInstrumentedTest {
 
     private val visitedWithNotes = CountryDetailUi(
         code = "US",
-        name = "United States",
+        name = TestText.countryName("US", "United States"),
         region = "North America",
         visited = true,
         visitedDate = 1704067200000L,
@@ -46,7 +47,7 @@ class HeroCardInstrumentedTest {
 
     private val unvisited = visitedWithNotes.copy(
         code = "BR",
-        name = "Brazil",
+        name = TestText.countryName("BR", "Brazil"),
         visited = false,
         visitedDate = null,
         notes = "",
@@ -66,7 +67,7 @@ class HeroCardInstrumentedTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("US", "United States")).assertIsDisplayed()
     }
 
     @Test
@@ -81,6 +82,6 @@ class HeroCardInstrumentedTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Brazil").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("BR", "Brazil")).assertIsDisplayed()
     }
 }

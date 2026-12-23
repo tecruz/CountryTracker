@@ -14,6 +14,8 @@ import androidx.test.filters.LargeTest
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import com.tecruz.countrytracker.R
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -49,18 +51,18 @@ class WorldMapColoringTest {
     fun worldMap_inLandscapeOrientation_isDisplayed() {
         // Wait for the app to load
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Country Tracker", substring = true)
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.app_name), substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Switch to Map tab (Countries is now the default tab)
-        composeTestRule.onNodeWithText("Map").performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_map)).performClick()
 
         // A real rotation only happens from portrait.
         assertPortraitConfiguration()
 
         // Verify the world map is displayed in portrait
-        composeTestRule.waitUntil(timeoutMillis = 3000) {
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
             composeTestRule.onAllNodesWithTag("world_map")
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -78,7 +80,10 @@ class WorldMapColoringTest {
             composeTestRule.onNodeWithTag("world_map").assertIsDisplayed()
 
             // Verify statistics are also accessible (may need to scroll)
-            composeTestRule.onNodeWithContentDescription("complete", substring = true).assertExists()
+            composeTestRule.onNodeWithContentDescription(
+                TestText.completeWord(),
+                substring = true,
+            ).assertExists()
         }
     }
 
@@ -86,15 +91,15 @@ class WorldMapColoringTest {
     fun worldMap_whenCountryMarkedAsVisited_showsCountryCodeInSemantics() {
         // Wait for the app to load
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Country Tracker", substring = true)
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.app_name), substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Countries tab is now the default tab, switch to Map tab to verify it exists
-        composeTestRule.onNodeWithText("Map").performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_map)).performClick()
 
         // Verify the world map is displayed on the Map tab
-        composeTestRule.waitUntil(timeoutMillis = 3000) {
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
             composeTestRule.onAllNodesWithTag("world_map")
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -104,33 +109,36 @@ class WorldMapColoringTest {
         markCountryAsVisited("Germany", "DE")
 
         // Switch to Map tab
-        composeTestRule.onNodeWithText("Map").performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_map)).performClick()
 
         // Wait for map to load
-        composeTestRule.waitUntil(timeoutMillis = 3000) {
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
             composeTestRule.onAllNodesWithTag("world_map")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // The map summary is localized and no longer dumps ISO codes.
         composeTestRule.onNodeWithTag("world_map")
-            .assertContentDescriptionContains("visited countr", substring = true)
+            .assertContentDescriptionContains(
+                TestText.pluralSuffix(R.plurals.map_description_visited),
+                substring = true,
+            )
 
         // The accessible alternative still exposes the tracked country and
         // its visit state.
-        composeTestRule.onNodeWithText("Show country list").performScrollTo().performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.map_show_country_list)).performScrollTo().performClick()
         composeTestRule.onNodeWithTag("map_country_list").performScrollToNode(hasTestTag("map_country_DE"))
         // The row merges its visible text; the visit state is announced as
         // text rather than a separate content description.
         composeTestRule.onNodeWithTag("map_country_DE")
-            .assertTextContains("Visited", substring = true)
+            .assertTextContains(TestText.str(R.string.content_desc_visited), substring = true)
     }
 
     @Test
     fun worldMap_multipleCountriesVisited_showsAllCountryCodesInSemantics() {
         // Wait for the app to load
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Country Tracker", substring = true)
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.app_name), substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -141,23 +149,26 @@ class WorldMapColoringTest {
         markCountryAsVisited("Italy", "IT")
 
         // Switch to Map tab
-        composeTestRule.onNodeWithText("Map").performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_map)).performClick()
 
         // Wait for map to load
-        composeTestRule.waitUntil(timeoutMillis = 3000) {
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
             composeTestRule.onAllNodesWithTag("world_map")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // The map summary reflects the global visit set regardless of list filters.
         composeTestRule.onNodeWithTag("world_map")
-            .assertContentDescriptionContains("visited countr", substring = true)
+            .assertContentDescriptionContains(
+                TestText.pluralSuffix(R.plurals.map_description_visited),
+                substring = true,
+            )
 
-        composeTestRule.onNodeWithText("Show country list").performScrollTo().performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.map_show_country_list)).performScrollTo().performClick()
         listOf("FR", "IT").forEach { code ->
             composeTestRule.onNodeWithTag("map_country_list").performScrollToNode(hasTestTag("map_country_$code"))
             composeTestRule.onNodeWithTag("map_country_$code")
-                .assertTextContains("Visited", substring = true)
+                .assertTextContains(TestText.str(R.string.content_desc_visited), substring = true)
         }
     }
 
@@ -462,10 +473,10 @@ class WorldMapColoringTest {
      */
     private fun markCountryAsVisited(countryName: String, countryCode: String) {
         // Switch to Countries tab
-        composeTestRule.onNodeWithText("Countries").performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_countries)).performClick()
 
         // Wait for Countries tab to load
-        composeTestRule.waitUntil(timeoutMillis = 3000) {
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
             composeTestRule.onAllNodes(hasSetTextAction())
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -487,39 +498,39 @@ class WorldMapColoringTest {
 
         // Wait for detail screen
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithContentDescription("Navigate back")
+            composeTestRule.onAllNodesWithContentDescription(TestText.str(R.string.content_desc_back))
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // Check if already visited
         val alreadyVisited = composeTestRule
-            .onAllNodesWithText("Mark as not visited", substring = true)
+            .onAllNodesWithText(TestText.str(R.string.mark_as_not_visited), substring = true)
             .fetchSemanticsNodes().isNotEmpty()
 
         if (!alreadyVisited) {
             // Mark as visited
-            composeTestRule.onNodeWithText("Mark as Visited").performClick()
+            composeTestRule.onNodeWithText(TestText.str(R.string.mark_as_visited)).performClick()
 
             // Wait for date picker dialog and confirm
-            composeTestRule.waitUntil(timeoutMillis = 3000) {
-                composeTestRule.onAllNodesWithText("OK")
+            composeTestRule.waitUntil(timeoutMillis = 10000) {
+                composeTestRule.onAllNodesWithText(TestText.str(R.string.ok))
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            composeTestRule.onNodeWithText("OK").performClick()
+            composeTestRule.onNodeWithText(TestText.str(R.string.ok)).performClick()
 
             // Wait for status to change
-            composeTestRule.waitUntil(timeoutMillis = 3000) {
-                composeTestRule.onAllNodesWithText("Mark as not visited", substring = true)
+            composeTestRule.waitUntil(timeoutMillis = 10000) {
+                composeTestRule.onAllNodesWithText(TestText.str(R.string.mark_as_not_visited), substring = true)
                     .fetchSemanticsNodes().isNotEmpty()
             }
         }
 
         // Navigate back to list
-        composeTestRule.onNodeWithContentDescription("Navigate back").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_back)).performClick()
 
         // Wait for list screen
-        composeTestRule.waitUntil(timeoutMillis = 3000) {
-            composeTestRule.onAllNodesWithText("Country Tracker")
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.app_name))
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }

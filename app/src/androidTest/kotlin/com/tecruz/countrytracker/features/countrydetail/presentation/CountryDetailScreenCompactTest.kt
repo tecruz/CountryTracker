@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
 import com.tecruz.countrytracker.LocalWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.HeroCard
@@ -21,6 +22,7 @@ import com.tecruz.countrytracker.features.countrydetail.presentation.components.
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.RatingCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.VisitStatusCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,8 +42,8 @@ class CountryDetailScreenCompactTest {
 
     private val testCountry = CountryDetailUi(
         code = "US",
-        name = "United States",
-        region = "North America",
+        name = TestText.countryName("US", "United States"),
+        region = TestText.regionLabel("North America"),
         visited = true,
         visitedDate = 1704067200000L,
         notes = "Amazing trip to NYC!",
@@ -61,8 +63,8 @@ class CountryDetailScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").assertIsDisplayed()
-        composeTestRule.onNodeWithText("North America").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("US", "United States")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("North America")).assertIsDisplayed()
     }
 
     @Test
@@ -80,9 +82,9 @@ class CountryDetailScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Your Rating").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 1 star").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 5 stars").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.your_rating)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 1, 1)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 5, 5)).assertIsDisplayed()
     }
 
     @Test
@@ -100,7 +102,7 @@ class CountryDetailScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Notes").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.notes_title)).assertIsDisplayed()
         composeTestRule.onNodeWithText("Amazing trip to NYC!").assertIsDisplayed()
     }
 
@@ -120,7 +122,7 @@ class CountryDetailScreenCompactTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Visited", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.visited_status), substring = true).assertIsDisplayed()
         val locale = InstrumentationRegistry.getInstrumentation()
             .targetContext.resources.configuration.locales[0]
         composeTestRule.onNodeWithText(

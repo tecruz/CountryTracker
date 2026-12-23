@@ -27,6 +27,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.domain.model.Region
 import com.tecruz.countrytracker.features.countrydetail.presentation.CountryDetailAction
@@ -41,6 +42,7 @@ import com.tecruz.countrytracker.features.countrylist.presentation.CountryListSt
 import com.tecruz.countrytracker.features.countrylist.presentation.DataReadStatus
 import com.tecruz.countrytracker.features.countrylist.presentation.components.CountryListItem
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -65,7 +67,7 @@ class AdaptiveLayoutE2ETest {
 
     private val testCountry = CountryListItem(
         code = "BR",
-        name = "Brazil",
+        name = TestText.countryName("BR", "Brazil"),
         region = "South America",
         visited = true,
         flagEmoji = "\uD83C\uDDE7\uD83C\uDDF7",
@@ -90,16 +92,24 @@ class AdaptiveLayoutE2ETest {
         }
 
         // Compact state
-        composeTestRule.onNodeWithContentDescription("5 countries visited").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.visited_country_count, 5, 5),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.total_country_count, 75, 75),
+        ).assertIsDisplayed()
 
         // Transition to medium
         windowSizeClass = mediumWindowSizeClass
         composeTestRule.waitForIdle()
 
         // Data preserved
-        composeTestRule.onNodeWithContentDescription("5 countries visited").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.visited_country_count, 5, 5),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.total_country_count, 75, 75),
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -121,16 +131,28 @@ class AdaptiveLayoutE2ETest {
 
         // Medium state. The row is one merged node, so its description
         // carries the country name and visit state together.
-        composeTestRule.onNodeWithContentDescription("Brazil", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.countryName("BR", "Brazil"),
+            substring = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_visited),
+            substring = true,
+        ).assertIsDisplayed()
 
         // Transition to expanded
         windowSizeClass = expandedWindowSizeClass
         composeTestRule.waitForIdle()
 
         // Content preserved
-        composeTestRule.onNodeWithContentDescription("Brazil", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Visited", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.countryName("BR", "Brazil"),
+            substring = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_visited),
+            substring = true,
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -150,13 +172,19 @@ class AdaptiveLayoutE2ETest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Brazil", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.countryName("BR", "Brazil"),
+            substring = true,
+        ).assertIsDisplayed()
 
         // Transition to compact (e.g., multi-window)
         windowSizeClass = compactWindowSizeClass
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithContentDescription("Brazil", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.countryName("BR", "Brazil"),
+            substring = true,
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -233,7 +261,7 @@ class AdaptiveLayoutE2ETest {
     private val detailCountry = CountryDetailUi(
         code = "JP",
         name = "Japan",
-        region = "Asia",
+        region = TestText.regionLabel("Asia"),
         visited = true,
         visitedDate = 1704067200000L,
         notes = "Beautiful temples and amazing food!",
@@ -294,13 +322,13 @@ class AdaptiveLayoutE2ETest {
         }
 
         // Drive the filters through the UI rather than supplying constant state.
-        composeTestRule.onNodeWithText("Visited only").performClick()
-        composeTestRule.onNode(hasText("Asia") and hasClickAction()).performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.filter_visited_only)).performClick()
+        composeTestRule.onNode(hasText(TestText.regionLabel("Asia")) and hasClickAction()).performClick()
 
         fun assertFilterState() {
             composeTestRule.onNode(hasSetTextAction() and hasText("Ja")).assertExists()
-            composeTestRule.onNodeWithText("Visited only").assertIsSelected()
-            composeTestRule.onNode(hasText("Asia") and hasClickAction()).assertIsSelected()
+            composeTestRule.onNodeWithText(TestText.str(R.string.filter_visited_only)).assertIsSelected()
+            composeTestRule.onNode(hasText(TestText.regionLabel("Asia")) and hasClickAction()).assertIsSelected()
         }
 
         assertFilterState()

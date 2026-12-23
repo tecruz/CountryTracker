@@ -15,12 +15,14 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.HeroCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.RatingCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,8 +45,8 @@ class FoldableTransitionTest {
 
     private val testCountry = CountryDetailUi(
         code = "JP",
-        name = "Japan",
-        region = "Asia",
+        name = TestText.countryName("JP", "Japan"),
+        region = TestText.regionLabel("Asia"),
         visited = true,
         visitedDate = 1704067200000L,
         notes = "Cherry blossoms were incredible!",
@@ -68,8 +70,8 @@ class FoldableTransitionTest {
         }
 
         // Verify content on unfolded screen
-        composeTestRule.onNodeWithText("Japan").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Asia").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("JP", "Japan")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("Asia")).assertIsDisplayed()
 
         // Simulate fold (switch to compact)
         windowSizeClass = foldedWindowSizeClass
@@ -77,8 +79,8 @@ class FoldableTransitionTest {
         composeTestRule.waitForIdle()
 
         // Content should still be displayed after fold
-        composeTestRule.onNodeWithText("Japan").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Asia").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("JP", "Japan")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("Asia")).assertIsDisplayed()
     }
 
     @Test
@@ -130,16 +132,24 @@ class FoldableTransitionTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("15 countries visited").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.visited_country_count, 15, 15),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.total_country_count, 75, 75),
+        ).assertIsDisplayed()
 
         // Fold
         windowSizeClass = foldedWindowSizeClass
         composeTestRule.waitForIdle()
 
         // Data preserved
-        composeTestRule.onNodeWithContentDescription("15 countries visited").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("75 countries total").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.visited_country_count, 15, 15),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.total_country_count, 75, 75),
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -190,13 +200,13 @@ class FoldableTransitionTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Your Rating").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.your_rating)).assertIsDisplayed()
 
         // Fold
         windowSizeClass = foldedWindowSizeClass
         composeTestRule.waitForIdle()
 
         // Rating card still displayed
-        composeTestRule.onNodeWithText("Your Rating").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.your_rating)).assertIsDisplayed()
     }
 }
