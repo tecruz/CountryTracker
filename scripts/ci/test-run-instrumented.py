@@ -328,6 +328,10 @@ XML
     installer_exception
     exec sleep 60
     ;;
+  hang-with-transport-text)
+    echo "adb: device offline" >&2
+    exec sleep 60
+    ;;
   hang-with-running-tests)
     echo "Running tests on devices"
     exec sleep 60
@@ -1058,6 +1062,17 @@ def watchdog_expiry_without_xml() -> None:
         require_field(box.failure_text(), "retry_reason", "watchdog expired")
         require(not (box.diagnostics() / "attempt-1").exists(), "unexpected attempt-1")
         require_dead_logcat(box)
+
+
+@scenario
+def watchdog_expiry_after_device_loss_is_classified_but_not_retried() -> None:
+    with sandbox(plan=("hang-with-transport-text",), timeout="2s") as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require(box.invocations() == 1, f"device loss must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "classification", "device lost before test start")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require_field(box.failure_text(), "retry", "no")
 
 
 @scenario

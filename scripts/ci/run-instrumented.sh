@@ -980,10 +980,14 @@ classify_attempt() {
     if [[ $test_start_detected == true || $test_marker_detected == true \
       || $testcase_xml_present == true || $execution_evidence == true ]]; then
       classification="runtime/test hang"
-    elif [[ $adb_transport_failure == true || $deterministic_rejection == true \
-      || $conflicting_failure == true || $build_failure_evidence == true \
-      || $terminal_build_failed == true ]]; then
+    elif [[ $deterministic_rejection == true || $conflicting_failure == true \
+      || $build_failure_evidence == true || $terminal_build_failed == true ]]; then
       classification="conflicting failure evidence"
+    elif [[ $adb_transport_failure == true ]]; then
+      # ADB lost the device before any test evidence. This is not proof of an
+      # installer stall, so it is recorded separately and never authorizes the
+      # outer retry (which still vetoes on adb_transport_failure below).
+      classification="device lost before test start"
     elif [[ $xml_state != none && $xml_state != empty ]]; then
       classification="ambiguous result evidence"
     elif [[ $installation_evidence == true ]]; then
