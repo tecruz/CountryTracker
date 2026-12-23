@@ -24,6 +24,7 @@ import com.tecruz.countrytracker.features.countrydetail.presentation.components.
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.NotesCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.RatingCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,8 +47,8 @@ class CountryDetailScreenTabletTest {
 
     private val testCountry = CountryDetailUi(
         code = "JP",
-        name = "Japan",
-        region = "Asia",
+        name = TestText.countryName("JP", "Japan"),
+        region = TestText.regionLabel("Asia"),
         visited = true,
         visitedDate = 1704067200000L,
         notes = "Beautiful temples and amazing food!",
@@ -67,8 +68,8 @@ class CountryDetailScreenTabletTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Japan").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Asia").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("JP", "Japan")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("Asia")).assertIsDisplayed()
     }
 
     @Test
@@ -83,8 +84,8 @@ class CountryDetailScreenTabletTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Japan").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Asia").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("JP", "Japan")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("Asia")).assertIsDisplayed()
     }
 
     @Test
@@ -120,7 +121,7 @@ class CountryDetailScreenTabletTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Your Rating").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.your_rating)).assertIsDisplayed()
     }
 
     // --- Full-screen adaptive cases ---
@@ -144,8 +145,8 @@ class CountryDetailScreenTabletTest {
     fun countryDetailScreen_mediumLayoutScrollsToNotesAndRating() {
         setFullScreen(mediumWindowSizeClass)
 
-        composeTestRule.onNodeWithText("Your Rating").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Notes").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.your_rating)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.notes_title)).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -165,11 +166,13 @@ class CountryDetailScreenTabletTest {
     fun countryDetailScreen_notesDialogSaveAndCancelRemainReachable() {
         setFullScreen(expandedWindowSizeClass)
 
-        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_edit_notes),
+        ).performScrollTo().performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.save), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).assertIsDisplayed()
 
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).performClick()
         composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
     }
 
@@ -179,7 +182,7 @@ class CountryDetailScreenTabletTest {
             WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(widthDp = 900f, heightDp = 360f)
         setFullScreen(landscapeWindowSizeClass, height = 360.dp)
 
-        // "Japan" exists in both the app bar and the hero card, so assert the
+        // TestText.countryName("JP", "Japan") exists in both the app bar and the hero card, so assert the
         // unique app-bar back action and hero region instead. Use the actual
         // accessibility label: a wrong label makes assertIsDisplayed report the
         // node as "not displayed" because it fetches nodes non-strictly.
@@ -189,7 +192,7 @@ class CountryDetailScreenTabletTest {
 
         // At 360dp the hero card can extend below the fold once system bars and
         // content padding are applied, so verify it is reachable by scrolling.
-        composeTestRule.onNodeWithText("Asia").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("Asia")).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(
             InstrumentationRegistry.getInstrumentation().targetContext
                 .getString(R.string.mark_as_not_visited),

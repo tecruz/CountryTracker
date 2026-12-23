@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.text.AnnotatedString
+import com.tecruz.countrytracker.R
 
 /**
  * Shared helpers for E2E tests that filter the country list through the real
@@ -103,7 +104,8 @@ fun ComposeTestRule.searchListAndAwaitCountryItem(query: String, countryCode: St
 fun ComposeTestRule.clearSearchAndAwaitUnfilteredList(firstCountryCode: String = "AF") {
     val firstItemTag = "country_item_$firstCountryCode"
     try {
-        onNodeWithContentDescription("Clear search", useUnmergedTree = true).performClick()
+        onNodeWithContentDescription(TestText.str(R.string.content_desc_clear_search), useUnmergedTree = true)
+            .performClick()
         waitUntil(FINAL_WAIT_MS) {
             searchFieldContains("") && countryItemExists(firstItemTag)
         }

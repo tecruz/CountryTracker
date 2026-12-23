@@ -20,6 +20,7 @@ import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.presentation.UiText
 import com.tecruz.countrytracker.features.countrylist.domain.model.CountryListItem
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,15 +74,15 @@ class CountryListScreenStatesInstrumentedTest {
     fun loadingState_showsSearchAndFilters() {
         setScreen(CountryListState(isLoading = true))
 
-        composeTestRule.onNodeWithText("Countries").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Map").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_countries)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_map)).assertIsDisplayed()
     }
 
     @Test
     fun emptyState_showsNoCountriesMessage() {
         setScreen(CountryListState(isLoading = false, countries = emptyList()))
 
-        composeTestRule.onNodeWithText("No countries found").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.no_countries_found)).assertIsDisplayed()
     }
 
     @Test
@@ -127,7 +128,7 @@ class CountryListScreenStatesInstrumentedTest {
             ),
         )
 
-        composeTestRule.onNodeWithText("Map").performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_map)).performClick()
 
         val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
         // On a compact screen the map, legend and country toggle push the
@@ -150,8 +151,8 @@ class CountryListScreenStatesInstrumentedTest {
             ),
         )
 
-        composeTestRule.onNodeWithText("Map").performClick()
-        composeTestRule.onNodeWithText("Countries").performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_map)).performClick()
+        composeTestRule.onNodeWithText(TestText.str(R.string.tab_countries)).performClick()
 
         composeTestRule.onNodeWithTag("country_item_BR").assertIsDisplayed()
     }

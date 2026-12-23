@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.data.database.CountryDatabase
 import com.tecruz.countrytracker.core.data.database.CountryEntity
 import com.tecruz.countrytracker.core.data.datasource.SafDocumentStore
@@ -30,6 +31,7 @@ import com.tecruz.countrytracker.features.traveltransfer.domain.ImportMode
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferAction
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferState
 import com.tecruz.countrytracker.features.traveltransfer.presentation.TravelTransferViewModel
+import com.tecruz.countrytracker.test.TestText
 import com.tecruz.countrytracker.test.TransferHostTestActivity
 import com.tecruz.countrytracker.test.TransferHostTestDependencies
 import com.tecruz.countrytracker.test.TravelDocumentTestProvider
@@ -148,8 +150,8 @@ class TravelTransferHostRecreationInstrumentedTest {
             viewModel.onAction(TravelTransferAction.OnModeSelected(ImportMode.REPLACE))
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Review import").assertExists()
-        composeRule.onNodeWithText("Replace").assertIsSelected()
+        composeRule.onNodeWithText(TestText.str(R.string.transfer_preview_title)).assertExists()
+        composeRule.onNodeWithText(TestText.str(R.string.transfer_mode_replace)).assertIsSelected()
 
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
@@ -158,8 +160,8 @@ class TravelTransferHostRecreationInstrumentedTest {
         assertSame(viewModel, recreated)
         val state = recreated.state.value as TravelTransferState.Preview
         assertEquals(ImportMode.REPLACE, state.mode)
-        composeRule.onNodeWithText("Review import").assertExists()
-        composeRule.onNodeWithText("Replace").assertIsSelected()
+        composeRule.onNodeWithText(TestText.str(R.string.transfer_preview_title)).assertExists()
+        composeRule.onNodeWithText(TestText.str(R.string.transfer_mode_replace)).assertIsSelected()
     }
 
     /** Deterministic registry: launch is recorded locally instead of starting a picker. */

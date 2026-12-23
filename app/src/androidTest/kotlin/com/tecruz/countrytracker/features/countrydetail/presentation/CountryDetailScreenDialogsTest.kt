@@ -26,6 +26,7 @@ import com.tecruz.countrytracker.LocalWindowSizeClass
 import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
+import com.tecruz.countrytracker.test.TestText
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -133,7 +134,7 @@ class CountryDetailScreenDialogsTest {
             resources.getString(R.string.confirm_unvisit_action),
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -184,18 +185,20 @@ class CountryDetailScreenDialogsTest {
         }
 
         // Scroll to and tap the edit notes button to trigger showNotesDialog = true
-        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_edit_notes),
+        ).performScrollTo().performClick()
 
         // Verify the NotesDialog is displayed (line 269 branch)
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Edit Notes",
+                TestText.str(R.string.edit_notes),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.save), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -213,16 +216,18 @@ class CountryDetailScreenDialogsTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_edit_notes),
+        ).performScrollTo().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Edit Notes",
+                TestText.str(R.string.edit_notes),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Tap "Save" to save notes
-        composeTestRule.onAllNodesWithText("Save", useUnmergedTree = true)[0].performClick()
+        // Tap TestText.str(R.string.save) to save notes
+        composeTestRule.onAllNodesWithText(TestText.str(R.string.save), useUnmergedTree = true)[0].performClick()
 
         // Opening the editor clears any previous save state, then Save submits exactly
         // one notes action. The submission id is generated per click.
@@ -233,7 +238,7 @@ class CountryDetailScreenDialogsTest {
     }
 
     /**
-     * When a visited country's date is edited via the DatePicker and confirmed with "OK",
+     * When a visited country's date is edited via the DatePicker and confirmed with TestText.str(R.string.ok),
      * the date-only edit action is dispatched instead of a full country snapshot.
      */
     @Test
@@ -251,19 +256,19 @@ class CountryDetailScreenDialogsTest {
             }
         }
 
-        // Tap "Edit visit date" on the VisitStatusCard to open the DatePicker
-        composeTestRule.onNodeWithContentDescription("Edit visit date").performClick()
+        // Tap TestText.str(R.string.content_desc_edit_date) on the VisitStatusCard to open the DatePicker
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_date)).performClick()
 
         // Wait for the DatePickerDialog to appear
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "OK",
+                TestText.str(R.string.ok),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Tap "OK" to confirm the date selection
-        composeTestRule.onNodeWithText("OK", useUnmergedTree = true).performClick()
+        // Tap TestText.str(R.string.ok) to confirm the date selection
+        composeTestRule.onNodeWithText(TestText.str(R.string.ok), useUnmergedTree = true).performClick()
 
         // Verify only the date was dispatched; notes and rating are untouched.
         val action = viewModel.actions.single() as CountryDetailAction.OnUpdateVisitDate
@@ -272,7 +277,7 @@ class CountryDetailScreenDialogsTest {
 
     /**
      * Covers lines 197-200: ContainedLoadingIndicator shown inside the
-     * "Mark as Visited" button when country is not visited and isSaving is true.
+     * TestText.str(R.string.mark_as_visited) button when country is not visited and isSaving is true.
      */
     @Test
     fun countryDetailScreen_showsLoadingIndicator_whenUnvisitedAndSaving() {
@@ -289,14 +294,14 @@ class CountryDetailScreenDialogsTest {
             }
         }
 
-        // The "Mark as Visited" text should NOT be displayed when saving
-        composeTestRule.onNodeWithText("Mark as Visited").assertDoesNotExist()
+        // The TestText.str(R.string.mark_as_visited) text should NOT be displayed when saving
+        composeTestRule.onNodeWithText(TestText.str(R.string.mark_as_visited)).assertDoesNotExist()
     }
 
     /**
      * Covers lines 84-92: LaunchedEffect that shows error snackbar and calls viewModel.clearError().
      * When the uiState has a non-null error, the snackbar is shown with the error message
-     * and "Dismiss" action label.
+     * and TestText.str(R.string.error_dismiss) action label.
      */
     @Test
     fun countryDetailScreen_showsErrorSnackbar_whenErrorPresent() {
@@ -326,11 +331,11 @@ class CountryDetailScreenDialogsTest {
 
         composeTestRule.onNodeWithText("Failed to update notes", useUnmergedTree = true)
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("Dismiss", useUnmergedTree = true)
+        composeTestRule.onNodeWithText(TestText.str(R.string.error_dismiss), useUnmergedTree = true)
             .assertIsDisplayed()
 
-        // Tap "Dismiss" to dismiss the snackbar — clearError() runs after showSnackbar returns
-        composeTestRule.onNodeWithText("Dismiss", useUnmergedTree = true).performClick()
+        // Tap TestText.str(R.string.error_dismiss) to dismiss the snackbar — clearError() runs after showSnackbar returns
+        composeTestRule.onNodeWithText(TestText.str(R.string.error_dismiss), useUnmergedTree = true).performClick()
 
         composeTestRule.waitForIdle()
 
@@ -339,7 +344,7 @@ class CountryDetailScreenDialogsTest {
     }
 
     /**
-     * Verifies DatePickerDialog is dismissed after tapping "OK" to confirm.
+     * Verifies DatePickerDialog is dismissed after tapping TestText.str(R.string.ok) to confirm.
      * Regression test: previously the confirm button had an empty onClick lambda
      * and never set showDatePicker = false, so the dialog stayed open.
      */
@@ -359,23 +364,23 @@ class CountryDetailScreenDialogsTest {
         }
 
         // Open the DatePicker
-        composeTestRule.onNodeWithContentDescription("Edit visit date").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_date)).performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("OK", useUnmergedTree = true)
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.ok), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("OK", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.ok), useUnmergedTree = true).assertIsDisplayed()
 
-        // Tap "OK" to confirm
-        composeTestRule.onNodeWithText("OK", useUnmergedTree = true).performClick()
+        // Tap TestText.str(R.string.ok) to confirm
+        composeTestRule.onNodeWithText(TestText.str(R.string.ok), useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
 
-        // Dialog must be dismissed — "Cancel" button should no longer be visible
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertDoesNotExist()
+        // Dialog must be dismissed — TestText.str(R.string.cancel) button should no longer be visible
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).assertDoesNotExist()
     }
 
     /**
-     * Verifies DatePickerDialog is dismissed after tapping "Cancel".
+     * Verifies DatePickerDialog is dismissed after tapping TestText.str(R.string.cancel).
      * Regression test: previously the dismiss button had an empty onClick lambda.
      */
     @Test
@@ -394,19 +399,19 @@ class CountryDetailScreenDialogsTest {
         }
 
         // Open the DatePicker
-        composeTestRule.onNodeWithContentDescription("Edit visit date").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_date)).performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Cancel", useUnmergedTree = true)
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.cancel), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).assertIsDisplayed()
 
-        // Tap "Cancel"
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).performClick()
+        // Tap TestText.str(R.string.cancel)
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
 
-        // Dialog must be dismissed — "OK" button should no longer be visible
-        composeTestRule.onNodeWithText("OK", useUnmergedTree = true).assertDoesNotExist()
+        // Dialog must be dismissed — TestText.str(R.string.ok) button should no longer be visible
+        composeTestRule.onNodeWithText(TestText.str(R.string.ok), useUnmergedTree = true).assertDoesNotExist()
 
         // Verify markAsVisited was NOT called
         assertTrue(viewModel.actions.isEmpty())
@@ -460,7 +465,7 @@ class CountryDetailScreenDialogsTest {
     }
 
     /**
-     * Verifies UnvisitedConfirmationDialog is dismissed after tapping "Cancel".
+     * Verifies UnvisitedConfirmationDialog is dismissed after tapping TestText.str(R.string.cancel).
      * Regression test: previously onDismiss was an empty lambda.
      */
     @Test
@@ -492,8 +497,8 @@ class CountryDetailScreenDialogsTest {
             useUnmergedTree = true,
         ).assertIsDisplayed()
 
-        // Tap "Cancel"
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).performClick()
+        // Tap TestText.str(R.string.cancel)
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
 
         // Dialog must be dismissed
@@ -552,9 +557,11 @@ class CountryDetailScreenDialogsTest {
         val (viewModel, stateFlow) = createState(visitedCountry)
         setScreenContent(viewModel, stateFlow, height = 360.dp)
 
-        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_edit_notes),
+        ).performScrollTo().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -565,10 +572,13 @@ class CountryDetailScreenDialogsTest {
         composeTestRule.onNode(hasSetTextAction()).assertIsFocused()
 
         // The counter and both actions must stay reachable in the constrained viewport.
-        composeTestRule.onNodeWithText("${editedNotes.length} / 500", useUnmergedTree = true)
+        composeTestRule.onNodeWithText(
+            TestText.str(R.string.notes_character_count, editedNotes.length, 500),
+            useUnmergedTree = true,
+        )
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.save), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).assertIsDisplayed()
     }
 
     private fun setScreenContent(
@@ -610,17 +620,19 @@ class CountryDetailScreenDialogsTest {
         }
 
         // Open the notes dialog
-        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_edit_notes),
+        ).performScrollTo().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsDisplayed()
 
-        // Tap "Save": the dialog remains open until the write is acknowledged.
-        composeTestRule.onAllNodesWithText("Save", useUnmergedTree = true)[0].performClick()
+        // Tap TestText.str(R.string.save): the dialog remains open until the write is acknowledged.
+        composeTestRule.onAllNodesWithText(TestText.str(R.string.save), useUnmergedTree = true)[0].performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsDisplayed()
 
         val submissionId = (viewModel.actions.last() as CountryDetailAction.OnUpdateNotes).submissionId
         stateFlow.value = stateFlow.value.copy(
@@ -629,11 +641,11 @@ class CountryDetailScreenDialogsTest {
         composeTestRule.waitForIdle()
 
         // Dialog must be dismissed by the successful acknowledgement.
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertDoesNotExist()
     }
 
     /**
-     * Verifies NotesDialog is dismissed after tapping "Cancel".
+     * Verifies NotesDialog is dismissed after tapping TestText.str(R.string.cancel).
      * Regression test: previously onDismiss was an empty lambda.
      */
     @Test
@@ -652,19 +664,21 @@ class CountryDetailScreenDialogsTest {
         }
 
         // Open the notes dialog
-        composeTestRule.onNodeWithContentDescription("Edit notes").performScrollTo().performClick()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.content_desc_edit_notes),
+        ).performScrollTo().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true)
+            composeTestRule.onAllNodesWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsDisplayed()
 
-        // Tap "Cancel"
-        composeTestRule.onAllNodesWithText("Cancel", useUnmergedTree = true)[0].performClick()
+        // Tap TestText.str(R.string.cancel)
+        composeTestRule.onAllNodesWithText(TestText.str(R.string.cancel), useUnmergedTree = true)[0].performClick()
         composeTestRule.waitForIdle()
 
         // Dialog must be dismissed
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertDoesNotExist()
 
         // Opening and cancelling each clear the save state, and no notes update is dispatched.
         assertEquals(

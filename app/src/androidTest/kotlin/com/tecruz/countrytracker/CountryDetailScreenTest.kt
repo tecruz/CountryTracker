@@ -30,6 +30,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.core.presentation.CountryLocalization
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.HeroCard
@@ -39,6 +40,7 @@ import com.tecruz.countrytracker.features.countrydetail.presentation.components.
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.UnvisitedConfirmationDialog
 import com.tecruz.countrytracker.features.countrydetail.presentation.components.VisitStatusCard
 import com.tecruz.countrytracker.features.countrydetail.presentation.model.CountryDetailUi
+import com.tecruz.countrytracker.test.TestText
 import kotlinx.coroutines.launch
 import org.junit.Rule
 import org.junit.Test
@@ -71,8 +73,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").assertIsDisplayed()
-        composeTestRule.onNodeWithText("North America").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("US", "United States")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("North America")).assertIsDisplayed()
     }
 
     @Test
@@ -83,8 +85,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").assertIsDisplayed()
-        composeTestRule.onNodeWithText("North America").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("US", "United States")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("North America")).assertIsDisplayed()
     }
 
     @Test
@@ -98,7 +100,7 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Your Rating").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.your_rating)).assertIsDisplayed()
     }
 
     @Test
@@ -115,7 +117,8 @@ class CountryDetailScreenTest {
         }
 
         // Click on the 3rd star
-        composeTestRule.onNodeWithContentDescription("Rate 3 stars").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 3, 3))
+            .performClick()
         assert(currentRating == 3)
     }
 
@@ -130,7 +133,7 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Notes").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.notes_title)).assertIsDisplayed()
         composeTestRule.onNodeWithText("Amazing trip to NYC!").assertIsDisplayed()
     }
 
@@ -145,8 +148,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Notes").assertIsDisplayed()
-        composeTestRule.onNodeWithText("No notes yet. Tap edit to add your memories!").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.notes_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.no_notes_placeholder)).assertIsDisplayed()
     }
 
     @Test
@@ -162,7 +165,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Edit notes").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_notes))
+            .performClick()
         assert(editClicked)
     }
 
@@ -178,7 +182,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Visited", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.visited_status), substring = true)
+            .assertIsDisplayed()
     }
 
     @Test
@@ -213,7 +218,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Edit visit date").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_date))
+            .performClick()
         assert(editDateClicked)
     }
 
@@ -229,11 +235,16 @@ class CountryDetailScreenTest {
         }
 
         // Should have 5 star buttons
-        composeTestRule.onNodeWithContentDescription("Rate 1 star").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 2 stars").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 3 stars").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 4 stars").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 5 stars").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 1, 1))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 2, 2))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 3, 3))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 4, 4))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 5, 5))
+            .assertIsDisplayed()
     }
 
     @Test
@@ -259,16 +270,20 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Notes").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.notes_title)).assertIsDisplayed()
 
-        composeTestRule.onNodeWithContentDescription("Edit notes").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_notes))
+            .performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithText(
+                TestText.str(R.string.edit_notes),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onAllNodesWithText("Initial notes", useUnmergedTree = true)[1].assertIsDisplayed()
-        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.save), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -298,9 +313,13 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Edit notes").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_notes))
+            .performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithText(
+                TestText.str(R.string.edit_notes),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().isNotEmpty()
         }
 
         composeTestRule.onAllNodesWithText("Initial notes", useUnmergedTree = true)[1].performClick()
@@ -309,15 +328,15 @@ class CountryDetailScreenTest {
             useUnmergedTree = true,
         )[1].performTextReplacement("Updated notes")
 
-        composeTestRule.onAllNodesWithText("Save", useUnmergedTree = true)[0].performClick()
+        composeTestRule.onAllNodesWithText(TestText.str(R.string.save), useUnmergedTree = true)[0].performClick()
 
         assert(savedNotes == "Updated notes")
         // Save only delivers the draft: the dialog stays open until the parent
         // acknowledges that persistence succeeded and closes it.
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsDisplayed()
 
         composeTestRule.runOnIdle { showNotesDialog.value = false }
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsNotDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsNotDisplayed()
     }
 
     @Test
@@ -346,15 +365,19 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Edit notes").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_notes))
+            .performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodesWithText("Edit Notes", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithText(
+                TestText.str(R.string.edit_notes),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeTestRule.onAllNodesWithText("Cancel", useUnmergedTree = true)[0].performClick()
+        composeTestRule.onAllNodesWithText(TestText.str(R.string.cancel), useUnmergedTree = true)[0].performClick()
 
         assert(savedNotes == "")
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsNotDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsNotDisplayed()
     }
 
     @Test
@@ -400,7 +423,7 @@ class CountryDetailScreenTest {
             resources.getString(R.string.confirm_unvisit_action),
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Cancel", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.cancel), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -481,7 +504,7 @@ class CountryDetailScreenTest {
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onAllNodesWithText("Cancel", useUnmergedTree = true)[0].performClick()
+        composeTestRule.onAllNodesWithText(TestText.str(R.string.cancel), useUnmergedTree = true)[0].performClick()
 
         assert(!confirmed)
         composeTestRule.onNodeWithText(
@@ -502,7 +525,7 @@ class CountryDetailScreenTest {
                         scope.launch {
                             snackbarHostState.showSnackbar(
                                 message = "An error occurred",
-                                actionLabel = "Dismiss",
+                                actionLabel = TestText.str(R.string.error_dismiss),
                             )
                         }
                     }) {
@@ -529,7 +552,7 @@ class CountryDetailScreenTest {
         }
 
         composeTestRule.onNodeWithText("An error occurred", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Dismiss", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.error_dismiss), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -544,7 +567,7 @@ class CountryDetailScreenTest {
                         scope.launch {
                             snackbarHostState.showSnackbar(
                                 message = "Test error",
-                                actionLabel = "Retry",
+                                actionLabel = TestText.str(R.string.action_retry),
                             )
                         }
                     }) {
@@ -568,7 +591,7 @@ class CountryDetailScreenTest {
         }
 
         composeTestRule.onNodeWithText("Test error", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Retry", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.action_retry), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -594,7 +617,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Edit notes").performClick()
+        composeTestRule.onNodeWithContentDescription(TestText.str(R.string.content_desc_edit_notes))
+            .performClick()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText("Test notes", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
@@ -615,20 +639,23 @@ class CountryDetailScreenTest {
 
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Edit Notes",
+                TestText.str(R.string.edit_notes),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsDisplayed()
         // The field has a label, so Material shows the placeholder only while
         // the empty field is focused.
         composeTestRule.onNode(hasSetTextAction()).performClick()
         composeTestRule.onNodeWithText(
-            "Write your memories here\u2026",
+            TestText.str(R.string.notes_placeholder),
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        composeTestRule.onNodeWithText("0 / 500", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNode(hasText("Save") and hasClickAction()).assertIsEnabled()
+        composeTestRule.onNodeWithText(
+            TestText.str(R.string.notes_character_count, 0, 500),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNode(hasText(TestText.str(R.string.save)) and hasClickAction()).assertIsEnabled()
     }
 
     @Test
@@ -647,22 +674,22 @@ class CountryDetailScreenTest {
 
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Edit Notes",
+                TestText.str(R.string.edit_notes),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Edit Notes", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.edit_notes), useUnmergedTree = true).assertIsDisplayed()
         // Over the limit the supporting text becomes the error message; the
         // character count moves to its content description.
         composeTestRule.onNodeWithText(
-            "Notes cannot exceed 500 characters",
+            TestText.str(R.string.error_notes_too_long, 500),
             useUnmergedTree = true,
         ).assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription(
-            "501 of 500 characters used",
+            TestText.str(R.string.notes_character_count_description, 501, 500),
             useUnmergedTree = true,
         ).assertExists()
-        composeTestRule.onNode(hasText("Save") and hasClickAction()).assertIsNotEnabled()
+        composeTestRule.onNode(hasText(TestText.str(R.string.save)) and hasClickAction()).assertIsNotEnabled()
     }
 
     @Test
@@ -679,13 +706,13 @@ class CountryDetailScreenTest {
 
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodesWithText(
-                "Edit Notes",
+                TestText.str(R.string.edit_notes),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
 
         // Save should be disabled while over limit
-        composeTestRule.onNode(hasText("Save") and hasClickAction()).assertIsNotEnabled()
+        composeTestRule.onNode(hasText(TestText.str(R.string.save)) and hasClickAction()).assertIsNotEnabled()
 
         // Replace with text under limit
         composeTestRule.onAllNodesWithText(
@@ -694,8 +721,11 @@ class CountryDetailScreenTest {
         )[0].performTextReplacement("Short note")
 
         // Save should now be enabled
-        composeTestRule.onNodeWithText("10 / 500", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNode(hasText("Save") and hasClickAction()).assertIsEnabled()
+        composeTestRule.onNodeWithText(
+            TestText.str(R.string.notes_character_count, 10, 500),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNode(hasText(TestText.str(R.string.save)) and hasClickAction()).assertIsEnabled()
     }
 
     @Test
@@ -713,8 +743,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("United States").assertIsDisplayed()
-        composeTestRule.onNodeWithText("North America").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.countryName("US", "United States")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.regionLabel("North America")).assertIsDisplayed()
     }
 
     @Test
@@ -735,7 +765,7 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Notes").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.notes_title)).assertIsDisplayed()
         composeTestRule.onNodeWithText("Amazing trip to NYC!").assertIsDisplayed()
     }
 
@@ -757,9 +787,11 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Your Rating").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 1 star").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Rate 5 stars").assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.your_rating)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 1, 1))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(TestText.plural(R.plurals.rating_action, 5, 5))
+            .assertIsDisplayed()
     }
 
     @Test
@@ -781,7 +813,8 @@ class CountryDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Visited", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(TestText.str(R.string.visited_status), substring = true)
+            .assertIsDisplayed()
         composeTestRule.onNodeWithText(expectedVisitDate()).assertIsDisplayed()
     }
 

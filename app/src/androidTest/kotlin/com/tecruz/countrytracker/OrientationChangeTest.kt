@@ -11,8 +11,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
+import com.tecruz.countrytracker.R
 import com.tecruz.countrytracker.core.designsystem.CountryTrackerTheme
 import com.tecruz.countrytracker.features.countrylist.presentation.components.StatsCard
+import com.tecruz.countrytracker.test.TestText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,9 +49,15 @@ class OrientationChangeTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("5 countries visited").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("25 countries total").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.visited_country_count, 5, 5),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.total_country_count, 25, 25),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.stats_complete_percentage, TestText.percentage(20)),
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -72,9 +80,15 @@ class OrientationChangeTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("5 countries visited").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("25 countries total").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.visited_country_count, 5, 5),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.total_country_count, 25, 25),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.stats_complete_percentage, TestText.percentage(20)),
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -98,8 +112,14 @@ class OrientationChangeTest {
         }
 
         // Verify data is displayed
-        composeTestRule.onNodeWithContentDescription("10 countries visited").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("50 countries total").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("20% complete").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.visited_country_count, 10, 10),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.plural(R.plurals.total_country_count, 50, 50),
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            TestText.str(R.string.stats_complete_percentage, TestText.percentage(20)),
+        ).assertIsDisplayed()
     }
 }
