@@ -451,4 +451,6 @@ survive.
 
 | Date | Environment | Scenario | Transport | Result | Evidence/notes |
 |---|---|---|---|---|---|
-| _Pending_ | | | | | |
+| 2026-12-23 | Huawei JSN-L21, Android 10 (API 29), non-rooted, pt-PT | Legacy backup exclusion with A/B/A positive control | `adb backup` full-backup path | Excluded | Exclusions active: 894 B archive containing only `_manifest`. Control with the rules removed: 8,340 B archive containing `country_database` (36,864 B), `-shm` and `-wal`. Rules restored: 894 B again. `bmgr backupnow` was rejected by both the Google and local transports, so no restore round trip was possible. Recorded on issue #136. |
+| 2026-12-23 | API 36 x86_64 Play Store emulator, pt-PT | Standard application upgrade (versionCode 1 to 2) | `adb install -r` with the same debug signing identity | Retained | JP and PT visits with Unicode and multiline notes, exact dates and ratings survived, verified both in the Room database (integrity ok, schema v1) and in the visited-only list. Recorded on issue #136. |
+| 2026-12-23 | API 36 x86_64 Play Store emulator | Modern backup exclusion with positive control | `bmgr backupnow` and `bmgr restore` on the local transport | Excluded | Control with the extraction rules emptied: the package backed up 73,216 B and a restore after `pm clear` brought back the JP/PT records exactly (restore round trip). With the real rules: the full-data pass measured `/data/data/com.tecruz.countrytracker` at 0 B and the transport rejected the empty package, so no new restore set was created. Recorded on issue #136. |
