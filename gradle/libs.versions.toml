@@ -63,7 +63,7 @@ jacoco = "0.8.14"
 # Performance
 baselineProfile = "1.5.0"
 benchmarkMacro = "1.5.0"
-profileinstaller = "1.4.0"
+profileinstaller = "1.4.1"
 uiautomator = "2.4.1"
 
 [libraries]
