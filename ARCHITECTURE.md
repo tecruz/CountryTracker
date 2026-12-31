@@ -727,7 +727,7 @@ Report locations:
 #### Visual regression
 
 <!-- versions:screenshot-tooling:start -->
-Screenshot regression testing uses Roborazzi 1.82.0 (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.18.1, Compose UI testing and JUnit 4.13.2 stack.
+Screenshot regression testing uses Roborazzi 1.84.0 (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.18.1, Compose UI testing and JUnit 4.13.2 stack.
 <!-- versions:screenshot-tooling:end -->
 
 `ScreenshotRegressionTest` pins SDK 34, density, fixed non-dynamic colours, the window size class and its data, and captures the country list at 360dp and 1100dp, the dark list, and the visited and unvisited detail screens. Nine cases have approved baselines, including the real world map, the notes dialog in short landscape, the import preview and the Replace confirmation. A new case stays skipped until its baseline is approved.
