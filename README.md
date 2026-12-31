@@ -151,6 +151,8 @@ Lint runs with `abortOnError = true` against the reviewed baseline in `app/lint-
 
 ### Testing
 
+To run JVM unit tests, install JDK 21 and either set `JAVA_HOME` to the JDK 21 installation or configure Gradle's `org.gradle.java.installations.paths` to include the JDK 21 installation (for example in `~/.gradle/gradle.properties`).
+
 ```bash
 # Documentation version script regression tests (Python 3.11+)
 python3 -B -m unittest discover -s scripts/tests -p 'test_*.py' -v
