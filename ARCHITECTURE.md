@@ -71,7 +71,7 @@ Detekt `1.23.8` is configured through the version catalog. CI runs `./gradlew de
 
 ### Dependabot
 
-`.github/dependabot.yml` updates Gradle and GitHub Actions every Monday, with at most five open pull requests per ecosystem. Labels and commit prefixes match the existing history (`deps` / `ci`).
+`.github/dependabot.yml` updates Gradle and GitHub Actions every Monday, with at most five open pull requests per ecosystem. Labels and commit prefixes match the existing history (`deps` / `ci`). Gradle updates ignore `org.robolectric:android-all-instrumented` because unit tests are pinned to Robolectric SDK 34 via `app/src/test/resources/robolectric.properties`, so that dependency must be bumped manually alongside the SDK pin.
 
 Non-Dependabot pull requests run the documentation-sync regression tests and `scripts/sync-docs-versions.py --check` for README.md, ARCHITECTURE.md and docs/play-data-safety.md. Check mode only reports drift (exit 1) and never rewrites files; running the script without `--check` writes the changed documents. On pushes to `main`, `master`, or `develop`, `.github/workflows/docs-sync.yml` opens or updates a follow-up pull request when generated documentation versions drift.
 

@@ -17,6 +17,11 @@ updates:
     labels:
       - "dependencies"
       - "gradle"
+    # Unit tests are pinned to Robolectric SDK 34 in
+    # app/src/test/resources/robolectric.properties, so bump this dependency
+    # manually together with the SDK pin.
+    ignore:
+      - dependency-name: "org.robolectric:android-all-instrumented"
     commit-message:
       prefix: "deps"
 
