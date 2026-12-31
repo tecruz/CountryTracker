@@ -152,7 +152,7 @@ case "$action" in
     echo "BUILD SUCCESSFUL"
     exit 0
     ;;
-  success-no-results)
+  success-no-results | success-without-results)
     echo "BUILD SUCCESSFUL"
     exit 0
     ;;
@@ -161,6 +161,31 @@ case "$action" in
     # Real Gradle output ends with its terminal footer; it describes the
     # overall outcome and must not veto the explicit installer retry.
     echo "BUILD FAILED in 1m" >&2
+    exit 1
+    ;;
+  installer-failure-no-space-after-colon)
+    cat >&2 <<'EOF'
+ConnectedDevice > Installing APK [emulator-5554]
+java.lang.RuntimeException: Failed to install APK /tmp/sandbox/app/build/outputs/apk/debug/app-debug.apk:Error: Unable to install the application
+	at com.android.tools.idea.testing.AdbApkInstaller.installApk(AdbApkInstaller.kt:41)
+AndroidTestRunner failed on emulator-5554
+EOF
+    echo "BUILD FAILED in 1m" >&2
+    exit 1
+    ;;
+  installer-failure-space-path)
+    cat >&2 <<'EOF'
+ConnectedDevice > Installing APK [emulator-5554]
+java.lang.RuntimeException: Failed to install APK /tmp/sandbox/my sandbox/app/build/outputs/apk/debug/app-debug.apk: Error: Unable to install the application
+	at com.android.tools.idea.testing.AdbApkInstaller.installApk(AdbApkInstaller.kt:41)
+AndroidTestRunner failed on emulator-5554
+EOF
+    echo "BUILD FAILED in 1m" >&2
+    exit 1
+    ;;
+  installer-failure-space-path-no-provenance)
+    echo "> Task :app:connectedDebugAndroidTest FAILED" >&2
+    echo "java.lang.RuntimeException: Failed to install APK /tmp/sandbox/my sandbox/app-debug.apk: Error" >&2
     exit 1
     ;;
   installer-failure-second)
@@ -324,6 +349,155 @@ XML
   hang)
     exec sleep 60
     ;;
+  hang-with-api24-connected-setup)
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "additionalTestOutput is not supported on this device running API level 24 because the additional test output directory could not be found"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-offline)
+    : > "$state_dir/device-offline"
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-state-hang)
+    : > "$state_dir/device-state-hang"
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-state-malformed)
+    : > "$state_dir/device-state-malformed"
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-state-fail)
+    : > "$state_dir/device-state-fail"
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-multiple-devices)
+    : > "$state_dir/devices-multiple"
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-connected-failed)
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    echo "> Task :app:connectedDebugAndroidTest FAILED" >&2
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-gradle-failure)
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    echo "FAILURE: Build failed with an exception." >&2
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-installer-exception)
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    installer_exception
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-build-failure)
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    echo "Could not resolve com.example:missing:1.0" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-gradle-multiple-failures)
+    echo "Installing APK app-debug.apk"
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    echo "FAILURE: Build completed with 2 failures." >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-installer-exception-no-space)
+    echo "Installing APK app-debug.apk"
+    echo "ConnectedDevice > Installing APK [emulator-5554]" >&2
+    echo "java.lang.RuntimeException: Failed to install APK /tmp/sandbox/app/build/outputs/apk/debug/app-debug.apk:Error: Unable to install the application" >&2
+    echo "	at com.android.tools.idea.testing.AdbApkInstaller.installApk(AdbApkInstaller.kt:41)" >&2
+    echo "AndroidTestRunner failed on emulator-5554" >&2
+    exec sleep 60
+    ;;
+  hang-with-install-and-installer-exception-space)
+    echo "Installing APK app-debug.apk"
+    echo "ConnectedDevice > Installing APK [emulator-5554]" >&2
+    echo "java.lang.RuntimeException: Failed to install APK /tmp/sandbox/my sandbox/app/build/outputs/apk/debug/app-debug.apk:Error: Unable to install the application" >&2
+    echo "	at com.android.tools.idea.testing.AdbApkInstaller.installApk(AdbApkInstaller.kt:41)" >&2
+    echo "AndroidTestRunner failed on emulator-5554" >&2
+    exec sleep 60
+    ;;
+  hang-with-running-tests-qualified)
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-exit-*)
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exit "${action##*-}"
+    ;;
+  hang-with-api24-connected-setup-linked-installed)
+    : > "$state_dir/app-installed"
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-already-exists)
+    : > "$state_dir/app-installed"
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    echo "Failure [INSTALL_FAILED_ALREADY_EXISTS: Attempt to re-install com.tecruz.countrytracker without first uninstalling.]" >&2
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-empty-xml)
+    write_result empty
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  hang-with-api24-connected-setup-blocked-partial-results)
+    write_result empty
+    mkdir -p app/build/reports/instrumented-diagnostics
+    echo "not a directory" > app/build/reports/instrumented-diagnostics/partial-results
+    echo "> Task :app:connectedDebugAndroidTest"
+    echo "Running tests on devices: test(AVD) - 7.0"
+    exec sleep 60
+    ;;
+  success-requires-clean-install)
+    if [[ -f $state_dir/app-installed || -f $state_dir/test-installed ]]; then
+      echo "java.lang.RuntimeException: Failed to install APK /tmp/app-debug.apk: Failure [INSTALL_FAILED_ALREADY_EXISTS: Attempt to re-install com.tecruz.countrytracker without first uninstalling.]" >&2
+      echo "BUILD FAILED in 1m" >&2
+      exit 1
+    fi
+    write_result valid
+    echo "BUILD SUCCESSFUL"
+    exit 0
+    ;;
+  success-after-clean-install-then-fail-xml)
+    if [[ -f $state_dir/app-installed || -f $state_dir/test-installed ]]; then
+      echo "java.lang.RuntimeException: Failed to install APK /tmp/app-debug.apk: Failure [INSTALL_FAILED_ALREADY_EXISTS: Attempt to re-install com.tecruz.countrytracker without first uninstalling.]" >&2
+      echo "BUILD FAILED in 1m" >&2
+      exit 1
+    fi
+    mkdir -p app/build/outputs/androidTest-results/connected
+    cat > app/build/outputs/androidTest-results/connected/TEST-example.SampleTest.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="example.SampleTest" tests="2" failures="1" errors="0">
+  <testcase classname="example.SampleTest" name="passes" time="0.01"/>
+  <testcase classname="example.SearchTest" name="timesOut" time="10.0">
+    <failure>java.util.concurrent.TimeoutException: search timed out</failure>
+  </testcase>
+</testsuite>
+XML
+    echo "There were failing tests."
+    echo "BUILD FAILED in 1m" >&2
+    exit 1
+    ;;
   hang-with-installer-text)
     installer_exception
     exec sleep 60
@@ -462,26 +636,96 @@ set -u
 state_dir="${FAKE_STATE_DIR:?}"
 printf '%s\n' "$*" >> "$state_dir/adb-args.log"
 
+# Outer-wrapper cleanup binds later destructive commands to a serial.
+serial=""
+if [[ ${1:-} == -s && $# -ge 3 ]]; then
+  serial=$2
+  shift 2
+fi
+
+spawn_hanging_descendants() {
+  echo "$$" >> "$state_dir/diag-descendant-pids.log"
+  # The child ignores TERM and can only be reaped by a group KILL.
+  bash -c 'trap "" TERM; exec sleep 30' &
+  local child=$!
+  echo "$child" >> "$state_dir/diag-descendant-pids.log"
+  echo "$child" >> "$state_dir/diag-resistant-pids.log"
+  wait
+}
+
 case "${1:-}" in
   get-state)
-    if [[ -f $state_dir/device-offline ]]; then
+    if [[ -f $state_dir/device-state-hang ]]; then
+      spawn_hanging_descendants
+    elif [[ -f $state_dir/diag-hang-early && -f $state_dir/gradle-count ]]; then
+      # Hang a diagnostics-only probe that precedes the logcat snapshot. The
+      # gradle-count guard keeps readiness probing unaffected.
+      spawn_hanging_descendants
+    elif [[ -f $state_dir/device-state-malformed ]]; then
+      echo "banana"
+    elif [[ -f $state_dir/device-state-fail ]]; then
+      echo "error: device offline" >&2
+      exit 1
+    elif [[ -f $state_dir/devices-multiple ]]; then
+      echo "error: more than one device/emulator" >&2
+      exit 1
+    elif [[ -f $state_dir/device-offline ]]; then
       echo offline
     else
       echo device
     fi
     ;;
   devices)
-    if [[ -f $state_dir/diag-hang-early ]]; then
-      # Model a collector that times out during an earlier probe, before the
-      # logcat snapshot destination is ever truncated.
-      sleep 30
-    fi
     echo "List of devices attached"
-    if [[ -f $state_dir/device-offline ]]; then
+    if [[ -f $state_dir/devices-multiple ]]; then
+      echo "emulator-5554 device"
+      echo "emulator-5556 device"
+    elif [[ -f $state_dir/device-offline ]]; then
       echo "emulator-5554 offline"
     else
       echo "emulator-5554 device"
     fi
+    ;;
+  uninstall)
+    package=${2:-}
+    case $package in
+      com.tecruz.countrytracker.test)
+        if [[ -f $state_dir/test-uninstall-hang ]]; then
+          sleep 30
+        fi
+        if [[ -f $state_dir/test-installed ]]; then
+          if [[ -f $state_dir/test-uninstall-fails ]]; then
+            echo "Failure [DELETE_FAILED_INTERNAL_ERROR]" >&2
+            exit 1
+          fi
+          rm -f "$state_dir/test-installed"
+          echo "Success"
+          exit 0
+        fi
+        echo "Failure [DELETE_FAILED_INTERNAL_ERROR]" >&2
+        exit 1
+        ;;
+      com.tecruz.countrytracker)
+        if [[ -f $state_dir/app-uninstall-hang ]]; then
+          sleep 30
+        fi
+        if [[ -f $state_dir/app-installed ]]; then
+          if [[ -f $state_dir/app-uninstall-fails ]]; then
+            echo "Failure [DELETE_FAILED_INTERNAL_ERROR]" >&2
+            exit 1
+          fi
+          rm -f "$state_dir/app-installed"
+          echo "Success"
+          exit 0
+        fi
+        echo "Failure [DELETE_FAILED_INTERNAL_ERROR]" >&2
+        exit 1
+        ;;
+      *)
+        echo "Failure [DELETE_FAILED_INTERNAL_ERROR]" >&2
+        exit 1
+        ;;
+    esac
     ;;
   shell)
     shift
@@ -506,11 +750,56 @@ case "${1:-}" in
       "pm path android")
         echo "package:/system/framework/framework-res.apk"
         ;;
+      "pm path com.tecruz.countrytracker")
+        if [[ -f $state_dir/app-installed ]]; then
+          echo "package:/data/app/~~x/com.tecruz.countrytracker-x/base.apk"
+        fi
+        ;;
+      "pm path com.tecruz.countrytracker.test")
+        if [[ -f $state_dir/test-installed ]]; then
+          echo "package:/data/app/~~x/com.tecruz.countrytracker.test-x/base.apk"
+        fi
+        ;;
       "pm path android; pm path com.tecruz.countrytracker")
         echo "package:/system/framework/framework-res.apk"
         if [[ -f $state_dir/app-installed ]]; then
           echo "package:/data/app/~~x/com.tecruz.countrytracker-x/base.apk"
         fi
+        ;;
+      "pm list packages com.tecruz.countrytracker")
+        if [[ -f $state_dir/package-query-hang ]]; then
+          spawn_hanging_descendants
+        elif [[ -f $state_dir/package-query-fails ]]; then
+          echo "Error: Could not access the Package Manager" >&2
+          exit 1
+        elif [[ -f $state_dir/package-query-malformed ]]; then
+          echo "unexpected package output"
+        else
+          if [[ -f $state_dir/app-installed ]]; then
+            echo "package:com.tecruz.countrytracker"
+          fi
+          if [[ -f $state_dir/test-installed ]]; then
+            echo "package:com.tecruz.countrytracker.test"
+          fi
+        fi
+        ;;
+      "pidof installd")
+        echo 321
+        ;;
+      "df /data")
+        echo "Filesystem     1K-blocks    Used Available Use% Mounted on"
+        echo "/dev/block/vda  6000000 1000000   5000000  17% /data"
+        ;;
+      "dumpsys package")
+        if [[ -f $state_dir/dumpsys-package-fails ]]; then
+          echo "Unknown dumpsys package command" >&2
+          exit 1
+        fi
+        echo "Packages:"
+        if [[ -f $state_dir/app-installed ]]; then
+          echo "  Package [com.tecruz.countrytracker] (abc):"
+        fi
+        echo "  installs=0"
         ;;
       "pidof com.tecruz.countrytracker")
         if [[ -f $state_dir/stall-pid-missing ]]; then
@@ -617,7 +906,7 @@ case "${1:-}" in
     fi
     if [[ " $* " == *" -d "* ]]; then
       if [[ -f $state_dir/diag-hang ]]; then
-        sleep 30
+        spawn_hanging_descendants
       fi
       if [[ -f $state_dir/diag-sleep ]]; then
         sleep 1
@@ -658,7 +947,6 @@ case "${1:-}" in
     ;;
 esac
 """
-
 FAKE_RM = r"""#!/usr/bin/env bash
 set -u
 if [[ -n ${FAKE_RM_SLEEP:-} ]]; then
@@ -1772,6 +2060,82 @@ def conflicting_evidence_in_diagnostic_snapshot_vetoes_installation_stall() -> N
 
 
 @scenario
+def installation_evidence_never_overrides_terminal_failure_evidence() -> None:
+    cases = (
+        ("hang-with-api24-connected-setup-connected-failed", True),
+        ("hang-with-api24-connected-setup-gradle-failure", True),
+        ("hang-with-api24-connected-setup-installer-exception", True),
+        ("hang-with-install-and-gradle-multiple-failures", False),
+        ("hang-with-install-and-installer-exception-no-space", False),
+        ("hang-with-install-and-installer-exception-space", True),
+    )
+    for action, streamed_install in cases:
+        logcat_plan = ("Installing APK app-debug.apk",) if streamed_install else ()
+        with sandbox(
+            plan=(action,),
+            timeout="2s",
+            logcat_plan=logcat_plan,
+        ) as box:
+            result = box.run()
+            require(result.returncode == 124, f"{action}: got {result.returncode}")
+            text = box.failure_text()
+            require_field(text, "installation_evidence", "true")
+            require_field(text, "outer_retry_authorized", "false")
+            require_field(text, "outer_retry_reason", "terminal Gradle failure")
+            require(
+                "classification: suspected pre-test installation stall" not in text,
+                f"{action}: {text}",
+            )
+            require(
+                "classification: suspected pre-test connected stall" not in text,
+                f"{action}: {text}",
+            )
+
+
+@scenario
+def installer_exception_without_space_after_apk_colon_recovers_on_status_one() -> None:
+    with sandbox(
+        plan=("installer-failure-no-space-after-colon", "success"),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 0, f"expected recovery, got {result.returncode}\n{result.stdout}")
+        require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
+        summary = box.failure_text("attempt-1/failure.txt")
+        require_field(summary, "classification", "confirmed installer failure")
+        require_field(summary, "retry", "yes")
+
+
+@scenario
+def installer_exception_with_space_in_apk_path_recovers_on_status_one() -> None:
+    with sandbox(
+        plan=("installer-failure-space-path", "success"),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 0, f"expected recovery, got {result.returncode}\n{result.stdout}")
+        require(box.invocations() == 2, f"expected two invocations, got {box.invocations()}")
+        summary = box.failure_text("attempt-1/failure.txt")
+        require_field(summary, "classification", "confirmed installer failure")
+        require_field(summary, "retry", "yes")
+
+
+@scenario
+def installer_exception_with_space_in_apk_path_still_requires_provenance_on_status_one() -> None:
+    with sandbox(
+        plan=("installer-failure-space-path-no-provenance", "success"),
+        retry_min=1,
+        timeout="60s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 1, f"expected original failure, got {result.returncode}")
+        require(box.invocations() == 1, f"missing provenance must not retry, got {box.invocations()}")
+        require_field(box.failure_text(), "retry_reason", "no explicit installer exception")
+
+
+@scenario
 def stale_diagnostics_do_not_authorize_a_watchdog_retry() -> None:
     # A previous invocation left an installation marker and a retryable
     # summary. Startup must clear them, and this invocation has no installation
@@ -1849,8 +2213,14 @@ def timed_out_diagnostics_never_classify_from_stale_files() -> None:
             "classification: suspected pre-test installation stall" not in box.failure_text(),
             box.failure_text(),
         )
-        # The hang happens before the snapshot probe, so a stale snapshot would
-        # survive untruncated if startup cleanup or the collector were wrong.
+        # The hang happens during a diagnostics-only probe before the snapshot
+        # probe, so the snapshot command is never reached and a stale snapshot
+        # would survive untruncated if startup cleanup or the collector were
+        # wrong.
+        require(
+            all(not call.startswith("logcat -d") for call in adb_calls(box)),
+            f"the logcat snapshot probe was reached despite the early hang: {adb_calls(box)}",
+        )
         require(
             "Installing APK app-debug.apk" not in read(stale / "logcat.txt"),
             "a stale logcat snapshot survived into the timed-out attempt",
@@ -2129,7 +2499,10 @@ def no_stall_dump_when_last_test_line_finished() -> None:
     ) as box:
         result = box.run()
         require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
-        require(count_adb_calls(box, "shell pidof") == 0, f"unexpected dump: {adb_calls(box)}")
+        require(
+            count_adb_calls(box, "shell pidof com.tecruz.countrytracker") == 0,
+            f"unexpected dump: {adb_calls(box)}",
+        )
         require(
             not (box.diagnostics() / "stall-dump" / "status.txt").exists(),
             "a dump was recorded for a finished test",
@@ -2151,7 +2524,10 @@ def no_stall_dump_while_test_lines_keep_arriving() -> None:
         (box.state / "logcat-tick").write_text("0.3", encoding="utf-8")
         result = box.run()
         require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
-        require(count_adb_calls(box, "shell pidof") == 0, f"unexpected dump: {adb_calls(box)}")
+        require(
+            count_adb_calls(box, "shell pidof com.tecruz.countrytracker") == 0,
+            f"unexpected dump: {adb_calls(box)}",
+        )
         require_dead_stall_monitors(box)
 
 
@@ -2558,7 +2934,8 @@ def stopping_the_stall_monitor_kills_active_dump_descendants() -> None:
             f"the dump kept probing after termination: {adb_calls(box)}",
         )
         require(
-            count_adb_calls(box, "shell dumpsys") == 0,
+            count_adb_calls(box, "shell dumpsys activity activities") == 0
+            and count_adb_calls(box, "shell dumpsys window") == 0,
             f"the dump kept probing after termination: {adb_calls(box)}",
         )
         require_dead_stall_monitors(box)
@@ -2853,6 +3230,506 @@ def pre_test_stall_triggers_a_bounded_dump() -> None:
         require(
             count_adb_calls(box, "shell pidof com.tecruz.countrytracker") == 1,
             f"expected one bounded pidof probe: {adb_calls(box)}",
+        )
+
+
+# --- API 24 connected pre-test stall classification and diagnostics --------
+
+CONNECTED_FREE_CACHE = (
+    "12-15 00:00:08.000  1312  1312 I installd: "
+    "free_cache(30942218) avail 6245654528"
+)
+
+
+@scenario
+def api24_connected_setup_stall_is_classified_and_authorized() -> None:
+    for logcat_plan in ((), (CONNECTED_FREE_CACHE,)):
+        with sandbox(
+            plan=("hang-with-api24-connected-setup",),
+            timeout="2s",
+            logcat_plan=logcat_plan,
+        ) as box:
+            result = box.run()
+            require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+            require(box.invocations() == 1, f"expected one invocation, got {box.invocations()}")
+            text = box.failure_text()
+            require_field(text, "classification", "suspected pre-test connected stall")
+            require_field(text, "connected_phase_reached", "true")
+            require_field(text, "device_online_at_failure", "true")
+            require_field(text, "installation_evidence", "false")
+            require_field(text, "test_start_detected", "false")
+            require_field(text, "test_marker_detected", "false")
+            require_field(text, "execution_evidence", "false")
+            require_field(text, "outer_retry_authorized", "true")
+            require_field(
+                text,
+                "outer_retry_reason",
+                "API 24 watchdog expired during connected setup before test execution; device online",
+            )
+            require_field(text, "retry", "no")
+            require_field(text, "retry_reason", "watchdog expired")
+            device_state = read(box.diagnostics() / "device-state.txt")
+            require("command_status: 0" in device_state, device_state)
+            require("normalized_output: device" in device_state, device_state)
+            require("device_online: true" in device_state, device_state)
+            package_state = read(box.diagnostics() / "package-state.txt")
+            for label in (
+                "=== pm path android ===",
+                "=== pm path com.tecruz.countrytracker ===",
+                "=== pm path com.tecruz.countrytracker.test ===",
+                "=== pm list packages com.tecruz.countrytracker ===",
+            ):
+                require(label in package_state, f"missing probe {label} in:\n{package_state}")
+            installer_state = read(box.diagnostics() / "installer-state.txt")
+            require("=== pidof installd ===" in installer_state, installer_state)
+            require("adb shell dumpsys package" in installer_state, installer_state)
+            require(
+                "command: adb shell df /data" in read(box.diagnostics() / "device-storage.txt"),
+                "device storage probe missing",
+            )
+            require((box.diagnostics() / "logcat.txt").exists(), "logcat snapshot missing")
+            calls = adb_calls(box)
+            for prefix in (
+                "shell pm path android",
+                "shell pm path com.tecruz.countrytracker",
+                "shell pm path com.tecruz.countrytracker.test",
+                "shell pm list packages com.tecruz.countrytracker",
+                "shell pidof installd",
+                "shell df /data",
+                "shell dumpsys package",
+            ):
+                require(
+                    count_adb_calls(box, prefix) >= 1,
+                    f"expected probe {prefix!r}: {calls}",
+                )
+            require(
+                all("pm path android; pm path" not in call for call in calls),
+                f"old combined package probe still used: {calls}",
+            )
+            require_no_adbd_restart(box)
+            require_dead_stall_monitors(box)
+            require_dead_logcat(box)
+
+
+@scenario
+def api24_connected_stall_negative_evidence_matrix() -> None:
+    cases = (
+        ("generic-hang", ("hang",), {}, "connected execution was not established"),
+        (
+            "task-banner-only",
+            ("hang-with-task-banner-and-other-apk",),
+            {},
+            "connected execution was not established",
+        ),
+        (
+            "bare-running-line",
+            ("hang-with-running-tests",),
+            {},
+            "connected execution was not established",
+        ),
+        (
+            "device-qualified-without-task",
+            ("hang-with-running-tests-qualified",),
+            {},
+            "connected execution was not established",
+        ),
+        (
+            "wrong-api",
+            ("hang-with-api24-connected-setup",),
+            {"api": "37.0", "task": "jacocoAndroidTestReport"},
+            None,
+        ),
+        (
+            "wrong-task",
+            ("hang-with-api24-connected-setup",),
+            {"api": "24", "task": "jacocoAndroidTestReport"},
+            None,
+        ),
+        (
+            "unrelated-package",
+            ("hang-with-package-manager-only",),
+            {},
+            "connected execution was not established",
+        ),
+        (
+            "offline-after-readiness",
+            ("hang-with-api24-connected-setup-offline",),
+            {},
+            "device was not online at watchdog expiry",
+        ),
+        (
+            "malformed-state-probe",
+            ("hang-with-api24-connected-setup-state-malformed",),
+            {},
+            "device state unavailable at watchdog expiry",
+        ),
+        (
+            "failed-state-probe",
+            ("hang-with-api24-connected-setup-state-fail",),
+            {},
+            "device was not online at watchdog expiry",
+        ),
+        (
+            "multiple-devices",
+            ("hang-with-api24-connected-setup-multiple-devices",),
+            {},
+            "device was not online at watchdog expiry",
+        ),
+        (
+            "connected-task-failed",
+            ("hang-with-api24-connected-setup-connected-failed",),
+            {},
+            "terminal Gradle failure",
+        ),
+        (
+            "generic-gradle-failure",
+            ("hang-with-api24-connected-setup-gradle-failure",),
+            {},
+            "terminal Gradle failure",
+        ),
+        (
+            "installer-exception",
+            ("hang-with-api24-connected-setup-installer-exception",),
+            {},
+            "terminal Gradle failure",
+        ),
+        (
+            "build-failure",
+            ("hang-with-api24-connected-setup-build-failure",),
+            {},
+            "conflicting failure evidence",
+        ),
+    )
+    for label, plan, options, reason in cases:
+        with sandbox(plan=plan, timeout="2s", **options) as box:
+            result = box.run()
+            require(result.returncode == 124, f"{label}: got {result.returncode}")
+            text = box.failure_text()
+            require_field(text, "outer_retry_authorized", "false")
+            require(
+                "classification: suspected pre-test connected stall" not in text,
+                f"{label}: {text}",
+            )
+            if reason is not None:
+                require_field(text, "outer_retry_reason", reason)
+
+    # Streamed and diagnostic-snapshot conflicts veto the same fallback.
+    marker_cases = (
+        ("12-15 00:00:05.000  100  200 I TestRunner: started: passes(example.SampleTest)",),
+        ("12-15 00:00:05.000  100  200 I TestRunner: finished: passes(example.SampleTest)",),
+        ("12-15 00:00:05.000  100  200 I TestRunner: failed: passes(example.SampleTest)",),
+        ("Starting 72 tests on Pixel",),
+        ("FATAL EXCEPTION: main",),
+        ("Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR)",),
+        ("ANR in com.tecruz.countrytracker (pid 42)",),
+        ("ANR in com.tecruz.countrytracker.test (pid 43)",),
+        ("Failure [INSTALL_FAILED_ALREADY_EXISTS: Attempt to re-install]",),
+        ("Failure [INSTALL_PARSE_FAILED_INVALID_APK]",),
+        ("AssertionError: boom",),
+    )
+    for plan_entries in marker_cases:
+        line = plan_entries[0]
+        with sandbox(
+            plan=("hang-with-api24-connected-setup",),
+            timeout="2s",
+            logcat_plan=(line,),
+        ) as box:
+            result = box.run()
+            require(result.returncode == 124, f"{line}: got {result.returncode}")
+            text = box.failure_text()
+            require_field(text, "outer_retry_authorized", "false")
+            require(
+                "classification: suspected pre-test connected stall" not in text,
+                f"{line}: {text}",
+            )
+
+    # Conflicts present only in the post-watchdog diagnostic snapshot.
+    for snapshot_line in (
+        "FATAL EXCEPTION: main",
+        "AssertionError: boom",
+        "adb: device offline",
+        "12-15 00:00:05.000  100  200 I TestRunner: started: passes(example.SampleTest)",
+    ):
+        with sandbox(plan=("hang-with-api24-connected-setup",), timeout="2s") as box:
+            (box.state / "logcat-snapshot").write_text(snapshot_line + "\n", encoding="utf-8")
+            result = box.run()
+            require(result.returncode == 124, f"{snapshot_line}: got {result.returncode}")
+            require_field(box.failure_text(), "outer_retry_authorized", "false")
+
+    # Failed capture, XML and preservation vetoes.
+    for flag in ("logcat-clear-fails", "logcat-exit-immediately"):
+        with sandbox(
+            plan=("hang-with-api24-connected-setup",),
+            timeout="2s",
+            flags=(flag,),
+        ) as box:
+            result = box.run()
+            require(result.returncode == 124, f"{flag}: got {result.returncode}")
+            require_field(box.failure_text(), "outer_retry_authorized", "false")
+
+    with sandbox(
+        plan=("hang-with-api24-connected-setup-blocked-partial-results",),
+        timeout="2s",
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"preservation failure got {result.returncode}")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require_field(box.failure_text(), "outer_retry_reason", "essential diagnostics unavailable")
+
+    # Testcase and contradictory XML veto the fallback.
+    with sandbox(plan=("hang-with-api24-connected-setup",), timeout="2s") as box:
+        results = box.connected_results()
+        results.mkdir(parents=True)
+        (results / "TEST-example.SampleTest.xml").write_text(
+            '<?xml version="1.0"?><testsuite name="S" tests="1" failures="0" errors="0">'
+            '<testcase classname="S" name="passes"/></testsuite>\n',
+            encoding="utf-8",
+        )
+        result = box.run()
+        require(result.returncode == 124, f"testcase XML got {result.returncode}")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require_field(box.failure_text(), "classification", "runtime/test hang")
+
+    with sandbox(plan=("hang-with-api24-connected-setup",), timeout="2s") as box:
+        results = box.connected_results()
+        results.mkdir(parents=True)
+        (results / "TEST-contradictory.xml").write_text(
+            '<?xml version="1.0"?><testsuite name="S" tests="1" failures="0" errors="0"/>\n',
+            encoding="utf-8",
+        )
+        result = box.run()
+        require(result.returncode == 124, f"ambiguous XML got {result.returncode}")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require_field(box.failure_text(), "classification", "ambiguous result evidence")
+
+    # Non-watchdog statuses never take the new fallback.
+    for status in (1, 137, 143):
+        with sandbox(
+            plan=(f"hang-with-api24-connected-setup-exit-{status}",),
+            timeout="2s",
+        ) as box:
+            result = box.run()
+            require(result.returncode == status, f"status {status}: got {result.returncode}")
+            require(box.invocations() == 1, f"status {status}: unexpected retry")
+            text = box.failure_text()
+            require_field(text, "outer_retry_authorized", "false")
+            require(
+                "classification: suspected pre-test connected stall" not in text,
+                f"status {status}: {text}",
+            )
+
+
+@scenario
+def instrumentation_start_evidence_vetoes_connected_stall() -> None:
+    lines = (
+        "12-15 00:00:02.000  100  200 I ActivityManager: Start proc 1234:com.tecruz.countrytracker.test/u0a1 for instrumentation com.tecruz.countrytracker.test/androidx.test.runner.AndroidJUnitRunner",
+        "INSTRUMENTATION_CODE: 0",
+    )
+    for line in lines:
+        for streamed in (True, False):
+            with sandbox(
+                plan=("hang-with-api24-connected-setup",),
+                timeout="2s",
+                logcat_plan=(line,) if streamed else (),
+            ) as box:
+                if not streamed:
+                    (box.state / "logcat-snapshot").write_text(
+                        line + "\n", encoding="utf-8"
+                    )
+                result = box.run()
+                source = "streamed" if streamed else "snapshot"
+                require(result.returncode == 124, f"{line} ({source}): got {result.returncode}")
+                text = box.failure_text()
+                require_field(text, "execution_evidence", "true")
+                require_field(text, "outer_retry_authorized", "false")
+                require_field(text, "outer_retry_reason", "test execution evidence")
+                require_field(text, "classification", "runtime/test hang")
+
+
+@scenario
+def connected_stall_state_probe_timeout_stays_bounded_and_nonpositive() -> None:
+    started = time.monotonic()
+    with sandbox(
+        plan=("hang-with-api24-connected-setup-state-hang",),
+        timeout="2s",
+        diagnostics_timeout="8s",
+    ) as box:
+        result = box.run()
+        elapsed = time.monotonic() - started
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require(elapsed < 20, f"device-state probe was not bounded: {elapsed:.1f}s")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require_field(box.failure_text(), "device_online_at_failure", "unknown")
+        require_field(
+            box.failure_text(),
+            "outer_retry_reason",
+            "device state unavailable at watchdog expiry",
+        )
+        pids = [
+            int(line)
+            for line in read(box.state / "diag-descendant-pids.log").splitlines()
+            if line.strip().isdigit()
+        ]
+        require(pids, "the hanging device-state probe did not record its pid")
+        require_processes_dead(pids)
+
+
+@scenario
+def connected_stall_optional_diagnostic_timeout_preserves_exit_status() -> None:
+    for flag in ("diag-hang", "package-query-hang"):
+        started = time.monotonic()
+        with sandbox(
+            plan=("hang-with-api24-connected-setup",),
+            timeout="2s",
+            diagnostics_timeout="2s",
+            flags=(flag,),
+        ) as box:
+            result = box.run()
+            elapsed = time.monotonic() - started
+            require(
+                result.returncode == 124,
+                f"{flag}: diagnostic timeout changed status: {result.returncode}",
+            )
+            require(elapsed < 20, f"{flag}: diagnostics were not bounded: {elapsed:.1f}s")
+            pids = [
+                int(line)
+                for line in read(box.state / "diag-descendant-pids.log").splitlines()
+                if line.strip().isdigit()
+            ]
+            require(pids, f"{flag}: the hanging diagnostic did not record its pid")
+            require(len(pids) >= 2, f"{flag}: expected adb and child pids, got {pids}")
+            require_processes_dead(pids)
+            require_dead_logcat(box)
+            require_dead_stall_monitors(box)
+
+
+@scenario
+def individual_diagnostic_timeout_reaps_probe_descendants() -> None:
+    # The enclosing diagnostics budget is longer than the individual probe
+    # timeout, so the individual timeout must reap the whole probe tree.
+    for flag in ("diag-hang", "package-query-hang"):
+        started = time.monotonic()
+        with sandbox(
+            plan=("hang-with-api24-connected-setup",),
+            timeout="2s",
+            diagnostics_timeout="12s",
+            flags=(flag,),
+        ) as box:
+            result = box.run()
+            elapsed = time.monotonic() - started
+            require(
+                result.returncode == 124,
+                f"{flag}: individual probe timeout changed status: {result.returncode}",
+            )
+            require(elapsed < 25, f"{flag}: probe timeout was not bounded: {elapsed:.1f}s")
+            pids = [
+                int(line)
+                for line in read(box.state / "diag-descendant-pids.log").splitlines()
+                if line.strip().isdigit()
+            ]
+            require(pids, f"{flag}: the hanging diagnostic did not record its pid")
+            require(len(pids) >= 2, f"{flag}: expected adb and child pids, got {pids}")
+            resistant = [
+                int(line)
+                for line in read(box.state / "diag-resistant-pids.log").splitlines()
+                if line.strip().isdigit()
+            ]
+            require(resistant, f"{flag}: expected a TERM-resistant child pid")
+            require_processes_dead(pids)
+            require_processes_dead(resistant)
+            require_dead_logcat(box)
+            require_dead_stall_monitors(box)
+
+
+@scenario
+def connected_stall_dump_records_package_and_installer_state() -> None:
+    with sandbox(
+        plan=("hang-with-api24-connected-setup",),
+        timeout="10s",
+        flags=("stall-pid-missing",),
+        env_extra=STALL_ENV,
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        dump = box.diagnostics() / "stall-dump"
+        status_text = read(dump / "status.txt")
+        require("stalled_test: no test started" in status_text, status_text)
+        require("app process not found" in status_text, status_text)
+        package_state = read(dump / "package-state.txt")
+        for label in (
+            "=== pm path android ===",
+            "=== pm path com.tecruz.countrytracker ===",
+            "=== pm path com.tecruz.countrytracker.test ===",
+            "=== pm list packages com.tecruz.countrytracker ===",
+        ):
+            require(label in package_state, f"missing {label}:\n{package_state}")
+        require("=== pidof installd ===" in read(dump / "installer-state.txt"), "installd probe missing")
+        require("dumpsys package" in read(dump / "installer-state.txt"), "dumpsys missing")
+        require("=== df /data ===" in read(dump / "device-storage.txt"), "storage probe missing")
+        require_no_adbd_restart(box)
+        require_dead_stall_monitors(box)
+        require_dead_logcat(box)
+
+
+@scenario
+def connected_stall_generated_diagnostics_are_cleared_on_next_run() -> None:
+    with sandbox(
+        plan=("hang-with-api24-connected-setup", "success"),
+        timeout="2s",
+    ) as box:
+        first = box.run()
+        require(first.returncode == 124, f"expected watchdog status, got {first.returncode}")
+        for name in ("device-state.txt", "package-state.txt", "installer-state.txt", "device-storage.txt"):
+            require((box.diagnostics() / name).exists(), f"missing generated file {name}")
+        second = box.run()
+        require(second.returncode == 0, f"expected recovery, got {second.returncode}\n{second.stdout}")
+        for name in (
+            "failure.txt",
+            "device-state.txt",
+            "package-state.txt",
+            "installer-state.txt",
+            "device-storage.txt",
+            "retry-cleanup.txt",
+        ):
+            require(
+                not (box.diagnostics() / name).exists(),
+                f"{name} survived startup cleanup",
+            )
+
+
+@scenario
+def stale_positive_device_state_does_not_authorize_a_failed_probe() -> None:
+    with sandbox(
+        plan=("hang-with-api24-connected-setup-state-malformed",),
+        timeout="2s",
+    ) as box:
+        stale = box.diagnostics()
+        own_directory(stale)
+        (stale / "device-state.txt").write_text(
+            "command_status: 0\nnormalized_output: device\ndevice_online: true\nraw_output:\ndevice\n",
+            encoding="utf-8",
+        )
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        require_field(box.failure_text(), "outer_retry_authorized", "false")
+        require_field(box.failure_text(), "device_online_at_failure", "unknown")
+        current = read(stale / "device-state.txt")
+        require("device_online: unknown" in current, current)
+
+
+@scenario
+def connected_stall_records_unsupported_installer_probe() -> None:
+    with sandbox(
+        plan=("hang-with-api24-connected-setup",),
+        timeout="2s",
+        flags=("dumpsys-package-fails",),
+    ) as box:
+        result = box.run()
+        require(result.returncode == 124, f"expected watchdog status, got {result.returncode}")
+        installer_state = read(box.diagnostics() / "installer-state.txt")
+        require(
+            "[diagnostic command exited 1: adb shell dumpsys package]" in installer_state,
+            installer_state,
         )
 
 

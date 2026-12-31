@@ -11,8 +11,9 @@
 # classify_attempt/decide_retry below). Watchdog expiry, started/finished/failed
 # markers, testcase XML, transport failures and missing capture or preservation
 # evidence are never retried here. A watchdog expiry does publish an explicit
-# outer_retry_authorized decision (only for an unambiguous pre-test connected
-# installation stall) that run-instrumented-retry.sh may consume.
+# outer_retry_authorized decision (for an unambiguous pre-test connected
+# installation stall or an API 24 pre-test connected-setup stall with a
+# positively online device) that run-instrumented-retry.sh may consume.
 #
 # The diagnostics directory is shared with the outer wrapper: both resolve
 # INSTRUMENTED_DIAGNOSTICS_DIR through scripts/ci/instrumented-diagnostics.sh,
@@ -228,6 +229,10 @@ failed_xml_tests=""
 build_failure_evidence=false
 terminal_build_failed=false
 installation_evidence=false
+connected_phase_reached=false
+device_online_at_failure=unknown
+connected_phase_failure_evidence=false
+explicit_installer_exception_evidence=false
 outer_retry_authorized=false
 outer_retry_reason=""
 retry_allowed=0
@@ -322,6 +327,74 @@ stop_logcat_capture() {
 }
 
 # --- stall monitor --------------------------------------------------------
+
+# Run one bounded, best-effort probe and record its label, UTC timestamp and
+# exit status in a diagnostics file. Used only by the background stall monitor.
+stall_probe() {
+  local output=$1 label=$2
+  shift 2
+  local rc=0
+  {
+    echo "=== $label ==="
+    echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "command: $*"
+  } >> "$output" 2> /dev/null || return 0
+  timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s"     "$@" >> "$output" 2>&1 || rc=$?
+  {
+    echo "[diagnostic command exited $rc: $*]"
+    echo
+  } >> "$output" 2> /dev/null || true
+  return 0
+}
+
+# Extra package/installer visibility for an active pre-test stall. These probes
+# are read-only, individually bounded, and recorded even when the application
+# process is absent. They never change the run's exit status.
+collect_pretest_stall_state() {
+  local dump_dir=$1
+  local package_file="$dump_dir/package-state.txt"
+  local installer_file="$dump_dir/installer-state.txt"
+  local storage_file="$dump_dir/device-storage.txt"
+  : > "$package_file" 2> /dev/null || true
+  : > "$installer_file" 2> /dev/null || true
+  : > "$storage_file" 2> /dev/null || true
+
+  stall_probe "$package_file" "pm path android" adb shell pm path android
+  (( ${stall_monitor_stopping:-0} == 0 )) || return 0
+  stall_probe "$package_file" "pm path com.tecruz.countrytracker"     adb shell pm path com.tecruz.countrytracker
+  (( ${stall_monitor_stopping:-0} == 0 )) || return 0
+  stall_probe "$package_file" "pm path com.tecruz.countrytracker.test"     adb shell pm path com.tecruz.countrytracker.test
+  (( ${stall_monitor_stopping:-0} == 0 )) || return 0
+  stall_probe "$package_file" "pm list packages com.tecruz.countrytracker"     adb shell pm list packages com.tecruz.countrytracker
+  (( ${stall_monitor_stopping:-0} == 0 )) || return 0
+  stall_probe "$installer_file" "pidof installd" adb shell pidof installd
+  (( ${stall_monitor_stopping:-0} == 0 )) || return 0
+
+  local raw="$dump_dir/.dumpsys-package.tmp"
+  rm -f -- "$raw"
+  local rc=0
+  timeout --foreground --signal=TERM --kill-after=2s "${STALL_ADB_TIMEOUT}s"     adb shell dumpsys package > "$raw" 2>&1 || rc=$?
+  local filtered=""
+  if [[ -s $raw ]]; then
+    filtered=$(grep -aEi 'com\.tecruz\.countrytracker|install|session|Permission Denial|Exception|Error'       "$raw" 2> /dev/null | head -n 200 || true)
+    if [[ -z $filtered ]]; then
+      filtered=$(head -n 40 "$raw" 2> /dev/null || true)
+    fi
+  fi
+  {
+    echo "=== dumpsys package (bounded relevant lines) ==="
+    echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "command: adb shell dumpsys package"
+    printf '%s\n' "$filtered"
+    echo "[diagnostic command exited $rc: adb shell dumpsys package]"
+    echo
+  } >> "$installer_file" 2> /dev/null || true
+  rm -f -- "$raw"
+  (( ${stall_monitor_stopping:-0} == 0 )) || return 0
+
+  stall_probe "$storage_file" "df /data" adb shell df /data
+  return 0
+}
 
 # Best-effort thread dump for a test that started and then made no progress.
 # The monitor runs in the background beside the logcat capture and is stopped
@@ -546,6 +619,10 @@ take_stall_dump() {
   fi
   rm -f "$dump_dir/window-full.txt"
 
+  if [[ $stalled_test == "no test started" ]]; then
+    collect_pretest_stall_state "$dump_dir" || true
+  fi
+
   local dump_state=failed
   if [[ $sigquit_sent == true ]]; then
     dump_state=taken
@@ -638,7 +715,7 @@ start_stall_monitor() {
     STALL_ADB_TIMEOUT="$STALL_ADB_TIMEOUT" \
     INSTRUMENTED_GENERATED_MARKER="$INSTRUMENTED_GENERATED_MARKER" \
     INSTRUMENTED_GENERATED_MARKER_TEXT="$INSTRUMENTED_GENERATED_MARKER_TEXT" \
-    setsid bash -c "$(declare -f analyze_marker_stream newest_anr_basename copy_anr_trace stall_monitor_loop take_stall_dump write_stall_status diag_marker_is_valid diag_write_marker diag_mark_generated diag_has_generated_marker diag_prepare_generated_directory diag_publish_control_file); stall_monitor_loop \"\$1\" \"\$2\" \"\$3\"" \
+    setsid bash -c "$(declare -f analyze_marker_stream newest_anr_basename copy_anr_trace stall_monitor_loop take_stall_dump stall_probe collect_pretest_stall_state write_stall_status diag_marker_is_valid diag_write_marker diag_mark_generated diag_has_generated_marker diag_prepare_generated_directory diag_publish_control_file); stall_monitor_loop \"\$1\" \"\$2\" \"\$3\"" \
     _ "$logcat_stream" "$attempt_number" "$gradle_log" > "$monitor_log" 2>&1 &
   stall_monitor_pid=$!
   # Kept outside the temp cleanup so a completed run can be audited for
@@ -852,7 +929,7 @@ scan_marker_file() {
   if file_match 'TestRunner.*(started|finished|failed):' "$file"; then
     test_marker_detected=true
   fi
-  if file_match 'INSTRUMENTATION_STATUS|INSTRUMENTATION_RESULT|tests completed|There were failing tests|AssertionError|junit\.framework\.AssertionFailedError|Starting [0-9]+ tests on|[^[:space:]]+ > [^[:space:]]+\[[^]]+\] (PASSED|FAILED)[[:space:]]*$' "$file"; then
+  if file_match 'INSTRUMENTATION_STATUS|INSTRUMENTATION_RESULT|INSTRUMENTATION_CODE:|Start proc [^[:space:]]+ for instrumentation com\.tecruz\.countrytracker(\.test)?/|tests completed|There were failing tests|AssertionError|junit\.framework\.AssertionFailedError|Starting [0-9]+ tests on|[^[:space:]]+ > [^[:space:]]+\[[^]]+\] (PASSED|FAILED)[[:space:]]*$' "$file"; then
     execution_evidence=true
   fi
   analyze_marker_stream "$file"
@@ -906,6 +983,86 @@ has_installation_evidence() {
   return 1
 }
 
+# Conservative connected-phase progress evidence: the exact connected task
+# banner, followed later by a device-qualified running-tests line. This is not
+# installation provenance; it only establishes where Gradle stopped.
+has_connected_phase_evidence() {
+  local file=${gradle_log:-}
+  [[ -n $file && -f $file ]] || return 1
+  awk '
+    { sub(/\r$/, "") }
+    /^> Task :app:connectedDebugAndroidTest[[:space:]]*$/ { seen_task = 1 }
+    seen_task && /^Running tests on devices:/ {
+      rest = $0
+      sub(/^Running tests on devices:[[:space:]]*/, "", rest)
+      if (rest ~ /[^[:space:]]/) { found = 1 }
+    }
+    END { exit (found ? 0 : 1) }
+  ' "$file" > /dev/null 2>&1
+}
+
+has_connected_setup_failure_evidence() {
+  local file=${gradle_log:-}
+  [[ -n $file && -f $file ]] || return 1
+  if file_match '^> Task :app:connectedDebugAndroidTest FAILED[[:space:]]*$' "$file"; then
+    return 0
+  fi
+  if file_match '^FAILURE: Build failed with an exception\.?[[:space:]]*$' "$file"; then
+    return 0
+  fi
+  if file_match '^FAILURE: Build completed with [0-9]+ failures?\.?[[:space:]]*$' "$file"; then
+    return 0
+  fi
+  return 1
+}
+
+has_explicit_installer_exception() {
+  local file=${gradle_log:-}
+  [[ -n $file && -f $file ]] || return 1
+  file_match 'Failed to install APK [^:]+\.apk:|Failed to install APKs [^:]+\.apk(, [^:]+\.apk)*:' "$file"
+}
+
+# Read the bounded post-watchdog device probe. Only an explicitly successful
+# probe whose normalized output is exactly "device" yields true. Missing,
+# malformed, timed-out or duplicated fields stay unknown/false and never
+# authorize the fallback.
+read_device_probe_result() {
+  local file=$1
+  if [[ -z $file || ! -f $file || -L $file ]]; then
+    echo unknown
+    return 0
+  fi
+  local line command_status="" normalized_output="" device_online=""
+  local malformed=false
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    [[ $line == "raw_output:" ]] && break
+    case $line in
+      "command_status: "*)
+        [[ -z $command_status ]] || malformed=true
+        command_status=${line#command_status: }
+        ;;
+      "normalized_output: "*)
+        [[ -z $normalized_output ]] || malformed=true
+        normalized_output=${line#normalized_output: }
+        ;;
+      "device_online: "*)
+        [[ -z $device_online ]] || malformed=true
+        device_online=${line#device_online: }
+        ;;
+    esac
+  done < "$file"
+  if [[ $malformed == true ]]; then
+    echo unknown
+  elif [[ $command_status == 0 && $normalized_output == device && $device_online == true ]]; then
+    echo true
+  elif [[ $device_online == false ]]; then
+    echo false
+  else
+    echo unknown
+  fi
+}
+
 classify_attempt() {
   local snapshot=${1:-}
   inspect_connected_xml
@@ -918,17 +1075,34 @@ classify_attempt() {
   foreign_anr_observed=false
   build_failure_evidence=false
   installation_evidence=false
+  connected_phase_reached=false
+  device_online_at_failure=unknown
+  connected_phase_failure_evidence=false
+  explicit_installer_exception_evidence=false
   outer_retry_authorized=false
   outer_retry_reason=""
   classification=unknown
+
+  if has_connected_phase_evidence; then
+    connected_phase_reached=true
+  fi
+  if [[ -n $snapshot && $diagnostics_usable == true && -n ${diagnostics_dir:-} ]]; then
+    device_online_at_failure=$(read_device_probe_result "$diagnostics_dir/device-state.txt")
+  fi
+  if has_connected_setup_failure_evidence; then
+    connected_phase_failure_evidence=true
+  fi
 
   # Explicit connected-test installer exception with the verified engine
   # message structure and real installer/engine provenance. A Gradle task
   # banner such as "> Task :app:connectedDebugAndroidTest FAILED" identifies
   # the task, not the origin of the exception, so it is not provenance.
-  if file_match 'Failed to install APK [^:[:space:]]+\.apk: |Failed to install APKs [^:[:space:]]+\.apk(, [^:[:space:]]+\.apk)*: ' "$gradle_log" \
+  if file_match 'Failed to install APK [^:]+\.apk:|Failed to install APKs [^:]+\.apk(, [^:]+\.apk)*:' "$gradle_log" \
     && file_match 'AndroidTestRunner failed on|AdbApkInstaller|com\.android\.tools\.androidtest|com\.android\.tools\.idea\.testing' "$gradle_log"; then
     installer_failure_detected=true
+  fi
+  if [[ $installer_failure_detected == true ]] || has_explicit_installer_exception; then
+    explicit_installer_exception_evidence=true
   fi
 
   local file
@@ -981,7 +1155,9 @@ classify_attempt() {
       || $testcase_xml_present == true || $execution_evidence == true ]]; then
       classification="runtime/test hang"
     elif [[ $deterministic_rejection == true || $conflicting_failure == true \
-      || $build_failure_evidence == true || $terminal_build_failed == true ]]; then
+      || $build_failure_evidence == true || $terminal_build_failed == true \
+      || $explicit_installer_exception_evidence == true \
+      || $connected_phase_failure_evidence == true ]]; then
       classification="conflicting failure evidence"
     elif [[ $adb_transport_failure == true ]]; then
       # ADB lost the device before any test evidence. This is not proof of an
@@ -992,6 +1168,10 @@ classify_attempt() {
       classification="ambiguous result evidence"
     elif [[ $installation_evidence == true ]]; then
       classification="suspected pre-test installation stall"
+    elif ((gradle_status == 124)) \
+      && [[ $API_LEVEL == 24 && $gradle_task == connectedDebugAndroidTest ]] \
+      && [[ $connected_phase_reached == true && $device_online_at_failure == true ]]; then
+      classification="suspected pre-test connected stall"
     fi
   elif [[ $installer_failure_detected == true ]]; then
     classification="confirmed installer failure"
@@ -1004,22 +1184,65 @@ classify_attempt() {
   fi
 
   # The outer wrapper may retry a watchdog expiry only when this decision is
-  # explicit: the pre-test installation stall is unambiguous, the capture is
-  # healthy, the XML is conclusively empty, the connected-results path is
-  # usable, and the essential evidence was preserved. The outer wrapper checks
-  # the same fields again in failure.txt.
+  # explicit. The existing package-bound installation-stall contract and the
+  # API 24 connected-setup fallback share every safeguard; both wrappers check
+  # the same fields again in failure.txt. The fallback additionally requires a
+  # positively online device from the completed current-attempt probe.
   if ((gradle_status == 124 || gradle_status == 137)); then
+    local existing_installation_stall=false
+    local new_connected_stall=false
+    if [[ $classification == "suspected pre-test installation stall" \
+      && $installation_evidence == true ]]; then
+      existing_installation_stall=true
+    fi
+    if [[ $classification == "suspected pre-test connected stall" \
+      && $API_LEVEL == 24 && $gradle_task == connectedDebugAndroidTest \
+      && $installation_evidence == false && $connected_phase_reached == true \
+      && $device_online_at_failure == true && $test_marker_detected == false ]]; then
+      new_connected_stall=true
+    fi
+
     if ((gradle_status != 124)); then
       outer_retry_reason="watchdog status $gradle_status is not an authorized expiry"
-    elif [[ $classification != "suspected pre-test installation stall" ]]; then
-      outer_retry_reason="watchdog expired without an unambiguous pre-test installation stall"
-    elif [[ $adb_transport_failure == true || $deterministic_rejection == true \
-      || $conflicting_failure == true || $build_failure_evidence == true \
-      || $terminal_build_failed == true ]]; then
-      outer_retry_reason="conflicting failure evidence"
+    elif ((attempt != 1)); then
+      outer_retry_reason="only the first attempt may be retried"
+    elif [[ $phase != gradle ]]; then
+      outer_retry_reason="watchdog expired outside the Gradle phase"
     elif [[ $test_start_detected == true || $test_marker_detected == true \
       || $execution_evidence == true || $testcase_xml_present == true ]]; then
       outer_retry_reason="test execution evidence"
+    elif [[ $explicit_installer_exception_evidence == true \
+      || $connected_phase_failure_evidence == true || $terminal_build_failed == true ]]; then
+      outer_retry_reason="terminal Gradle failure"
+    elif [[ $deterministic_rejection == true || $conflicting_failure == true \
+      || $build_failure_evidence == true || $adb_transport_failure == true ]]; then
+      outer_retry_reason="conflicting failure evidence"
+    elif [[ $existing_installation_stall != true && $new_connected_stall != true ]]; then
+      if [[ $classification == "suspected pre-test installation stall" ]]; then
+        outer_retry_reason="installation evidence is missing"
+      elif [[ $classification == "suspected pre-test connected stall" ]]; then
+        if [[ $API_LEVEL != 24 || $gradle_task != connectedDebugAndroidTest ]]; then
+          outer_retry_reason="connected stall classification does not match API 24 connectedDebugAndroidTest"
+        elif [[ $installation_evidence != false ]]; then
+          outer_retry_reason="installation evidence contradicts the connected stall classification"
+        elif [[ $connected_phase_reached != true ]]; then
+          outer_retry_reason="connected execution was not established"
+        elif [[ $device_online_at_failure == false ]]; then
+          outer_retry_reason="device was not online at watchdog expiry"
+        elif [[ $device_online_at_failure != true ]]; then
+          outer_retry_reason="device state unavailable at watchdog expiry"
+        else
+          outer_retry_reason="watchdog expired without an unambiguous pre-test stall"
+        fi
+      elif [[ $connected_phase_reached != true ]]; then
+        outer_retry_reason="connected execution was not established"
+      elif [[ $device_online_at_failure == false ]]; then
+        outer_retry_reason="device was not online at watchdog expiry"
+      elif [[ $device_online_at_failure != true ]]; then
+        outer_retry_reason="device state unavailable at watchdog expiry"
+      else
+        outer_retry_reason="watchdog expired without an unambiguous pre-test stall"
+      fi
     elif [[ $xml_state != none && $xml_state != empty ]]; then
       outer_retry_reason="result XML is not conclusively empty"
     elif [[ -z ${connected_results_dir:-} ]]; then
@@ -1031,7 +1254,11 @@ classify_attempt() {
       outer_retry_reason="essential diagnostics unavailable"
     else
       outer_retry_authorized=true
-      outer_retry_reason="watchdog expired during connected installation"
+      if [[ $new_connected_stall == true ]]; then
+        outer_retry_reason="API 24 watchdog expired during connected setup before test execution; device online"
+      else
+        outer_retry_reason="watchdog expired during connected installation"
+      fi
     fi
   fi
 }
@@ -1111,6 +1338,10 @@ reset_attempt_state() {
   build_failure_evidence=false
   terminal_build_failed=false
   installation_evidence=false
+  connected_phase_reached=false
+  device_online_at_failure=unknown
+  connected_phase_failure_evidence=false
+  explicit_installer_exception_evidence=false
   outer_retry_authorized=false
   outer_retry_reason=""
   retry_allowed=0
@@ -1145,7 +1376,10 @@ write_failure_summary() {
     echo "connected_xml: $xml_state"
     echo "testcase_xml_present: $testcase_xml_present"
     echo "test_start_detected: $test_start_detected"
+    echo "test_marker_detected: $test_marker_detected"
     echo "execution_evidence: $execution_evidence"
+    echo "connected_phase_reached: $connected_phase_reached"
+    echo "device_online_at_failure: $device_online_at_failure"
     echo "last_started_test: ${last_started_test:-none}"
     echo "failed_xml_tests: ${failed_xml_tests:-none}"
     echo "foreign_anr_observed: $foreign_anr_observed"
@@ -1189,6 +1423,7 @@ collect_diagnostics() {
   local diag_deadline
   diag_deadline=$(($(date +%s) + 60))
   local essential=0
+  local installer_raw="" installer_rc=0 installer_filtered=""
 
   mkdir -p "$out_dir" || return 1
 
@@ -1258,6 +1493,52 @@ collect_diagnostics() {
   fi
 
   # --- optional device and host probes ---
+  local active_probe_pid=""
+
+  # Run one bounded probe in its own process group. GNU timeout without
+  # --foreground isolates the probe (and all descendants) so expiry terminates
+  # the whole tree, including children that outlive the direct adb process.
+  # The TERM/INT trap below terminates an active probe group when the enclosing
+  # collector itself is cancelled, preserving whole-collector cancellation.
+  terminate_probe_group() {
+    local pid=$1
+    [[ -n $pid ]] || return 0
+    if kill -0 -- "-$pid" 2> /dev/null; then
+      kill -TERM -- "-$pid" 2> /dev/null || true
+      local i
+      for i in 1 2 3 4 5; do
+        kill -0 -- "-$pid" 2> /dev/null || break
+        sleep 0.1
+      done
+      kill -KILL -- "-$pid" 2> /dev/null || true
+    else
+      kill -TERM "$pid" 2> /dev/null || true
+    fi
+  }
+
+  run_bounded_probe() {
+    local limit=$1
+    shift
+    local rc=0 probe_pid=""
+    timeout --signal=TERM --kill-after=2s "${limit}s" "$@" &
+    probe_pid=$!
+    active_probe_pid=$probe_pid
+    wait "$probe_pid" || rc=$?
+    # timeout can exit as soon as its direct child stops, leaving other
+    # members of the probe group (including TERM-resistant descendants) alive.
+    terminate_probe_group "$probe_pid"
+    active_probe_pid=""
+    return "$rc"
+  }
+
+  terminate_active_probe() {
+    local pid=${active_probe_pid:-}
+    active_probe_pid=""
+    terminate_probe_group "$pid"
+  }
+  trap 'terminate_active_probe; exit 143' TERM
+  trap 'terminate_active_probe; exit 130' INT
+
   run_diag() {
     local output=$1
     shift
@@ -1275,12 +1556,113 @@ collect_diagnostics() {
     if ((remaining < limit)); then
       limit=$remaining
     fi
-    timeout --signal=TERM --kill-after=2s "${limit}s" "$@" >> "$output" 2>&1
+    run_bounded_probe "$limit" "$@" >> "$output" 2>&1
     rc=$?
     if ((rc != 0)); then
       echo "[diagnostic command exited $rc: $*]" >> "$output"
     fi
     return 0
+  }
+
+  prepare_generated_text_file() {
+    local output=$1
+    if [[ -L $output ]]; then
+      rm -f -- "$output" || return 0
+    fi
+    : > "$output" 2> /dev/null || true
+  }
+
+  # Capture one bounded, independently labelled command result. Each section
+  # records a UTC timestamp and the command's own exit status.
+  append_diag_probe() {
+    local output=$1 label=$2
+    shift 2
+    local remaining limit rc
+    {
+      echo "=== $label ==="
+      echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      echo "command: $*"
+    } >> "$output" 2> /dev/null || true
+    remaining=$((diag_deadline - $(date +%s)))
+    if ((remaining <= 0)); then
+      echo "status: skipped (diagnostics deadline exceeded)" >> "$output" 2> /dev/null || true
+      echo >> "$output" 2> /dev/null || true
+      return 0
+    fi
+    limit=10
+    if ((remaining < limit)); then
+      limit=$remaining
+    fi
+    rc=0
+    run_bounded_probe "$limit" "$@" >> "$output" 2>&1 || rc=$?
+    {
+      echo "[diagnostic command exited $rc: $*]"
+      echo
+    } >> "$output" 2> /dev/null || true
+    return 0
+  }
+
+  # Bounded device-state probe used by the connected-stall classifier. The
+  # result is published atomically only after the command completes and is
+  # positive only for status 0 with normalized output exactly "device".
+  collect_device_state_probe() {
+    local output="$out_dir/device-state.txt"
+    local remaining limit=0 status=124 stdout="" stderr="" stderr_file="" stdout_file=""
+    local normalized="" device_online=unknown note="" content
+    remaining=$((diag_deadline - $(date +%s)))
+    if ((remaining <= 0)); then
+      note="skipped: diagnostics deadline exceeded"
+    else
+      limit=5
+      if ((remaining < limit)); then
+        limit=$remaining
+      fi
+      stderr_file=$(mktemp "$out_dir/.control.device-state-err.XXXXXX" 2> /dev/null) || stderr_file=""
+      stdout_file=$(mktemp "$out_dir/.control.device-state-out.XXXXXX" 2> /dev/null) || stdout_file=""
+      if [[ -n $stderr_file && -n $stdout_file ]]; then
+        status=0
+        run_bounded_probe "$limit" adb get-state >"$stdout_file" 2>"$stderr_file" || status=$?
+        stdout=$(cat "$stdout_file" 2> /dev/null || true)
+        stderr=$(cat "$stderr_file" 2> /dev/null || true)
+      else
+        status=1
+        note="could not allocate probe output capture"
+      fi
+      [[ -z $stderr_file ]] || rm -f -- "$stderr_file"
+      [[ -z $stdout_file ]] || rm -f -- "$stdout_file"
+    fi
+    normalized=${stdout//$'\r'/}
+    normalized=$(printf '%s' "$normalized" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    local combined="${normalized} ${stderr//$'\r'/}"
+    if ((status == 0)) && [[ $normalized == device ]]; then
+      device_online=true
+      note=""
+    elif ((status == 124)); then
+      device_online=unknown
+      note="adb get-state timed out"
+    elif ((status != 0)); then
+      if [[ $combined =~ offline|unauthorized|disconnected|not[[:space:]]+found|more\ than\ one ]]; then
+        device_online=false
+      else
+        device_online=unknown
+      fi
+      note="adb get-state exited $status"
+    else
+      case $normalized in
+        offline | unauthorized | bootloader | recovery | sideload)
+          device_online=false
+          ;;
+        *)
+          device_online=unknown
+          ;;
+      esac
+      note="unexpected adb get-state output"
+    fi
+    local metadata_output=${normalized//$'\n'/\\n}
+    content=$(printf 'timestamp_utc: %s\ncommand: adb get-state\nbounded_timeout_seconds: %s\ncommand_status: %s\nnormalized_output: %s\ndevice_online: %s\nnote: %s\nraw_output:\n%s\n--- stderr ---\n%s\n' \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$limit" "$status" \
+      "$metadata_output" "$device_online" "${note:-none}" "$stdout" "$stderr")
+    diag_publish_control_file "$output" "$content" 2> /dev/null || true
   }
 
   # Emulator version, with SDK-path fallback.
@@ -1304,10 +1686,62 @@ collect_diagnostics() {
     echo "emulator binary not found" >> "$out_dir/emulator-version.txt"
   fi
 
+  collect_device_state_probe
+  # Snapshot logcat early so slower optional package probes cannot prevent it.
+  run_diag "$out_dir/logcat.txt" adb logcat -d -v threadtime
   run_diag "$out_dir/adb-devices.txt" adb devices -l
   run_diag "$out_dir/getprop.txt" adb shell getprop
-  run_diag "$out_dir/package-manager.txt" adb shell "pm path android; pm path com.tecruz.countrytracker"
-  run_diag "$out_dir/logcat.txt" adb logcat -d -v threadtime
+
+  prepare_generated_text_file "$out_dir/package-state.txt"
+  append_diag_probe "$out_dir/package-state.txt" "pm path android" \
+    adb shell pm path android
+  append_diag_probe "$out_dir/package-state.txt" "pm path com.tecruz.countrytracker" \
+    adb shell pm path com.tecruz.countrytracker
+  append_diag_probe "$out_dir/package-state.txt" "pm path com.tecruz.countrytracker.test" \
+    adb shell pm path com.tecruz.countrytracker.test
+  append_diag_probe "$out_dir/package-state.txt" "pm list packages com.tecruz.countrytracker" \
+    adb shell pm list packages com.tecruz.countrytracker
+
+  prepare_generated_text_file "$out_dir/device-storage.txt"
+  append_diag_probe "$out_dir/device-storage.txt" "df /data" adb shell df /data
+
+  prepare_generated_text_file "$out_dir/installer-state.txt"
+  append_diag_probe "$out_dir/installer-state.txt" "pidof installd" \
+    adb shell pidof installd
+  {
+    echo "=== dumpsys package (bounded relevant lines) ==="
+    echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "command: adb shell dumpsys package"
+  } >> "$out_dir/installer-state.txt" 2> /dev/null || true
+  remaining=$((diag_deadline - $(date +%s)))
+  if ((remaining <= 0)); then
+    echo "status: skipped (diagnostics deadline exceeded)" >> "$out_dir/installer-state.txt" 2> /dev/null || true
+  else
+    limit=10
+    if ((remaining < limit)); then
+      limit=$remaining
+    fi
+    installer_raw=$(mktemp "$out_dir/.control.installer-state.XXXXXX" 2> /dev/null) || installer_raw=""
+    if [[ -n $installer_raw ]]; then
+      installer_rc=0
+      run_bounded_probe "$limit" adb shell dumpsys package \
+        > "$installer_raw" 2>&1 || installer_rc=$?
+      installer_filtered=$(grep -aEi 'com\.tecruz\.countrytracker|install|session|Permission Denial|Exception|Error' \
+        "$installer_raw" 2> /dev/null | head -n 200 || true)
+      if [[ -z $installer_filtered && -s $installer_raw ]]; then
+        installer_filtered=$(head -n 40 "$installer_raw" 2> /dev/null || true)
+      fi
+      {
+        printf '%s\n' "$installer_filtered"
+        echo "[diagnostic command exited $installer_rc: adb shell dumpsys package]"
+      } >> "$out_dir/installer-state.txt" 2> /dev/null || true
+      rm -f -- "$installer_raw"
+    else
+      echo "[diagnostic command not run: could not allocate output capture]" \
+        >> "$out_dir/installer-state.txt" 2> /dev/null || true
+    fi
+  fi
+
   run_diag "$out_dir/dmesg.txt" dmesg
   run_diag "$out_dir/disk.txt" df -h
   run_diag "$out_dir/memory.txt" free -h

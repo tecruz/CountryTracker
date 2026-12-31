@@ -313,8 +313,9 @@ diag_is_generated_entry() {
             | logcat-stream.txt | last-tests.txt | .xml-files | .xml-files.* \
             | .marker.* | .control.* | partial-results | stall-dump | attempt-1 \
             | connected-results | emulator-version.txt | adb-devices.txt \
-            | getprop.txt | package-manager.txt | dmesg.txt | disk.txt \
-            | memory.txt)
+            | getprop.txt | package-manager.txt | package-state.txt \
+            | installer-state.txt | device-state.txt | device-storage.txt \
+            | retry-cleanup.txt | dmesg.txt | disk.txt | memory.txt)
             return 0
             ;;
     esac

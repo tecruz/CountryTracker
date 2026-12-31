@@ -194,10 +194,14 @@ jobs:
           disable-animations: true
           # One outer retry only after a watchdog expiry (exit 124) that the
           # inner classifier explicitly authorized for an unambiguous pre-test
-          # connected installation stall, on the already warm emulator. A test
-          # failure, a timeout after test start/verification, or conflicting
-          # transport/APK/runtime/build evidence is never retried. Each
-          # invocation gets a fresh 12-minute deadline; the inner retry is
+          # connected installation or API 24 connected-setup stall, on the
+          # already warm emulator. Before retrying, the wrapper performs
+          # bounded removal of the test and application packages from the
+          # single online emulator and verifies both are absent; failed
+          # cleanup preserves the original exit 124 without another Gradle
+          # run. A test failure, a timeout after test start/verification, or
+          # conflicting transport/APK/runtime/build evidence is never retried.
+          # Each invocation gets a fresh 12-minute deadline; the inner retry is
           # disabled for the second one, so at most two Gradle executions run
           # inside the 35-minute job timeout.
           # The retry lives in a script because the runner executes the step line by line.
