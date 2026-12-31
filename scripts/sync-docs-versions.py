@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION_CATALOG = ROOT / "gradle" / "libs.versions.toml"
 GRADLE_WRAPPER = ROOT / "gradle" / "wrapper" / "gradle-wrapper.properties"
 APP_BUILD = ROOT / "app" / "build.gradle.kts"
+ROBOLECTRIC_PROPERTIES = ROOT / "app" / "src" / "test" / "resources" / "robolectric.properties"
 
 
 def read_version_catalog() -> dict[str, str]:
@@ -47,6 +48,11 @@ def load_versions() -> dict[str, str]:
         r"sourceCompatibility\s*=\s*JavaVersion\.VERSION_(\d+)",
         "Java version",
     )
+    versions["robolectricSdk"] = read_match(
+        ROBOLECTRIC_PROPERTIES,
+        r"^\s*sdk\s*=\s*(\d+)\s*$",
+        "Robolectric SDK",
+    )
     return versions
 
 
@@ -64,6 +70,7 @@ def prerequisites(versions: dict[str, str]) -> str:
         (
             "- Android Studio Ladybug or newer",
             f"- JDK {versions['java']}",
+            f"- JDK {versions['testJdk']} for JVM unit tests and screenshot recording",
             f"- Android SDK {versions['compileSdk']}.{versions['compileSdkMinor']} (compileSdk)",
             f"- Minimum device: Android 7.0 (API {versions['minSdk']})",
         )
@@ -121,7 +128,10 @@ def architecture_testing_libraries(versions: dict[str, str]) -> str:
             (f"Turbine {versions['turbine']}", "Flow testing"),
             (f"Coroutines Test {versions['coroutinesTest']}", "Coroutine testing"),
             (f"Arch Core Testing {versions['archCoreTesting']}", "Architecture component testing"),
-            (f"Robolectric {versions['robolectric']}", "JVM-based Android framework simulation"),
+            (
+                f"Robolectric {versions['robolectric']} (SDK {versions['robolectricSdk']})",
+                "JVM-based Android framework simulation",
+            ),
             (f"Compose UI Test (BOM {versions['composeBom']})", "Compose UI testing"),
             (f"Room Testing {versions['room']}", "Room in-memory database testing"),
         ),
@@ -131,8 +141,11 @@ def architecture_testing_libraries(versions: dict[str, str]) -> str:
 def readme_toolchain_notes(versions: dict[str, str]) -> str:
     return "\n".join(
         (
-            f"- **JDK {versions['java']}.** Source and target compatibility are Java {versions['java']}. "
-            f"CI runs on Temurin {versions['java']}. Android Gradle Plugin {versions['agp']} runs on "
+            f"- **JDK {versions['java']} / JDK {versions['testJdk']} for tests.** Source and target compatibility "
+            f"are Java {versions['java']}. JVM unit tests and screenshot recording run on Temurin "
+            f"{versions['testJdk']} through a Gradle test launcher toolchain, because Robolectric "
+            f"{versions['robolectric']} requires Java {versions['testJdk']} to run SDK {versions['robolectricSdk']}. "
+            f"Other CI jobs run on Temurin {versions['java']}. Android Gradle Plugin {versions['agp']} runs on "
             f"JDK {versions['java']} or newer.",
             f"- **Gradle wrapper {versions['gradle']}.** CI and local builds use the wrapper version shown "
             "in the Tech Stack table above.",
@@ -165,9 +178,12 @@ def architecture_toolchain_compatibility(versions: dict[str, str]) -> str:
             ),
             (
                 "JDK",
-                versions["java"],
-                f"Bytecode target is Java {versions['java']}. CI uses Temurin {versions['java']}. "
-                f"AGP {versions['agp']} runs on JDK {versions['java']} or newer.",
+                f"{versions['java']} compile / {versions['testJdk']} tests",
+                f"Bytecode target is Java {versions['java']}. JVM unit tests and screenshot recording use "
+                f"JDK {versions['testJdk']} (Temurin) through a Gradle toolchain launcher because Robolectric "
+                f"{versions['robolectric']} requires Java {versions['testJdk']} for SDK {versions['robolectricSdk']}. "
+                f"Other CI jobs use Temurin {versions['java']}. AGP {versions['agp']} runs on "
+                f"JDK {versions['java']} or newer.",
             ),
             (
                 "Kotlin / KSP",
@@ -201,7 +217,8 @@ def architecture_screenshot_tooling(versions: dict[str, str]) -> str:
     return (
         f"Screenshot regression testing uses Roborazzi {versions['roborazzi']} (Gradle plugin plus the "
         "Compose artifact, both in the version catalog) on the existing "
-        f"Robolectric {versions['robolectric']}, Compose UI testing and JUnit {versions['junit']} stack."
+        f"Robolectric {versions['robolectric']} (SDK {versions['robolectricSdk']}), Compose UI testing and "
+        f"JUnit {versions['junit']} stack."
     )
 
 

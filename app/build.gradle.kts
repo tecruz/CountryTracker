@@ -536,6 +536,18 @@ val verifyRobolectricRuntime by tasks.registering {
 }
 
 tasks.withType<Test>().configureEach {
+    javaLauncher.set(
+        javaToolchains.launcherFor {
+            languageVersion.set(
+                org.gradle.jvm.toolchain.JavaLanguageVersion
+                    .of(
+                        libs.versions.testJdk
+                            .get()
+                            .toInt(),
+                    ),
+            )
+        },
+    )
     dependsOn(verifyRobolectricRuntime)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricRuntimeDirectory.get().asFile.absolutePath)

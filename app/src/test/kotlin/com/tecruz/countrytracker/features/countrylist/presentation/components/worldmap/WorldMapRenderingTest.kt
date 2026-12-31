@@ -49,7 +49,7 @@ import kotlin.math.min
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w360dp-h640dp-xhdpi")
+@Config(sdk = [37], qualifiers = "w360dp-h640dp-xhdpi")
 class WorldMapRenderingTest {
 
     @get:Rule

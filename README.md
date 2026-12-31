@@ -44,6 +44,7 @@ A modern Android application for tracking countries you've visited around the wo
 <!-- versions:prerequisites:start -->
 - Android Studio Ladybug or newer
 - JDK 17
+- JDK 21 for JVM unit tests and screenshot recording
 - Android SDK 37.1 (compileSdk)
 - Minimum device: Android 7.0 (API 24)
 <!-- versions:prerequisites:end -->
@@ -84,7 +85,7 @@ A modern Android application for tracking countries you've visited around the wo
 The table and toolchain notes above are generated from `gradle/libs.versions.toml`, the Gradle wrapper, and `app/build.gradle.kts`. `python3 scripts/sync-docs-versions.py --check` reports drift without rewriting any file and fails a pull request when the generated sections are stale; run the script without `--check` to update them. The same check covers ARCHITECTURE.md and docs/play-data-safety.md. [ARCHITECTURE.md](ARCHITECTURE.md) records the compatibility evidence.
 
 <!-- versions:toolchain-notes:start -->
-- **JDK 17.** Source and target compatibility are Java 17. CI runs on Temurin 17. Android Gradle Plugin 9.5.3 runs on JDK 17 or newer.
+- **JDK 17 / JDK 21 for tests.** Source and target compatibility are Java 17. JVM unit tests and screenshot recording run on Temurin 21 through a Gradle test launcher toolchain, because Robolectric 4.18.1 requires Java 21 to run SDK 37. Other CI jobs run on Temurin 17. Android Gradle Plugin 9.5.3 runs on JDK 17 or newer.
 - **Gradle wrapper 9.9.4.** CI and local builds use the wrapper version shown in the Tech Stack table above.
 - **API 37.1.** `compileSdk` is API 37.1; `targetSdk` is 37 and `minSdk` is 24. Google Play requires new apps and updates to target API 36 or higher, so API 37 is an accepted target.
 - **Kotlin 2.5.0 / KSP 2.3.16.** The catalog pins Kotlin 2.5.0; Room's compiler is configured through KSP 2.3.16.
@@ -203,7 +204,7 @@ The CI pipeline runs on pushes and pull requests targeting `main`, `master`, or 
 
 | Job | Description |
 |-----|-------------|
-| **Build & Unit Tests** | Compiles the debug APK, runs JVM/Robolectric tests, generates Kover reports and enforces the coverage threshold |
+| **Build & Unit Tests** | Runs on Temurin JDK 21: compiles the debug APK, runs JVM/Robolectric tests at SDK 37, generates Kover reports and enforces the coverage threshold |
 | **Code Formatting** | Verifies code style with Spotless + ktlint |
 | **Android Lint** | Runs blocking Android lint checks against a reviewed baseline |
 | **Detekt Analysis** | Static code analysis with `maxIssues: 0` |
