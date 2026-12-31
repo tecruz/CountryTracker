@@ -61,7 +61,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34])
+@Config(sdk = [37])
 class ScreenshotRegressionTest {
 
     @get:Rule

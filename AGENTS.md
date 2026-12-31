@@ -10,7 +10,7 @@
 # Static analysis
 ./gradlew detekt
 
-# Unit tests
+# Unit tests (require JDK 21; Robolectric runs SDK 37)
 ./gradlew testDebugUnitTest
 
 # Instrumented tests (requires emulator)
@@ -35,7 +35,7 @@
 ## Testing Stack
 
 - JUnit 4, MockK, Turbine for unit tests
-- Robolectric for Compose UI tests on JVM
+- Robolectric 4.18.1 at SDK 37 with the offline runtime `org.robolectric:android-all-instrumented:17-robolectric-16653203-i7` for Compose UI tests on JVM (tests run on JDK 21)
 - Kover for unit test coverage (accurate for @Composable)
 - JaCoCo for instrumented test coverage
 
@@ -53,7 +53,7 @@ Uses `WindowSizeClass` (Compact/Medium/Expanded) for responsive design across ph
 ## CI Pipeline
 
 Runs on every push/PR to `main`/`master`/`develop`:
-1. Build + JVM Unit Tests + Kover coverage verification
+1. Build + JVM Unit Tests (JDK 21) + Kover coverage verification
 2. Instrumented tests on an API 24 and API 37.0 emulator matrix (JaCoCo coverage on API 37.0)
 3. Android Lint (blocking, reviewed baseline)
 4. Detekt

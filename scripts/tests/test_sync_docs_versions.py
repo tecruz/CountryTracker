@@ -24,6 +24,7 @@ INPUT_FILES = (
     "gradle/libs.versions.toml",
     "gradle/wrapper/gradle-wrapper.properties",
     "app/build.gradle.kts",
+    "app/src/test/resources/robolectric.properties",
 )
 
 README_BLOCKS = ("prerequisites", "tech-stack", "toolchain-notes")
@@ -156,6 +157,67 @@ class SyncDocsVersionsTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn("docs/play-data-safety.md", result.stderr)
                 catalog.write_text(original, encoding="utf-8")
+
+    def test_test_jdk_drift_is_detected_in_readme_and_architecture(self) -> None:
+        self.assertEqual(self._run().returncode, 0)
+        catalog = self.root / "gradle" / "libs.versions.toml"
+        original = catalog.read_text(encoding="utf-8")
+        catalog.write_text(
+            re.sub(r'^testJdk\s*=\s*"[^"]*"', 'testJdk = "99"', original, flags=re.MULTILINE),
+            encoding="utf-8",
+        )
+
+        result = self._run("--check")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("README.md", result.stderr)
+        self.assertIn("ARCHITECTURE.md", result.stderr)
+
+    def test_robolectric_sdk_drift_is_detected_in_readme_and_architecture(self) -> None:
+        self.assertEqual(self._run().returncode, 0)
+        properties = self.root / "app" / "src" / "test" / "resources" / "robolectric.properties"
+        properties.write_text("sdk=99\n", encoding="utf-8")
+
+        result = self._run("--check")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("README.md", result.stderr)
+        self.assertIn("ARCHITECTURE.md", result.stderr)
+
+    def test_generated_docs_distinguish_compile_and_test_jdk(self) -> None:
+        self.assertEqual(self._run().returncode, 0)
+        catalog = self.root / "gradle" / "libs.versions.toml"
+        versions = re.search(r'^testJdk\s*=\s*"([^"]*)"', catalog.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertIsNotNone(versions)
+        test_jdk = versions.group(1)
+
+        readme = self.readme.read_text(encoding="utf-8")
+        architecture = self.architecture.read_text(encoding="utf-8")
+
+        self.assertIn("Java 17", readme)
+        self.assertIn(f"JDK {test_jdk}", readme)
+        self.assertIn("Java 17", architecture)
+        self.assertIn(f"JDK {test_jdk}", architecture)
+
+    def test_missing_robolectric_sdk_returns_two_without_writes(self) -> None:
+        properties = self.root / "app" / "src" / "test" / "resources" / "robolectric.properties"
+        properties.write_text("qualifiers=en-rUS\n", encoding="utf-8")
+        stale = self._contents()
+
+        result = self._run()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self._contents(), stale)
+
+    def test_malformed_robolectric_sdk_returns_two_without_writes(self) -> None:
+        properties = self.root / "app" / "src" / "test" / "resources" / "robolectric.properties"
+        properties.write_text("sdk=not-a-number\n", encoding="utf-8")
+        stale = self._contents()
+
+        result = self._run()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self._contents(), stale)
 
     def test_check_never_calls_write_text(self) -> None:
         module = self._load_script_module()

@@ -32,7 +32,7 @@ The version table above is generated from `gradle/libs.versions.toml`, the Gradl
 |-------------|----------|---------------|
 | Android Gradle Plugin | 9.5.3 | Applied through the Android application plugin alias in the version catalog. |
 | Gradle wrapper | 9.9.4 | CI and local builds use the Gradle wrapper. |
-| JDK | 17 | Bytecode target is Java 17. CI uses Temurin 17. AGP 9.5.3 runs on JDK 17 or newer. |
+| JDK | 17 compile / 21 tests | Bytecode target is Java 17. JVM unit tests and screenshot recording use JDK 21 (Temurin) through a Gradle toolchain launcher because Robolectric 4.18.1 requires Java 21 for SDK 37. Other CI jobs use Temurin 17. AGP 9.5.3 runs on JDK 17 or newer. |
 | Kotlin / KSP | 2.5.0 / 2.3.16 | Room's compiler is configured through KSP. |
 | Compose BOM | 2026.12.00 | Pins the Compose artifact versions. The Material 3 catalog declaration is `1.5.0-rc01`; Material 3 Adaptive is `1.3.0`. |
 | compileSdk / targetSdk | 37.1 / 37 | `compileSdk` is API 37.1 (Android 17 platform minor release). `targetSdk` stays on API 37 (37.0 behavior). AGP 9.5.3 supports this compileSdk. |
@@ -661,7 +661,7 @@ Instrumented tests use `androidx.test.runner.AndroidJUnitRunner`.
 | Turbine 1.2.1 | Flow testing |
 | Coroutines Test 1.11.0 | Coroutine testing |
 | Arch Core Testing 2.2.0 | Architecture component testing |
-| Robolectric 4.18.1 | JVM-based Android framework simulation |
+| Robolectric 4.18.1 (SDK 37) | JVM-based Android framework simulation |
 | Compose UI Test (BOM 2026.12.00) | Compose UI testing |
 | Room Testing 2.8.5 | Room in-memory database testing |
 <!-- versions:testing-libraries:end -->
@@ -727,12 +727,12 @@ Report locations:
 #### Visual regression
 
 <!-- versions:screenshot-tooling:start -->
-Screenshot regression testing uses Roborazzi 1.84.0 (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.18.1, Compose UI testing and JUnit 4.13.2 stack.
+Screenshot regression testing uses Roborazzi 1.84.0 (Gradle plugin plus the Compose artifact, both in the version catalog) on the existing Robolectric 4.18.1 (SDK 37), Compose UI testing and JUnit 4.13.2 stack.
 <!-- versions:screenshot-tooling:end -->
 
-`ScreenshotRegressionTest` pins SDK 34, density, fixed non-dynamic colours, the window size class and its data, and captures the country list at 360dp and 1100dp, the dark list, and the visited and unvisited detail screens. Nine cases have approved baselines, including the real world map, the notes dialog in short landscape, the import preview and the Replace confirmation. A new case stays skipped until its baseline is approved.
+`ScreenshotRegressionTest` pins SDK 37, density, fixed non-dynamic colours, the window size class and its data, and captures the country list at 360dp and 1100dp, the dark list, and the visited and unvisited detail screens. Nine cases have approved baselines, including the real world map, the notes dialog in short landscape, the import preview and the Replace confirmation. A new case stays skipped until its baseline is approved.
 
-Recording writes candidates to `app/build/outputs/roborazzi/candidates/` and never to the golden path. Run the manual **Record Screenshots** workflow (`record-screenshots.yml`) on Linux, download the `screenshot-candidates` artifact, review it, and only then commit the approved images. Goldens are committed only after the owner approves them, and because Robolectric's native rendering differs between host operating systems they must be recorded on Linux CI. Cases without an approved baseline are skipped, but the approved baselines are declared explicitly: deleting one fails verification instead of silently dropping coverage. CI runs the unit tests with `-Proborazzi.test.verify=true` and uploads `app/build/outputs/roborazzi/` and `app/src/test/screenshots/` when the job fails. Record with `./gradlew recordRoborazziDebug` and verify with `./gradlew verifyRoborazziDebug`. Existing semantic Compose assertions remain in place and are not replaced by the screenshots.
+Recording writes candidates to `app/build/outputs/roborazzi/candidates/` and never to the golden path. Run the manual **Record Screenshots** workflow (`record-screenshots.yml`) on Linux (it uses JDK 21, matching unit-test verification), download the `screenshot-candidates` artifact, review it, and only then commit the approved images. Goldens are committed only after the owner approves them, and because Robolectric's native rendering differs between host operating systems they must be recorded on Linux CI. Cases without an approved baseline are skipped, but the approved baselines are declared explicitly: deleting one fails verification instead of silently dropping coverage. CI runs the unit tests with `-Proborazzi.test.verify=true` and uploads `app/build/outputs/roborazzi/` and `app/src/test/screenshots/` when the job fails. Record with `./gradlew recordRoborazziDebug` and verify with `./gradlew verifyRoborazziDebug`. Existing semantic Compose assertions remain in place and are not replaced by the screenshots.
 
 ### CI Pipeline
 
@@ -740,7 +740,7 @@ The GitHub Actions workflow (`.github/workflows/ci.yml`) separates fast JVM chec
 
 | Job | Description |
 |-----|-------------|
-| **Build & Unit Tests** | Compiles debug APK, runs the offline release CI gate self-tests, runs JVM/Robolectric tests, generates Kover reports, runs `koverVerify`, and uploads unit coverage to Codecov |
+| **Build & Unit Tests** | Runs on Temurin JDK 21: compiles debug APK, runs the offline release CI gate self-tests, runs JVM/Robolectric tests at SDK 37, generates Kover reports, runs `koverVerify`, and uploads unit coverage to Codecov |
 | **Instrumented Tests** | Matrix of API 24 (`default`, fresh cold boot, no coverage) and API 37.0 (`google_apis`, cached AVD, JaCoCo coverage). Both run the complete applicable instrumented suite; the target entry uploads coverage to Codecov |
 | **Android Lint** | Static analysis via blocking `lintDebug` against `app/lint-baseline.xml` |
 | **Detekt Analysis** | Kotlin static analysis with `maxIssues: 0` |
