@@ -78,7 +78,7 @@ Catalog declarations for the shipped runtime, generated from `gradle/libs.versio
 | Coroutines | 1.11.0 |
 | Navigation Compose | 2.10.2 |
 | Kotlin Serialization | 1.13.0 |
-| ProfileInstaller | 1.4.0 |
+| ProfileInstaller | 1.4.1 |
 <!-- versions:catalog-declarations:end -->
 
 Resolved runtime versions below are from the current release graph resolved on 2026-12-22 at `41fa066`, except where a row is explicitly marked historical.
