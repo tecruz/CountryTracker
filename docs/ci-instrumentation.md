@@ -46,6 +46,7 @@ watchdog cannot keep a pipeline (and therefore the wrapper) alive.
 | One connected XML inspection | 30 seconds |
 | One result verification | 60 seconds |
 | Diagnostics | 75 seconds plus 5-second forced termination grace |
+| Outer-retry package cleanup | 45 seconds total, 15 seconds per adb command plus 2-second kill grace |
 | API 24 job | 35 minutes |
 | API 37.0 job | 45 minutes |
 
@@ -55,6 +56,9 @@ with `INSTRUMENTED_GRADLE_TIMEOUT`, `INSTRUMENTED_GRADLE_KILL_AFTER`,
 `INSTRUMENTED_DIAGNOSTICS_TIMEOUT`, `INSTRUMENTED_RETRY_MIN_REMAINING`,
 `INSTRUMENTED_XML_INSPECT_TIMEOUT`, `INSTRUMENTED_VERIFY_TIMEOUT`,
 `INSTRUMENTED_STALL_SECONDS` and `INSTRUMENTED_STALL_POLL_SECONDS`.
+Offline tests additionally shorten the cleanup bounds with
+`INSTRUMENTED_CLEANUP_COMMAND_TIMEOUT` and
+`INSTRUMENTED_CLEANUP_TOTAL_TIMEOUT`.
 
 Known limitation: cancelling the wrapper while Gradle is still running does not
 interrupt the Gradle watchdog. The watchdog runs synchronously, so a SIGTERM to
@@ -86,14 +90,41 @@ executions happen in total.
 | Layer | Wrapper | Retried outcome | Eligibility | Time budget | First-attempt archive | Max Gradle executions |
 |---|---|---|---|---|---|---:|
 | Inner | `run-instrumented.sh` | Ordinary Gradle failure (status `1`) | Explicit connected-test APK installer exception before any test evidence, with every veto below clear, healthy capture, unambiguous XML and preserved essential evidence | Remaining time under this invocation's deadline; at least 360 seconds must remain | `instrumented-diagnostics/attempt-1/` | 2 |
-| Outer | `run-instrumented-retry.sh` (API 24 in CI) | Watchdog expiry (status `124`) of the inner first attempt | Inner summary says `outer_retry_authorized: true`: exact connected-installation evidence, no transport, deterministic APK-rejection, runtime-crash/ANR, build failure or terminal `BUILD FAILED` conflict, healthy capture, clearly empty XML and preserved essential evidence | Each inner invocation gets a fresh deadline (12 minutes on API 24); the 35-minute job timeout bounds both | `instrumented-diagnostics-attempt-1/` (sibling, moved) | 2 total across both layers |
+| Outer | `run-instrumented-retry.sh` (API 24 in CI) | Watchdog expiry (status `124`) of the inner first attempt | Inner summary says `outer_retry_authorized: true` and matches either the existing package-bound pre-test installation stall (`installation_evidence: true`, `device_online_at_failure: true`) or the API 24 pre-test connected stall (`installation_evidence: false`, `api_level: 24`, `gradle_task: connectedDebugAndroidTest`, `connected_phase_reached: true`, `device_online_at_failure: true`), with no transport, deterministic APK-rejection, runtime-crash/ANR, build failure, terminal `BUILD FAILED` or test-execution conflict, healthy capture, clearly empty XML and preserved essential evidence | Each inner invocation gets a fresh deadline (12 minutes on API 24); the 35-minute job timeout bounds both; bounded package cleanup runs between them | `instrumented-diagnostics-attempt-1/` (sibling, moved) including `retry-cleanup.txt` | 2 total across both layers |
 
 A watchdog expiry is therefore terminal for the inner wrapper but not
 necessarily for the API 24 outer wrapper: the outer layer consumes only the
 inner classifier's explicit authorization. It never infers a retry from exit
-`124` or from installer-looking text alone.
+`124` or from installer-looking text alone. Both authorized pre-test stall
+signatures require no test execution, no conflicting failure evidence, healthy
+logcat capture, conclusively empty XML and preserved essential evidence.
+
+A connected pre-test stall is eligible for one infrastructure retry only when
+the current API 24 attempt positively establishes connected execution and an
+online device, with no test execution or conflicting failure evidence.
+
+The outer retry also requires the current well-formed summary fields
+`exit_code: 124`, `terminal_build_failed: false`,
+`test_marker_detected: false` and, for both stall signatures,
+`device_online_at_failure: true`, in addition to its existing conflict, XML,
+capture and preservation vetoes. Before the single retry it binds to one
+unambiguous online `emulator-*` device (honoring `ANDROID_SERIAL` when set),
+verifies package state with a bounded `pm list packages` query, uninstalls
+`com.tecruz.countrytracker.test` and then `com.tecruz.countrytracker` under
+individual timeouts, and verifies both packages are absent. It never uses
+`adb uninstall -k`, `pm clear`, `adb root`, an adb server restart, a reboot or
+broad package removal, and it refuses physical or ambiguous device targets. If
+cleanup cannot establish absence it writes the failure to
+`retry-cleanup.txt`, preserves the original diagnostics and returns the
+original watchdog status `124` without launching a second Gradle execution.
+The cleanup artifact stays in the first-attempt archive even when the retry
+succeeds and leaves no live failure summary.
 
 ## Inner installer-only retry
+
+The outer connected-setup fallback is independent of the ordinary status-`1`
+installer recovery described here: the inner retry is still limited to an
+explicit installer exception and never handles watchdog expiry.
 
 A second Gradle invocation is allowed only when all of the following hold:
 
@@ -148,11 +179,13 @@ A second Gradle invocation is allowed only when all of the following hold:
 Missing XML, missing test markers or a short elapsed time are never
 authorization. A watchdog expiry is never retried by the inner wrapper, even
 when the log also contains installer text; it only publishes
-`outer_retry_authorized` for an unambiguous pre-test installation stall, which
-the outer wrapper checks together with the conflict fields. Any second-attempt
-failure is final within its layer. The same task and installation options are
-used on the same emulator; the emulator is never rebooted and device-global
-settings are never changed.
+`outer_retry_authorized` for an unambiguous pre-test installation stall or the
+API 24 pre-test connected-setup stall with a positively online device, which
+the outer wrapper checks together with the conflict fields and device-state
+evidence. Any second-attempt
+failure is final within its layer. The inner installer retry and outer watchdog fallback keep the same task and
+installation options on the same emulator; the emulator is never rebooted and
+device-global settings are never changed.
 
 A rejected retry records the actual veto, for example:
 
@@ -188,7 +221,9 @@ and the Gradle log every `INSTRUMENTED_STALL_POLL_SECONDS` (default 30). It
 tracks the individual `TestRunner` `started:`/`finished:`/`failed:` markers by
 test name: suite-level `run started:`/`run finished:` lines are ignored, and a
 failed test is completed once even though AndroidX logs both `failed:` and
-`finished:`. When neither the stream nor the Gradle log has changed for
+`finished:`. The monitor uses the `TestRunner:` line count and the Gradle log
+file size as its progress counters; it does not measure complete logcat
+inactivity. When neither the stream nor the Gradle log has changed for
 `INSTRUMENTED_STALL_SECONDS` (default 300), it attempts one best-effort thread
 dump per attempt. Two cases qualify:
 
@@ -214,10 +249,18 @@ dump per attempt. Two cases qualify:
    adb transport error.
 4. Bounded `dumpsys activity activities` and `dumpsys window` focus lines,
    collected independently of whether SIGQUIT succeeded.
+5. For `stalled_test: no test started` only, additional read-only, individually
+   bounded package and installer visibility: `stall-dump/package-state.txt`
+   (`pm path android`, application and test package paths, `pm list packages
+   com.tecruz.countrytracker`), `stall-dump/installer-state.txt` (`pidof
+   installd` and a bounded filtered `dumpsys package` dump) and
+   `stall-dump/device-storage.txt` (`df /data`). Each probe records its UTC
+   timestamp, command and exit status, including unsupported or denied probes.
 
 Every adb call is wrapped in `timeout`. Output goes to
 `app/build/reports/instrumented-diagnostics/stall-dump/` (`status.txt`,
-`README.txt`, `sigquit.txt`, `anr*`, `activities.txt`, `window-focus.txt` and
+`README.txt`, `sigquit.txt`, `anr*`, `activities.txt`, `window-focus.txt`,
+`package-state.txt`, `installer-state.txt`, `device-storage.txt` and
 per-command logs). Failures are recorded in `status.txt`/`README.txt` and never
 change the wrapper's exit status; `failure.txt` repeats `stall_dump`,
 `stall_dump_test` and `stall_dump_note`. The monitor runs with its adb/timeout
@@ -250,6 +293,10 @@ instrumented-diagnostics/
 ├── logcat-stream.txt
 ├── logcat.txt
 ├── last-tests.txt
+├── device-state.txt
+├── package-state.txt
+├── installer-state.txt
+├── device-storage.txt
 ├── partial-results/
 ├── stall-dump/
 └── ...existing device and host diagnostics
@@ -265,6 +312,11 @@ instrumented-diagnostics-attempt-1/
 ├── gradle.log
 ├── logcat-stream.txt
 ├── logcat.txt
+├── device-state.txt
+├── package-state.txt
+├── installer-state.txt
+├── device-storage.txt
+├── retry-cleanup.txt
 ├── partial-results/
 └── ...generated device and host diagnostics
 ```
@@ -310,25 +362,31 @@ lock.
 
 Before its one retry the outer wrapper moves only generated evidence into
 `app/build/reports/instrumented-diagnostics-attempt-1/` (unrelated files stay in
-the live directory) and preserves the first attempt's connected results under
-`connected-results/` before clearing
+the live directory), preserves the first attempt's connected results under
+`connected-results/` and clears
 `app/build/outputs/androidTest-results/connected/`. It retries only a watchdog
 expiry of the inner runner's first attempt whose summary explicitly says
-`outer_retry_authorized: true`, with `installation_evidence: true`, all of
-`transport_failure_evidence`, `deterministic_rejection_evidence`,
-`runtime_conflict_evidence` and `build_failure_evidence` false, a healthy
-logcat capture, clearly empty result XML and complete essential evidence. The
-inner runner's own retry is disabled for that second invocation so at most two
-Gradle executions happen in total. A timeout after a test started, while
-verifying results, after an inner retry, or with conflicting or incomplete
-evidence is returned unchanged.
+`outer_retry_authorized: true` and matches exactly one of the two stall
+signatures, with all conflict fields false, an accepted `terminal_build_failed:
+false` and `test_marker_detected: false`, healthy logcat capture, clearly empty
+result XML and complete essential evidence. It then writes `retry-cleanup.txt`
+after the bounded package cleanup described under retry layers. The inner
+runner's own retry is disabled for that second invocation so at most two Gradle
+executions happen in total. A timeout after a test started, while verifying
+results, after an inner retry, or with conflicting or incomplete evidence is
+returned unchanged.
 `failure.txt` records the API level, task, attempt number, phase, original exit
 status and elapsed time, configured watchdog, installer timeout and remaining
 budget, capture health, XML availability and testcase presence, test-start and
-other execution evidence, the last started test, the failed testcase identities
-from the XML, whether a foreign ANR was observed, the evidence-based
-classification, installation and conflict evidence, the explicit outer-retry
-authorization and the inner retry decision. `essential-evidence.txt` records
+other execution evidence, `test_marker_detected`,
+`connected_phase_reached`, `device_online_at_failure` (three-state
+`true`/`false`/`unknown` from the bounded current-attempt `adb get-state`
+probe), the last started test, the failed testcase identities from the XML,
+whether a foreign ANR was observed, the evidence-based classification,
+installation and conflict evidence, the explicit outer-retry authorization and
+the inner retry decision. Device state remains `unknown` on the first
+classification pass before diagnostics; only a completed probe whose status is
+`0` and whose normalized output is exactly `device` yields `true`. `essential-evidence.txt` records
 `ok` only when the Gradle log,
 logcat stream and every applicable XML report were preserved; a retry requires
 it. Essential evidence is copied before optional device probes, so a hanging
@@ -346,6 +404,7 @@ published the same way instead of through ordinary redirection.
 | Boot/readiness failure | Emulator startup failure or failed adb, boot-completion or package-manager probes |
 | Confirmed installer failure | Explicit connected-test installer exception |
 | Suspected pre-test installation stall | Connected phase reached, positive installation evidence bound on the same line to the exact CountryTracker/test-package or debug/test APK identity, no XML, marker or other execution evidence, no transport, deterministic-rejection, runtime-crash/ANR, build or terminal `BUILD FAILED` conflict, and blocked installation |
+| Suspected pre-test connected stall | API 24 `connectedDebugAndroidTest` watchdog exit `124` whose Gradle log has the exact connected-task line followed by a device-qualified `Running tests on devices:` line, no installation-specific provenance, a positively online device at diagnostics time, no XML, marker or other execution evidence, and no transport, deterministic-rejection, runtime-crash/ANR, installer-exception, connected-task failure, generic Gradle failure heading, build or terminal `BUILD FAILED` conflict |
 | Device lost before test start | Watchdog expiry with an ADB transport failure (device offline, not found, disconnected or unauthorized), no test execution evidence and no other failure evidence; inconclusive and never authorizes a retry |
 | Runtime/test hang | Test execution observed (start marker, TestRunner marker, testcase XML or other instrumentation evidence) followed by loss of progress or watchdog termination |
 | Runtime crash | `FATAL EXCEPTION`, an ANR in this application, process termination or system-server evidence after execution begins |
@@ -356,8 +415,11 @@ published the same way instead of through ordinary redirection.
 
 Only the confirmed installer-failure classification can authorize an inner
 retry, subject to every guard above. The outer wrapper retries only the
-separately authorized pre-test installation stall described in the retry-layer
-table. `Running tests on devices` alone is never installation evidence: a
+separately authorized pre-test installation stall or API 24 pre-test connected
+stall described in the retry-layer table; the new classification establishes
+where progress stopped, not the exact blocked installation operation.
+`Running tests on devices` alone is never installation evidence and is never
+sufficient for the connected fallback either: a
 watchdog is classified as a suspected installation stall only when the Gradle
 log, logcat stream or diagnostic snapshot shows an actual install/dexopt action
 (for example `Installing APK`, `Installing APKs`, `Performing streamed install`
@@ -415,11 +477,28 @@ The API 24 evidence includes both first-APK and second-APK installation stalls,
 no observed test starts, and PackageManager shell write failures when the
 watchdog terminated the host process. Those historical runs predate the
 explicit outer-retry authorization and cannot be reclassified retroactively.
+
+The December 20–31 incidents add two concrete findings. Six API 24 watchdog
+expiries exited `124` after approximately 722 seconds, reported no started
+test, healthy capture and no connected XML, and were classified `unknown`.
+Three of the six have extracted artifacts that establish the exact
+`> Task :app:connectedDebugAndroidTest` / `Running tests on devices: test(AVD)
+- 7.0` Gradle tail, `free_cache` activity from `installd`, an online
+`emulator-5554` at diagnostics time, and no package-bound installation log
+line; the other three establish consistent summaries but not complete
+eligibility. Separately, three earlier authorized retries finished in 20–45
+seconds with `no executed instrumented tests found`; the issue comment for run
+`51429186969` reports that the documented retry failed with
+`INSTALL_FAILED_ALREADY_EXISTS` because the stalled first installation had
+landed on the device and the retry started without removing it. The new
+connected-stall fallback and bounded package cleanup address both demonstrated
+limitations while the verifier continues to reject empty results.
 The installation timeout is intended to convert a supported installation stall
 into an explicit, earlier installer failure before the inner watchdog expires;
 the outer layer retries a watchdog expiry only when current evidence positively
-establishes a connected installation stall without conflicting failure
-evidence.
+establishes either a pre-test connected installation stall or the API 24
+pre-test connected-setup stall with a positively online device, without
+conflicting failure evidence.
 
 ## Remaining hypotheses
 
@@ -436,7 +515,18 @@ Observations and hypotheses are deliberately separated:
   for the API 37 hang in run `49525243916`: the fix was present and the hang
   still happened. Its contribution to earlier API 24 failures cannot be proven
   from the available logs.
+- **Proven limitation (now addressed):** the old classifier required
+  package-bound installation provenance and therefore did not classify the
+  December connected-setup stall evidence; the issue comment for run
+  `51429186969` attributes the leftover package to the stalled first
+  installation, which caused the retry to be rejected. The new evidence and
+  cleanup contract addresses those classifier/recovery gaps without claiming
+  the underlying platform cause.
 - **Unresolved:** the underlying cause of the API 24 installer blockage.
+- **Strong inference, not proof:** the blockage occurs during connected APK
+  installation or closely associated setup (`free_cache` is consistent with
+  preparation for installation, not package-bound proof), but the exact blocked
+  PackageManager/installd/adb call is unknown.
 - **Unresolved:** the installer timeout may not interrupt every blocked
   transport or cleanup path.
 - **Candidates for API 37:** snapshot restoration, graphics emulation,
@@ -521,9 +611,22 @@ verifier semantics covered, including rejection of a non-regular XML input.
 `python3 scripts/tests/test_run_instrumented_retry.py` covers the outer policy:
 canonical path resolution (intermediate and leaf symlinks, repeated-separator
 aliases, nested aliases, relative segments and sentinel preservation), stale
-diagnostics cleanup, every published watchdog veto, and integration cases where
-the real outer wrapper invokes the real inner wrapper through the fake
-Gradle/adb sandbox with a custom diagnostics directory.
+diagnostics cleanup, every published watchdog veto, both authorized stall
+signatures and their exact evidence fields, duplicate/missing/contradictory
+fields, bounded cleanup order and package absence verification, cleanup failure
+and hang handling, device ambiguity and explicit serial selection, archive and
+connected-results preservation failures, and integration cases where the real
+outer wrapper invokes the real inner wrapper through the fake Gradle/adb
+sandbox with a custom diagnostics directory. The inner-wrapper fixtures now
+include the exact observed API 24 connected-setup signature with and without
+`free_cache`, its positive/negative classifier matrix, bounded device-state
+probes and timeouts, active-stall package/installer/storage probes, generated
+file cleanup and late diagnostic-snapshot conflicts. Emulator acceptance still
+requires a KVM-capable CI run: a normal API 24 run must show one Gradle
+execution and no cleanup; a controlled pre-test stall must show the connected
+classification, online device state, bounded cleanup and exactly one fresh
+complete-inventory execution; genuine failures and API 37.0 coverage runs must
+not trigger the outer retry or package cleanup.
 
 Emulator reproduction requires KVM-capable GitHub Actions runners; the local
 execution environment has no KVM, so no emulator reproduction was possible
