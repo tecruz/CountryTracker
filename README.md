@@ -66,7 +66,7 @@ A modern Android application for tracking countries you've visited around the wo
 |----------|------------|---------|
 | Language | Kotlin | 2.5.0 |
 | UI Framework | Jetpack Compose (BOM) | 2026.12.00 |
-| Design System | Material 3 Expressive | 1.5.0-rc01 (declared pin) |
+| Design System | Material 3 Expressive | 1.5.0 (declared pin) |
 | Adaptive UI | Material 3 Adaptive | 1.3.0 |
 | Architecture | Clean Architecture + MVVM | - |
 | DI | Koin | 4.2.2 |
@@ -89,7 +89,7 @@ The table and toolchain notes above are generated from `gradle/libs.versions.tom
 - **Gradle wrapper 9.9.4.** CI and local builds use the wrapper version shown in the Tech Stack table above.
 - **API 37.1.** `compileSdk` is API 37.1; `targetSdk` is 37 and `minSdk` is 24. Google Play requires new apps and updates to target API 36 or higher, so API 37 is an accepted target.
 - **Kotlin 2.5.0 / KSP 2.3.16.** The catalog pins Kotlin 2.5.0; Room's compiler is configured through KSP 2.3.16.
-- **Compose BOM 2026.12.00.** The catalog declares Material 3 Expressive 1.5.0-rc01 and Material 3 Adaptive 1.3.0. Both are declarations; the BOM can select a different resolved version.
+- **Compose BOM 2026.12.00.** The catalog declares Material 3 Expressive 1.5.0 and Material 3 Adaptive 1.3.0. Both are declarations; the BOM can select a different resolved version.
 <!-- versions:toolchain-notes:end -->
 
 Resolved artifact versions and the API 37.1 requirement are recorded in [ARCHITECTURE.md](ARCHITECTURE.md#toolchain-compatibility).

@@ -71,7 +71,7 @@ Catalog declarations for the shipped runtime, generated from `gradle/libs.versio
 | `androidx.activity:activity-compose` | 1.13.0 |
 | AndroidX Lifecycle | 2.11.0 |
 | Compose BOM | 2026.12.00 |
-| Material 3 (declared pin) | 1.5.0-rc01 |
+| Material 3 (declared pin) | 1.5.0 |
 | Material 3 Adaptive | 1.3.0 |
 | Room | 2.8.5 |
 | Koin | 4.2.2 |
@@ -87,7 +87,7 @@ Resolved runtime versions below are from the current release graph resolved on 2
 |---|---|---|---|---|---|---|
 | AndroidX Room / SQLite | `room-runtime`/`room-ktx` 2.8.5; `sqlite` 2.6.2 | Country and travel records | App database `country_database` | None | See backup matrix | Source usage reviewed; release graph resolved |
 | AndroidX Lifecycle / SavedState | Lifecycle 2.11.0; SavedState 1.5.0 | Restorable UI/screen state | OS saved state | None | OS-managed | Source usage reviewed |
-| Jetpack Compose / Material / Adaptive | Compose BOM 2026.12.00 → Compose UI 1.13.1; Material 3 1.5.0 (catalog pin `1.5.0-rc01`); Adaptive 1.3.0 | Rendering and user interaction | None | None | Not applicable | Release graph resolved |
+| Jetpack Compose / Material / Adaptive | Compose BOM 2026.12.00 → Compose UI 1.13.1; Material 3 1.5.0 (catalog pin `1.5.0`); Adaptive 1.3.0 | Rendering and user interaction | None | None | Not applicable | Release graph resolved |
 | Navigation Compose | 2.10.2 | Navigation arguments and back stack | OS saved state | None | OS-managed | Source usage reviewed |
 | AndroidX DataStore Preferences | 1.3.0, removed in #222 (historical; not in the current graph) | No production use was identified | None | None | Not applicable | Was declared but unused; removed from the release graph |
 | Koin | 4.2.2 | Dependency injection and local error logging | None | None | Not applicable | `CountryTrackerApplication.kt` |

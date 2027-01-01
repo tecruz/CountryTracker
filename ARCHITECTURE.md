@@ -11,7 +11,7 @@ This app follows **Clean Architecture** principles with a **feature-based packag
 |------------|---------|
 | Kotlin | 2.5.0 |
 | Jetpack Compose BOM | 2026.12.00 |
-| Material 3 Expressive | 1.5.0-rc01 (declared pin) |
+| Material 3 Expressive | 1.5.0 (declared pin) |
 | Material 3 Adaptive | 1.3.0 |
 | Room | 2.8.5 |
 | Koin | 4.2.2 |
@@ -34,7 +34,7 @@ The version table above is generated from `gradle/libs.versions.toml`, the Gradl
 | Gradle wrapper | 9.9.4 | CI and local builds use the Gradle wrapper. |
 | JDK | 17 compile / 21 tests | Bytecode target is Java 17. JVM unit tests and screenshot recording use JDK 21 (Temurin) through a Gradle toolchain launcher because Robolectric 4.18.1 requires Java 21 for SDK 37. Other CI jobs use Temurin 17. AGP 9.5.3 runs on JDK 17 or newer. |
 | Kotlin / KSP | 2.5.0 / 2.3.16 | Room's compiler is configured through KSP. |
-| Compose BOM | 2026.12.00 | Pins the Compose artifact versions. The Material 3 catalog declaration is `1.5.0-rc01`; Material 3 Adaptive is `1.3.0`. |
+| Compose BOM | 2026.12.00 | Pins the Compose artifact versions. The Material 3 catalog declaration is `1.5.0`; Material 3 Adaptive is `1.3.0`. |
 | compileSdk / targetSdk | 37.1 / 37 | `compileSdk` is API 37.1 (Android 17 platform minor release). `targetSdk` stays on API 37 (37.0 behavior). AGP 9.5.3 supports this compileSdk. |
 | minSdk | 24 | Unchanged |
 <!-- versions:toolchain-compatibility:end -->
@@ -61,7 +61,7 @@ CI validates unsigned release artifacts. The separate `.github/workflows/release
 
 ### Material 3 Expressive
 
-The version catalog requests `1.5.0-rc01` for `material3`. The resolved Compose BOM selects stable Material 3 `1.5.0` and Material 3 Adaptive `1.3.0` (see Toolchain compatibility). The generated version tables report catalog declarations rather than resolved dependency versions.
+The version catalog pins stable `1.5.0` for `material3`, matching the resolved Compose BOM's stable Material 3 `1.5.0` and Material 3 Adaptive `1.3.0` (see Toolchain compatibility). The generated version tables report catalog declarations rather than resolved dependency versions.
 
 `CountryTrackerTheme` uses `MaterialExpressiveTheme`. `CountryListScreen` and `CountryDetailScreen` use expressive loading indicators. These components opt in to `ExperimentalMaterial3ExpressiveApi`.
 
@@ -779,7 +779,7 @@ The separate `.github/workflows/release.yml` workflow handles manual and release
 |------------|---------|---------|
 | Kotlin | 2.5.0 | Primary language |
 | Jetpack Compose (BOM) | 2026.12.00 | Declarative UI framework |
-| Material 3 Expressive | 1.5.0-rc01 (declared pin) | Design system |
+| Material 3 Expressive | 1.5.0 (declared pin) | Design system |
 | Material 3 Adaptive | 1.3.0 | Responsive layouts for all screen sizes |
 | Room | 2.8.5 | Local SQLite database |
 | Koin | 4.2.2 | Dependency injection |
